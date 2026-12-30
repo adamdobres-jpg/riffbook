@@ -37,6 +37,16 @@
          </BuildableReference>
       </MacroExpansion>
       <Testables>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "7AB7A693A6AEE427DCB4998C"
+               BuildableName = "RiffbookUITests.xctest"
+               BlueprintName = "RiffbookUITests"
+               ReferencedContainer = "container:Riffbook.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

@@ -5,16 +5,69 @@
 	};
 	objectVersion = 77;
 	objects = {
+
+/* Begin PBXBuildFile section */
+		21A71325DFC53DB756B30271 /* WalkthroughTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DA93F2844954027DF55567A /* WalkthroughTests.swift */; };
 		A10000000000000000000001 /* RiffCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000002 /* RiffCore */; };
+		C6F388DBE7BA984113E048B1 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1DF5C04E9DC9333F36A80EB4 /* Foundation.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		66068869C63D04284B5CB326 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A1000000000000000000000E /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A1000000000000000000000C;
+			remoteInfo = Riffbook;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		1DF5C04E9DC9333F36A80EB4 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
+		54E3903B69E3D2112C1237DF /* RiffbookUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RiffbookUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		9DA93F2844954027DF55567A /* WalkthroughTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WalkthroughTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000003 /* Riffbook.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Riffbook.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		A10000000000000000000005 /* Riffbook */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Riffbook; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		A10000000000000000000005 /* Riffbook */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
+			path = Riffbook;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		93739F817909042DF5792576 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C6F388DBE7BA984113E048B1 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1000000000000000000000A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000001 /* RiffCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
 		A10000000000000000000006 = {
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000005 /* Riffbook */,
 				A10000000000000000000007 /* Config */,
 				A10000000000000000000008 /* Products */,
+				E33F1A6EAF0B79F9E6C43A78 /* Frameworks */,
+				CFC547C666E2616CE2C47B66 /* RiffbookUITests */,
 			);
 			sourceTree = "<group>";
 		};
@@ -30,31 +83,56 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000003 /* Riffbook.app */,
+				54E3903B69E3D2112C1237DF /* RiffbookUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
 		};
-		A10000000000000000000009 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
+		BCF6C71CBF8815F9F59C79E9 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				1DF5C04E9DC9333F36A80EB4 /* Foundation.framework */,
 			);
-			runOnlyForDeploymentPostprocessing = 0;
+			name = iOS;
+			sourceTree = "<group>";
 		};
-		A1000000000000000000000A /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				A10000000000000000000001 /* RiffCore in Frameworks */,
+		CFC547C666E2616CE2C47B66 /* RiffbookUITests */ = {
+			isa = PBXGroup;
+			children = (
+				9DA93F2844954027DF55567A /* WalkthroughTests.swift */,
 			);
-			runOnlyForDeploymentPostprocessing = 0;
+			name = RiffbookUITests;
+			path = RiffbookUITests;
+			sourceTree = "<group>";
 		};
-		A1000000000000000000000B /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
+		E33F1A6EAF0B79F9E6C43A78 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				BCF6C71CBF8815F9F59C79E9 /* iOS */,
 			);
-			runOnlyForDeploymentPostprocessing = 0;
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7AB7A693A6AEE427DCB4998C /* RiffbookUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 34D0FEAE55EAFCA61DA203E4 /* Build configuration list for PBXNativeTarget "RiffbookUITests" */;
+			buildPhases = (
+				B842F5FE60F64AC55C53DB9A /* Sources */,
+				93739F817909042DF5792576 /* Frameworks */,
+				04BE392F5C556AEDECD4AC88 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				908C86CADE468F605EB76CDA /* PBXTargetDependency */,
+			);
+			name = RiffbookUITests;
+			productName = RiffbookUITests;
+			productReference = 54E3903B69E3D2112C1237DF /* RiffbookUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
 		};
 		A1000000000000000000000C /* Riffbook */ = {
 			isa = PBXNativeTarget;
@@ -79,6 +157,9 @@
 			productReference = A10000000000000000000003 /* Riffbook.app */;
 			productType = "com.apple.product-type.application";
 		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
 		A1000000000000000000000E /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
@@ -104,7 +185,71 @@
 			projectRoot = "";
 			targets = (
 				A1000000000000000000000C /* Riffbook */,
+				7AB7A693A6AEE427DCB4998C /* RiffbookUITests */,
 			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		04BE392F5C556AEDECD4AC88 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A1000000000000000000000B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A10000000000000000000009 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B842F5FE60F64AC55C53DB9A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				21A71325DFC53DB756B30271 /* WalkthroughTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		908C86CADE468F605EB76CDA /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = Riffbook;
+			target = A1000000000000000000000C /* Riffbook */;
+			targetProxy = 66068869C63D04284B5CB326 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		27D2D674D2489F4BACA48449 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.riffbook.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Riffbook;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
 		};
 		A10000000000000000000011 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -155,7 +300,10 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.riffbook;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -179,7 +327,10 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.riffbook;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -188,11 +339,29 @@
 			};
 			name = Release;
 		};
-		A1000000000000000000000F /* Build configuration list for PBXProject "Riffbook" */ = {
+		AFB5A6D954BC1011197E97A5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.riffbook.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Riffbook;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		34D0FEAE55EAFCA61DA203E4 /* Build configuration list for PBXNativeTarget "RiffbookUITests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				A10000000000000000000011 /* Debug */,
-				A10000000000000000000012 /* Release */,
+				27D2D674D2489F4BACA48449 /* Release */,
+				AFB5A6D954BC1011197E97A5 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -206,14 +375,30 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		A1000000000000000000000F /* Build configuration list for PBXProject "Riffbook" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000011 /* Debug */,
+				A10000000000000000000012 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
 		A10000000000000000000010 /* XCLocalSwiftPackageReference "RiffCore" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = RiffCore;
 		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
 		A10000000000000000000002 /* RiffCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = RiffCore;
 		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A1000000000000000000000E /* Project object */;
 }
