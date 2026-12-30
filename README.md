@@ -12,6 +12,13 @@ You need a Mac with Xcode 16 or later.
 
 Use a real iPhone for anything to do with sound. The Simulator's audio timing is not representative.
 
+## Web version
+
+`web/` is a free version for the iPhone's Home Screen: plain HTML, CSS and JavaScript with no build step. It has takes, sections, looping, speed, lyrics and chords, the click, the tuner, key and tempo detection, import and backup. It leaves out layers, pitch shift and recording with the screen locked.
+
+- Test: `node --test web/tests/music.test.mjs`
+- Publish: `git push origin $(git subtree split --prefix web main):gh-pages`, with GitHub Pages serving the `gh-pages` branch.
+
 ## Layout
 
 - `RiffCore/`: music theory, analysis, timeline maths and storage. Plain Swift with tests: `cd RiffCore && swift test`.

@@ -45,3 +45,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: swift test --package-path RiffCore
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: node --test web/tests/music.test.mjs
