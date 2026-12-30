@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import { Recording, micProblem, openMic } from './audio.js';
-import { FINISHES, key, machine, studioMic } from './tape.js';
+import { FINISHES, key, machine, shareArt, studioMic } from './tape.js';
 import { A4_RANGE, Strobe, strobeFace } from './strobe.js';
 import { chartPDF, chartText } from './chart.js';
 import { listenForLyrics } from './lyrics.js';
@@ -191,6 +191,7 @@ const makeMP3 = (samples, sampleRate) => new Promise((resolve, reject) => {
   if (![32000, 44100, 48000].includes(sampleRate)) { samples = mix([{ samples, sampleRate, offset: 0, volume: 1 }], 44100); sampleRate = 44100; }
   maker.postMessage({ samples, sampleRate });
 });
+const shareButton = onclick => h('button.sharer', { 'aria-label': 'Share', onclick }, shareArt(), 'Share');
 // Everything there is to send: the recording, the chord chart and the words.
 // Sound files are made first and shared on a second tap, because phones only open the share sheet straight after a tap.
 function shareSheet(take, song = findSong(take?.songId)) {
@@ -206,12 +207,12 @@ function shareSheet(take, song = findSong(take?.songId)) {
   const size = blob => `${(blob.size / 1e6).toFixed(1)} MB`, name = song && fileName(song.title);
   const choice = (label, about, onclick, ready) => h(`button.choice${ready ? '.ready' : ''}`, { disabled: !!busy, onclick }, h('b', {}, label), h('span.soft', {}, about));
   sheet('Share', draw => [
-    take && [h('h2', {}, take.title), h('div.card', {},
+    take && [h('h2.pictured', {}, shareArt('record'), take.title), h('div.card', {},
       mp3 ? choice('Share the MP3', `Ready, ${size(mp3)}`, () => share(new File([mp3], fileName(take.title) + '.mp3', { type: 'audio/mpeg' })), true)
         : choice('Recording, MP3', busy === 'mp3' ? 'Making it…' : 'Small. Best for texts and email', () => make('mp3', draw)),
       wav && !busy ? choice('Share the WAV', `Ready, ${size(wav)}`, () => share(new File([wav], fileName(take.title) + '.wav', { type: 'audio/wav' })), true)
         : choice('Recording, WAV', busy === 'wav' ? 'Getting it…' : 'Full quality. Best for a studio', () => make('wav', draw)))],
-    song?.lyrics.trim() && [h('h2', {}, 'Lyrics and chords'), h('div.card', {},
+    song?.lyrics.trim() && [h('h2.pictured', {}, shareArt('paper'), 'Lyrics and chords'), h('div.card', {},
       choice('Chord chart, PDF', 'To print, or email to the band', () => {
         try { share(new File([chartPDF(song, { chords })], `${name}.pdf`, { type: 'application/pdf' })); } catch (error) { console.error(error); toast('The PDF couldn’t be made. Try sending the words instead.'); }
       }),
@@ -411,7 +412,7 @@ function lyricsPanel(song, take) {
       open(made.id, take?.id, { tab: 'lyrics' });
     } }, take ? 'Make this a song' : 'New song'));
   const flip = h('button.accent', { onclick: () => { state.editing = !state.editing; render(); } }, state.editing ? 'Done' : 'Edit');
-  if (!state.editing) return [lyricMic(song), song.lyrics.trim() ? [h('div.row.head', {}, h('h2.grow', {}, 'Lyrics'), h('button.accent', { onclick: () => shareSheet(take, song) }, 'Share'), flip), lyricSheet(song.lyrics)]
+  if (!state.editing) return [lyricMic(song), song.lyrics.trim() ? [h('div.row.head', {}, h('h2.grow', {}, 'Lyrics'), shareButton(() => shareSheet(take, song)), flip), lyricSheet(song.lyrics)]
     : h('div.empty', {}, h('b', {}, 'No lyrics yet'), h('p', {}, 'Write words, and drop chords in as you go.'), h('br'), h('button.primary', { onclick: () => { state.editing = true; render(); document.querySelector('textarea.lyrics').focus(); } }, 'Start writing'))];
   let timer;
   const box = h('textarea.lyrics', { value: song.lyrics, placeholder: '[Verse]\n[Am]Words with [F]chords in brackets', 'aria-label': 'Lyrics', autocapitalize: 'sentences',
@@ -483,7 +484,7 @@ function songSheet(song) {
       song.bpm ? [tempoControls(song.bpm, bpm => set({ bpm })), h('button.accent', { style: 'margin-left:20px', onclick: () => set({ bpm: null }) }, 'Clear tempo')] : h('button.accent', { onclick: () => set({ bpm: 100 }) }, 'Set tempo'),
       stepper('Beats per bar', song.beats || 4, 2, 12, 1, beats => set({ beats })),
       h('div.row', {}, h('span.grow', {}, 'Transpose'), h('button.accent', { onclick: () => set(transposeSong(song, -1)) }, 'Down'), h('button.accent', { style: 'padding:0 12px', onclick: () => set(transposeSong(song, 1)) }, 'Up')),
-      h('button.accent', { onclick: e => { e.target.closest('dialog').close(); shareSheet(findTake(state.take), song); } }, 'Share'), h('br'),
+      shareButton(e => { e.target.closest('dialog').close(); shareSheet(findTake(state.take), song); }), h('br'),
       h('button.accent', { onclick: () => pickFiles(song.id) }, 'Import audio into this song'), h('br'),
       h('button.danger', { onclick: e => { e.target.closest('dialog').close(); deleteSong(song); } }, 'Delete song')];
   }, () => { if (findSong(song.id)) render(); });
@@ -639,7 +640,7 @@ function takesPanel(song, take) {
         t.marks.length > 0 && h('span.strip', {}, spans(t).map(s => h('i', { style: `left:${s.start / t.duration * 100}%;width:${(s.end - s.start) / t.duration * 100}%;background:${SECTIONS[s.kind][1]}` })))),
       here && h('div.row.acts', {},
         h('button.accent', { 'aria-label': t.favorite ? 'Remove favourite' : 'Favourite', style: 'font-size:22px;width:44px', onclick: () => { t.favorite = !t.favorite; saveTake(t); render(); } }, t.favorite ? '★' : '☆'),
-        h('button.accent', { onclick: () => shareSheet(t) }, 'Share'), h('button.accent', { onclick: () => takeSheet(t) }, 'Details'),
+        shareButton(() => shareSheet(t)), h('button.accent', { onclick: () => takeSheet(t) }, 'Details'),
         h('button.danger', { 'aria-label': 'Delete take', onclick: () => deleteTake(t) }, 'Delete')));
   })), h('br'), installNote()].filter(Boolean);
 }

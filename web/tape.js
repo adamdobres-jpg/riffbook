@@ -223,3 +223,17 @@ export function studioMic(onclick) {
   el.set(false);
   return el;
 }
+
+// Little pictures for sharing: a record, a lyric sheet, or the sheet with the record sliding out from behind it.
+const RECORD = `<g><circle r="17" fill="#1d1917" stroke="#000" stroke-width=".6"/><g fill="none" stroke="#fff" stroke-opacity=".17" stroke-width=".7"><circle r="14.6"/><circle r="12.4"/><circle r="10.2"/></g>
+  <path d="M0 0L-7-15.4A17 17 0 0 1 1.5-16.9zM0 0L7 15.4A17 17 0 0 1-1.5 16.9z" fill="#fff" fill-opacity=".2"/><circle r="6.8" fill="#d3541b"/><circle r="6.8" fill="none" stroke="#f6d9a8" stroke-width=".8"/><circle r="1.5" fill="#f7ecd2"/></g>`;
+const PAPER = `<g><path d="M-12-17H7l6 6V17H-12z" fill="#fffaf0" stroke="#7a5c39" stroke-width="1" stroke-linejoin="round"/><path d="M7-17v6h6z" fill="#e3d2ac" stroke="#7a5c39" stroke-width="1" stroke-linejoin="round"/>
+  <g stroke-width="1.7" stroke-linecap="round"><path d="M-8-9.5h3M0-9.5h2.5M-8 1h3M2 1h3" stroke="#c4501a"/><path d="M-8-5.5H7M-8 5H8M-8 10H3" stroke="#5b4a38"/></g></g>`;
+export function shareArt(kind) {
+  const el = document.createElement('span');
+  el.className = 'art'; el.setAttribute('aria-hidden', 'true');
+  const inside = { record: `<g transform="translate(22 20)">${RECORD}</g>`, paper: `<g transform="translate(22 20)">${PAPER}</g>` }[kind]
+    || `<g transform="translate(35 20)">${RECORD}</g><g transform="translate(16 20.5) rotate(-6)">${PAPER}</g>`;
+  el.innerHTML = `<svg viewBox="0 0 ${kind ? 44 : 54} 41">${inside}</svg>`;
+  return el;
+}
