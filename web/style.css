@@ -66,7 +66,7 @@ dialog > h2:first-child { margin: 0 0 12px; color: var(--ink); font: 600 22px/1.
 dialog .actions { display: flex; flex-direction: column; gap: 6px; margin-top: 18px; }
 dialog p { margin-bottom: 12px; }
 .intune { color: light-dark(#2c7d17, #7fd45f); }
-.toast { position: fixed; inset: auto 16px calc(env(safe-area-inset-bottom) + 92px); margin: auto; max-width: 440px; background: var(--ink); color: var(--bg); border-radius: 14px; padding: 13px 16px; z-index: 9; }
+.toast { pointer-events: none; position: fixed; inset: auto 16px calc(env(safe-area-inset-bottom) + 92px); margin: auto; max-width: 440px; background: var(--ink); color: var(--bg); border-radius: 14px; padding: 13px 16px; z-index: 9; }
 
 /* The tape machine */
 :root { --metal: #cdbf9d; --shine: #efe4ca; --edge: #6f5f3e; --cap1: #fffaf0; --cap2: #ece2cb; --cap3: #d3c7a8; --capside: #8d8161; --capink: #2a2620; --capline: #6d654f; }
@@ -223,3 +223,38 @@ input[type=text], input[type=search], textarea { border-radius: 8px; }
 .sharer:active svg > g:first-child { translate: 4px 0; }
 .pictured { display: flex; align-items: center; gap: 10px; }
 .pictured .art svg { height: 34px; }
+/* Deep edit: the whole screen, best held sideways */
+.deep { flex: none; min-height: 44px; padding: 0 0 0 4px; color: var(--accent); font-weight: 600; }
+.studio { position: fixed; inset: 0; z-index: 6; display: flex; flex-direction: column; gap: 6px; color: #f4e9d4; touch-action: none; overscroll-behavior: contain; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  background: repeating-linear-gradient(0deg, #fff1 0 1px, #0000 1px 3px), linear-gradient(#43372d, #2a211a);
+  padding: calc(env(safe-area-inset-top) + 4px) calc(env(safe-area-inset-right) + 10px) calc(env(safe-area-inset-bottom) + 6px) calc(env(safe-area-inset-left) + 10px); }
+.studio > * { flex: none; }
+.studio.saving { pointer-events: none; }
+.studio.saving > * { opacity: .4; }
+.studio.saving::after { content: "Saving…"; position: absolute; inset: 0; display: grid; place-items: center; font: 600 24px var(--serif); }
+.studiotop { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.studio .group { display: flex; align-items: center; gap: 2px; }
+.studio .small { width: 44px; border-radius: 8px; color: #f4e9d4; font-weight: 600; }
+.studio .small svg { margin: 0 auto; }
+.studio .transport .small svg path { fill: currentColor; }
+.studio .clock { min-width: 76px; font-size: 20px; padding-left: 4px; }
+.studio .leave { padding: 0 8px; color: #ffc56a; }
+.studio .finish { padding: 0 20px; border-radius: 10px; font-weight: 600; color: #2a1608; background: linear-gradient(#ffd48c, #e79a3f); box-shadow: 0 2px 0 #8f5419; }
+.studio .tape { flex: 1; min-height: 120px; border-radius: 8px; background: #211a14; outline-offset: -2px; }
+.studio .map { height: 30px; border-radius: 6px; background: #17120e; }
+.toolbar { display: flex; align-items: center; gap: 7px; min-height: 52px; overflow-x: auto; touch-action: pan-x; scrollbar-width: none; }
+.tool { flex: none; min-height: 44px; padding: 0 14px; border-radius: 7px; font-size: 16px; font-weight: 600; color: #26241f; background: linear-gradient(#f6efdd, #cfc5aa); box-shadow: inset 0 1px 0 #fff, 0 3px 0 #0e0f0f; }
+.tool:active { transform: translateY(2px); box-shadow: 0 1px 0 #0e0f0f; }
+.tool.main { background: linear-gradient(#ffd48c, #e79a3f); }
+.tool.bad { color: #a81d14; }
+.tool.kind { background: var(--c); color: #fff; box-shadow: inset 0 1px 0 #fff4, 0 3px 0 #0e0f0f; text-shadow: 0 1px 1px #0006; }
+.tool select { color: inherit; max-width: none; text-align: left; }
+.tool option { color: #26241f; background: #f6efdd; }
+.say { font-size: 16px; }
+.fade { flex: 1; display: flex; align-items: center; gap: 12px; }
+.fade .fader { min-width: 110px; }
+.fade .amount { width: 52px; text-align: right; }
+.turn { display: none; align-items: center; justify-content: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: #0005; color: #ffd48c; font-size: 16px; font-weight: 500; }
+.turn svg { margin: 0; }
+@media (orientation: portrait) and (pointer: coarse) { .turn { display: flex; } }
+@media (max-width: 600px) { .studiotop { flex-wrap: wrap; } .studiotop .leave { order: 1; } .studiotop .undos { order: 2; } .studiotop .finish { order: 3; } .studiotop .transport { order: 4; } .studiotop .zooms { order: 5; } }

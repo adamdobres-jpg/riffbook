@@ -32,3 +32,10 @@ export const deleteTake = (id, layerIds = []) => run(['takes', 'audio'], 'readwr
   tx.objectStore('takes').delete(id);
   for (const audio of [id, ...layerIds]) tx.objectStore('audio').delete(pieces(audio));
 });
+// Stores an edited take with all its sound in one go. replaced: the ids of the take it stands in for and its layers.
+export const storeEdit = (take, sounds, replaced) => run(['takes', 'audio'], 'readwrite', tx => {
+  const audio = tx.objectStore('audio'), second = Math.round(take.sampleRate);
+  for (const { id, samples } of sounds) for (let at = 0, n = 0; at < samples.length; at += second, n++) audio.put(samples.slice(at, at + second).buffer, [id, n]);
+  tx.objectStore('takes').put(take);
+  if (replaced) { tx.objectStore('takes').delete(replaced[0]); for (const id of replaced) audio.delete(pieces(id)); }
+});

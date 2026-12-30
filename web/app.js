@@ -4,6 +4,8 @@ import { FINISHES, key, machine, shareArt, studioMic } from './tape.js';
 import { A4_RANGE, Strobe, strobeFace } from './strobe.js';
 import { chartPDF, chartText } from './chart.js';
 import { listenForLyrics } from './lyrics.js';
+import { loudest, renderEdit } from './edit.js';
+import { openStudio } from './studio.js';
 import { ALL_KEYS, commonChords, keyName, mix, nextTitle, parseLyrics, resample, shiftKey, spans, toInt16, transposeSong, wavHeader, zip } from './music.js';
 
 const SECTIONS = {
@@ -548,7 +550,7 @@ class Player {
 }
 function fit(canvas) {
   const scale = devicePixelRatio || 1, w = canvas.clientWidth, hgt = canvas.clientHeight, c = canvas.getContext('2d');
-  if (canvas.width !== Math.round(w * scale)) { canvas.width = Math.round(w * scale); canvas.height = Math.round(hgt * scale); }
+  if (canvas.width !== Math.round(w * scale) || canvas.height !== Math.round(hgt * scale)) { canvas.width = Math.round(w * scale); canvas.height = Math.round(hgt * scale); }
   c.setTransform(scale, 0, 0, scale, 0, 0);
   c.clearRect(0, 0, w, hgt);
   return [c, w, hgt, getComputedStyle(canvas)];
@@ -624,8 +626,53 @@ function tapeDeck(take, tuning) {
   canvas.addEventListener('keydown', e => { const by = { ArrowRight: 5, ArrowLeft: -5 }[e.key]; if (by) player.seek(player.time + by); });
   drawDeck = draw;
   return { face: tuning ? strobing.face : spools, keys: h('div.deck', {}, rec, rewind, play, stop, loopButton),
-    wave: take ? h('div.wave', {}, canvas, h('div.row.soft.nums', {}, now, h('span.grow.name', {}, take.title), precise(total)), hint)
+    wave: take ? h('div.wave', {}, canvas, h('div.row.soft.nums', {}, now, h('span.grow.name', {}, take.title), precise(total), h('button.deep', { onclick: () => deepEdit(take) }, 'Deep edit')), hint)
       : h('p.wave.soft', { style: 'text-align:center;padding:14px 0' }, 'Press Record and hum it, strum it or sing it.') };
+}
+
+// Opens a take full screen, to zoom in, move markers, cut and crossfade.
+async function deepEdit(take) {
+  if (active) return;
+  active = true;
+  player?.audio.pause();
+  writer?.abandon();
+  writer = null;
+  let made = null;
+  try {
+    const samples = new Int16Array(await (await wavOf(take)).slice(44).arrayBuffer());
+    if (!samples.length) throw new Error('This take has no sound');
+    document.querySelector('.toast')?.remove();
+    app.inert = true;
+    openStudio({ take, samples, sections: SECTIONS, ui: { h, fit, ask, icon },
+      save: async (edit, how) => {
+        try {
+          if (how === 'marks') { await db.put('takes', { ...take, marks: edit.marks }); take.marks = edit.marks; } else made = await saveEdit(take, edit, how === 'replace');
+          return true;
+        } catch (error) { failed(error); return false; }
+      },
+      close: () => {
+        active = false;
+        app.inert = false;
+        if (made) { open(made.songId, made.id); toast(`Saved as “${made.title}”.`); } else render();
+      } });
+  } catch (error) { console.error(error); active = false; app.inert = false; toast('This take couldn’t be opened for editing.'); }
+}
+// An edit is always stored as a new take, and the old one goes in the same step, so nothing can be lost halfway.
+async function saveEdit(take, edit, replace) {
+  const cut = async track => { const samples = await int16Of(track.id); return { id: crypto.randomUUID(), samples: renderEdit(samples, track.sampleRate, edit, track.offset || 0) }; };
+  const base = await cut({ id: take.id, sampleRate: take.sampleRate }), layers = [], sounds = [base];
+  for (const layer of layersOf(take)) {
+    const sound = await cut(layer);
+    sounds.push(sound);
+    layers.push({ ...layer, id: sound.id, offset: 0, duration: sound.samples.length / layer.sampleRate });
+  }
+  let title = take.title;
+  for (let n = 1; !replace && takesIn(take.songId).some(t => t.title === title); n++) title = `${take.title} edit${n > 1 ? ` ${n}` : ''}`;
+  const peaks = [...loudest(base.samples, Math.floor(take.sampleRate / 20))], duration = base.samples.length / take.sampleRate;
+  const made = { ...take, id: base.id, title, layers, duration, marks: edit.marks, peaks: resample(peaks, Math.min(400, peaks.length)), ...(replace ? {} : { created: Date.now(), favorite: false }) };
+  await db.storeEdit(made, sounds, replace && [take.id, ...layersOf(take).map(l => l.id)]);
+  state.takes = [...state.takes.filter(t => !replace || t !== take), made];
+  return made;
 }
 
 function takesPanel(song, take) {
