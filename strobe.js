@@ -69,9 +69,9 @@ function still(c, f) {
   c.beginPath(); c.arc(X, Y, OUTER + 9, 0, TAU); c.fill();
   c.shadowColor = 'transparent'; c.shadowBlur = c.shadowOffsetY = 0;
   c.fillStyle = '#0b0605'; c.beginPath(); c.arc(X, Y, OUTER + 2, 0, TAU); c.fill();
-  c.fillStyle = f.ink; c.textAlign = 'center'; c.font = '700 11px -apple-system, "Helvetica Neue", Arial, sans-serif';
+  c.fillStyle = f.ink; c.textAlign = 'center'; c.font = '700 11px Jost, Futura, sans-serif';
   c.fillText('FLAT', 38, 262); c.fillText('SHARP', 322, 262);
-  c.font = 'italic 600 15px Georgia, serif'; c.fillText('Stroboscope', X, 289);
+  c.font = '400 19px Yellowtail, cursive'; c.fillText('Stroboscope', X, 288);
 }
 
 export function strobeFace(finish) {
@@ -124,7 +124,7 @@ export function strobeFace(finish) {
       c.font = '700 44px Georgia, serif'; c.fillText(letter, X - (sign ? 8 : 0), Y + 15);
       c.font = '700 20px Georgia, serif'; if (sign) c.fillText(sign, X + 18, Y - 3);
       c.font = '600 12px Georgia, serif'; c.fillText(note.octave, X + (sign ? 19 : 22), Y + 19);
-    } else { c.font = 'italic 600 15px Georgia, serif'; c.fillText('Play', X, Y + 5); }
+    } else { c.font = '400 24px Yellowtail, cursive'; c.fillText('Play', X - 1, Y + 8); }
     lamp(c, 38, 238, '#ff5a2c', !!note && cents <= -2);
     lamp(c, 322, 238, '#ff5a2c', !!note && cents >= 2);
     lamp(c, 38, 40, '#4fe03c', good); lamp(c, 322, 40, '#4fe03c', good);

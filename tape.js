@@ -88,7 +88,7 @@ function drawHeads(c, f) {
   rounded(c, 144, 122, 72, 32, 5); c.fill();
   c.shadowColor = 'transparent'; c.shadowBlur = c.shadowOffsetY = 0;
   c.strokeStyle = '#fff6'; c.lineWidth = 0.8; rounded(c, 145, 123, 70, 30, 4); c.stroke();
-  c.fillStyle = f.ink; c.font = '700 7.5px -apple-system, "Helvetica Neue", Arial, sans-serif'; c.textAlign = 'center';
+  c.fillStyle = f.ink; c.font = '700 7.5px Jost, Futura, sans-serif'; c.textAlign = 'center';
   c.fillText('H I · F I', 180, 141);
 }
 function drawReel(c, { x, y }, pack, angle, f) {
@@ -132,7 +132,7 @@ function drawMeter(c, needle, lit) {
   c.fillRect(x, y, w, h);
   c.lineWidth = 1; c.strokeStyle = '#2b241a'; c.beginPath(); c.arc(cx, cy, r, at(0), at(0.708)); c.stroke();
   c.lineWidth = 3; c.strokeStyle = '#c2261c'; c.beginPath(); c.arc(cx, cy, r + 1, at(0.708), at(1)); c.stroke();
-  c.textAlign = 'center'; c.font = '600 6px -apple-system, "Helvetica Neue", Arial, sans-serif';
+  c.textAlign = 'center'; c.font = '600 6px Jost, Futura, sans-serif';
   for (const vu of [-20, -10, -7, -5, -3, -1, 0, 3]) {
     const a = at(across(vu)), cos = Math.cos(a), sin = Math.sin(a);
     c.strokeStyle = c.fillStyle = vu > 0 || vu === 0 ? '#b3201a' : '#2b241a'; c.lineWidth = 0.9;
