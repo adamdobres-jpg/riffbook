@@ -41,6 +41,7 @@ CATCH IT
 • Record in lossless quality, even with the screen locked
 
 WORK ON IT
+• Tape machine keys and turning reels: hold Rewind and the tape winds back
 • Loop any section until it's right
 • Slow a part down without changing its pitch, or shift the pitch without changing its speed
 • Sing a harmony or add a part in layers, and balance each one

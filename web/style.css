@@ -94,7 +94,7 @@ dialog p { margin-bottom: 12px; }
 .key.rec { flex: 1.5; }
 .key.on span { color: #a8480a; }
 .reels { display: block; width: 100%; max-height: 190px; border-radius: 12px; background: light-dark(#d5d8d4, #22292a); box-shadow: inset 0 1px 5px #0004; }
-.reels .flange { fill: light-dark(#e9ebe8cc, #a9b0afcc); stroke: #6b7170; stroke-width: 1; }
+.reels .flange { fill: light-dark(#e9ebe8b8, #a9b0afb8); stroke: #6b7170; stroke-width: 1; }
 .reels .hole { fill: #2b1c13d9; stroke: #6b7170; }
 .reels .tape { fill: #2b1c13; }
 .reels .shade { fill: #0003; }
