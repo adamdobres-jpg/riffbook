@@ -212,3 +212,7 @@ body { background-image: repeating-linear-gradient(0deg, #6b4a2208 0 1px, #0000 
 .link[aria-current=page] { border-radius: 6px; }
 input[type=text], input[type=search], textarea { border-radius: 8px; }
 .facts .accent, .acts .accent, .acts .danger { font-weight: 500; }
+.choice { display: block; width: 100%; text-align: left; padding: 11px 0; }
+.choice b, .choice span { display: block; line-height: 1.3; }
+.choice.ready b { color: var(--accent); }
+.head button { padding: 0 8px; }
