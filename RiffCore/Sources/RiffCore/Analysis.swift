@@ -84,14 +84,23 @@ public enum AudioAnalysis {
         var chroma = [Double](repeating: 0, count: 12)
         for start in stride(from: 0, through: samples.count - fft.size, by: fft.size / 2) {
             let magnitudes = fft.magnitudes(samples, at: start)
+            guard (magnitudes.max() ?? 0) > 0.5 else { continue }
             var frame = [Double](repeating: 0, count: 12)
             for (bin, pitchClass) in bins where bin + 1 < magnitudes.count {
-                let value = magnitudes[bin]
                 // Only spectral peaks count, so noise between notes is ignored.
-                if value > magnitudes[bin - 1], value >= magnitudes[bin + 1] { frame[pitchClass] += Double(value) }
+                guard magnitudes[bin] > magnitudes[bin - 1], magnitudes[bin] >= magnitudes[bin + 1] else { continue }
+                var value = Double(magnitudes[bin])
+                // A string's 3rd and 5th overtones sound a fifth and a third above it.
+                // Left in, they make C major look like E minor.
+                for overtone in [3, 5] {
+                    let source = Int((Double(bin) / Double(overtone)).rounded())
+                    if source > 6 { value -= Double(magnitudes[(source - 1)...(source + 1)].max()!) / Double(overtone) }
+                }
+                // The root lets quiet notes of a chord count beside loud ones.
+                if value > 0 { frame[pitchClass] += value.squareRoot() }
             }
             let peak = frame.max() ?? 0
-            guard peak > 0.5 else { continue }
+            guard peak > 0 else { continue }
             for i in 0..<12 { chroma[i] += frame[i] / peak }
         }
         guard chroma.contains(where: { $0 > 0 }) else { return nil }

@@ -7,14 +7,14 @@ An iPhone voice recorder for songwriters. SwiftUI, iOS 17 or later, no third-par
 You need a Mac with Xcode 16 or later.
 
 1. Open `Riffbook.xcodeproj`.
-2. Select the Riffbook target, then Signing & Capabilities. Choose your team and change the bundle identifier from `com.example.riffbook` to your own.
+2. Select the Riffbook target, then Signing & Capabilities. Choose your team and change the bundle identifier if you are not using the one registered for this app.
 3. Plug in your iPhone, choose it at the top of the window and press Run.
 
 Use a real iPhone for anything to do with sound. The Simulator's audio timing is not representative.
 
 ## Web version
 
-`web/` is a free version for the iPhone's Home Screen: plain HTML, CSS and JavaScript with no build step. It has takes, sections, looping, speed, lyrics and chords, the click, the tuner, key and tempo detection, import and backup. It leaves out layers, pitch shift and recording with the screen locked.
+`web/` is a free version for the iPhone's Home Screen: plain HTML, CSS and JavaScript with no build step. It has takes, layers, sections, looping, speed, lyrics and chords, the click, the tuner, key and tempo detection, import and backup. It leaves out pitch shift and recording with the screen locked.
 
 - Test: `node --test web/tests/music.test.mjs`
 - Publish: `git push origin $(git subtree split --prefix web main):gh-pages`, with GitHub Pages serving the `gh-pages` branch.

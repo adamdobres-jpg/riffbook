@@ -36,9 +36,9 @@ function clickAt(context, time, accent) {
 }
 
 export class Recording {
-  // click: { bpm, beats, bars, keepGoing } or null
-  constructor(takeId, click, onEnd) {
-    Object.assign(this, { takeId, click, onEnd, frames: 0, peaks: [], level: 0, writes: [], pending: [], pendingFrames: 0, piece: 0, peak: 0, peakFrames: 0 });
+  // audioId: where the sound is stored. click: { bpm, beats, bars, keepGoing } or null. backing: a WAV blob to play along to.
+  constructor(audioId, click, onEnd, backing) {
+    Object.assign(this, { audioId, click, onEnd, backing, frames: 0, peaks: [], level: 0, writes: [], pending: [], pendingFrames: 0, piece: 0, peak: 0, peakFrames: 0 });
   }
 
   async start() {
@@ -49,7 +49,8 @@ export class Recording {
     this.node = new AudioWorkletNode(context, 'capture', { channelCount: 1, channelCountMode: 'explicit' });
     this.node.port.onmessage = ({ data }) => data.done ? this.flushed?.() : this.receive(data);
 
-    this.downbeat = context.currentTime;
+    const backing = this.backing && await context.decodeAudioData(await this.backing.arrayBuffer());
+    this.downbeat = context.currentTime + (backing ? 1.5 : 0);
     if (this.click) {
       const first = context.currentTime + 0.3, beat = 60 / this.click.bpm, count = this.click.beats * this.click.bars;
       this.downbeat = first + count * beat;
@@ -61,8 +62,14 @@ export class Recording {
         }, 100);
       }
     }
+    if (backing) {
+      const player = context.createBufferSource();
+      player.buffer = backing;
+      player.connect(context.destination);
+      player.start(this.downbeat);
+    }
     // The downbeat reaches your ears a little after it is played.
-    const late = this.click ? (context.outputLatency || context.baseLatency || 0) : 0;
+    const late = this.click || backing ? (context.outputLatency || context.baseLatency || 0) : 0;
     this.firstFrame = Math.round((this.downbeat + late) * this.sampleRate);
 
     // The silent path to the output is what keeps the capture node running.
@@ -100,7 +107,7 @@ export class Recording {
     for (const part of this.pending) { piece.set(part, at); at += part.length; }
     this.pending = [];
     this.pendingFrames = 0;
-    this.writes.push(putAudio(this.takeId, this.piece++, piece.buffer).catch(error => {
+    this.writes.push(putAudio(this.audioId, this.piece++, piece.buffer).catch(error => {
       this.failure = error;
       if (!this.stopping) this.onEnd('Your phone couldn’t save any more sound. It may be out of storage.');
     }));
