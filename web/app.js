@@ -6,11 +6,11 @@ import { listenForLyrics } from './lyrics.js';
 import { ALL_KEYS, commonChords, keyName, mix, nextTitle, parseLyrics, resample, shiftKey, spans, toInt16, transposeSong, wavHeader, zip } from './music.js';
 
 const SECTIONS = {
-  intro: ['Intro', '#7a8797'], verse: ['Verse', '#3f83f0'], pre: ['Pre', '#1fa391'], chorus: ['Chorus', '#ef9a1a'],
-  bridge: ['Bridge', '#9464ee'], solo: ['Solo', '#e2558c'], outro: ['Outro', '#98897a'], keeper: ['Keeper', '#57a83b'],
+  intro: ['Intro', '#8a8172'], verse: ['Verse', '#3d8096'], pre: ['Pre', '#6b9a69'], chorus: ['Chorus', '#dd8a1c'],
+  bridge: ['Bridge', '#8d5b8a'], solo: ['Solo', '#c4503a'], outro: ['Outro', '#9b7b5a'], keeper: ['Keeper', '#64902f'],
 };
 const app = document.getElementById('app');
-const state = { songs: [], takes: [], listening: new Set(), view: { name: 'library' }, search: '', tab: 'takes' };
+const state = { songs: [], takes: [], listening: new Set(), song: null, take: null, tab: 'takes', editing: false, search: '' };
 const prefs = { click: false, bpm: 100, beats: 4, bars: 1, keepGoing: false, a4: 440, finish: 'cream', backing: 1.6, natural: true, ...JSON.parse(localStorage.getItem('prefs') || '{}') };
 const savePrefs = () => localStorage.setItem('prefs', JSON.stringify(prefs));
 const dress = () => { document.documentElement.dataset.finish = prefs.finish; };
@@ -219,62 +219,85 @@ async function makeBackup() {
   return new File(zip(files), `Riffbook backup ${new Date().toLocaleDateString('en-CA')}.zip`, { type: 'application/zip' });
 }
 
-// ---- Moving around ----
+// ---- One screen ----
+// The tape machine stays put. The tabs change what is underneath it, and songs slide in from the left.
 
-let player = null, writer = null;
-function go(view) {
+let active = false, player = null, writer = null, drawDeck = () => {};
+const TABS = { takes: 'Takes', tracks: 'Tracks', practice: 'Practice', lyrics: 'Lyrics', tuner: 'Tuner' };
+const TAB_ICONS = {
+  takes: 'M4 6h16M4 12h16M4 18h10', tracks: 'M6 3v18M12 3v18M18 3v18M3.5 8h5M9.5 15h5M15.5 6h5', practice: 'M4 13V11a4 4 0 0 1 4-4h9M14 4l3 3-3 3M20 11v2a4 4 0 0 1-4 4H7M10 20l-3-3 3-3',
+  lyrics: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', tuner: 'M12 21v-7M12 14a5 5 0 0 1-5-5V3M12 14a5 5 0 0 0 5-5V3',
+};
+function icon(path) { const el = h('span.icon', { 'aria-hidden': 'true' }); el.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`; return el; }
+
+// Puts a song on the machine (null is Ideas), with one of its takes threaded.
+function open(songId, takeId, { tab = state.tab, step = true } = {}) {
   writer?.abandon();
   writer = null;
-  player?.close();
-  player = null;
-  // Each screen is a step in history, so the phone's back swipe works.
-  if (view.name !== 'library' || state.view.name !== 'library') history.pushState(view, '');
-  state.view = view;
-  render();
+  songId = findSong(songId) ? songId : null;
+  if (step && songId !== state.song) history.pushState({ song: songId }, '');
+  Object.assign(state, { song: songId, take: findTake(takeId)?.id ?? takesIn(songId)[0]?.id ?? null, editing: false });
+  prefs.last = songId;
+  savePrefs();
+  showTab(tab);
   scrollTo(0, 0);
 }
-const back = () => history.back();
+function showTab(tab) {
+  if (tab !== 'lyrics') writer?.stop();
+  if (tab !== state.tab) state.editing = false;
+  if (tab !== 'tuner') stopTuner();
+  state.tab = tab;
+  if (tab === 'tuner') { player?.audio.pause(); startTuner(); }
+  render();
+}
 addEventListener('popstate', event => {
   document.querySelectorAll('dialog').forEach(d => d.close());
-  writer?.abandon();
-  writer = null;
-  player?.close();
-  player = null;
-  state.view = event.state || { name: 'library' };
-  render();
+  if (!active) open(event.state?.song ?? null, null, { step: false });
 });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && state.tab === 'tuner') showTab('takes'); });
+
 function render() {
-  const { name, id } = state.view;
-  document.querySelector('.dock')?.remove();
-  app.className = name === 'take' ? 'plain' : '';
-  if (name === 'song' && findSong(id)) songView(findSong(id));
-  else if (name === 'take' && findTake(id)) takeView(findTake(id));
-  else libraryView();
+  const song = findSong(state.song), take = findTake(state.take);
+  if (player?.take !== take) { player?.close(); player = take ? new Player(take, () => drawDeck()) : null; }
+  const tuning = state.tab === 'tuner', click = song?.bpm || prefs.bpm;
+  const facts = song ? [song.key ? keyName(song.key) : 'Set key', song.bpm ? `${song.bpm} BPM` : 'Set tempo', song.capo && `Capo ${song.capo}`] : [take?.key && keyName(take.key), take?.bpm && `${take.bpm} BPM`];
+  const deck = tapeDeck(take, tuning);
+  app.replaceChildren(
+    h('div.top', {}, menuButton(), h('button.songname.serif', { 'aria-label': `${song?.title || 'Ideas'}. Change song`, onclick: menu }, h('span', {}, song?.title || 'Ideas'), h('i', {}, '▾')),
+      h('button.accent.plus', { 'aria-label': 'New song', onclick: newSong }, '+')),
+    h('div.machine.face', {}, deck.face), h('div.machine.base', {}, deck.keys),
+    ...(tuning ? [] : [deck.wave,
+      h('div.row.facts', {}, song ? h('button.accent', { onclick: () => songSheet(song) }, facts.filter(Boolean).join('  ·  ') + '  ›') : h('span.soft', {}, facts.filter(Boolean).join('  ·  ')),
+        h('button.accent', { onclick: () => clickSheet(song?.id) }, prefs.click ? `Click ${click}` : 'Click off'))]),
+    h('main.panel', {}, { takes: takesPanel, tracks: tracksPanel, practice: practicePanel, lyrics: lyricsPanel, tuner: tunerPanel }[state.tab](song, take)),
+    h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': state.tab === id ? 'page' : false, onclick: () => { if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label))));
+  drawDeck();
 }
-function dock(songId) {
-  const bpm = findSong(songId)?.bpm || prefs.bpm;
-  document.body.append(h('div.dock', {}, h('div.deck', {},
-    key('', prefs.click ? `Click ${bpm}` : 'Click off', { class: prefs.click ? 'down' : '', onclick: () => clickSheet(songId) }),
-    key('record', 'Record', { class: 'rec', onclick: () => record(songId) }),
-    key('', 'Tuner', { onclick: tuner }))));
-}
+
 // The side menu: every song and tool, one tap from anywhere.
 const menuButton = () => h('button.menu', { 'aria-label': 'Menu', onclick: menu }, h('i'), h('i'), h('i'));
 function menu() {
   if (active || document.querySelector('dialog')) return;
-  const { name, id } = state.view, here = name === 'take' ? findTake(id)?.songId : name === 'song' ? id : null;
-  const close = () => { drawer.close(); }, then = act => () => { close(); state.editing = false; act(); };
-  const recent = [...state.songs].sort((a, b) => b.updated - a.updated);
+  const close = () => drawer.close(), then = act => () => { close(); act(); };
   const link = (label, act, current, extra) => h('button.link', { onclick: then(act), 'aria-current': current ? 'page' : false }, h('span.grow', {}, label), extra && h('span.soft.nums', {}, extra));
+  const list = h('nav'), count = id => String(takesIn(id).length || '');
+  const draw = () => {
+    const q = state.search.trim().toLowerCase(), has = (...t) => t.some(x => x.toLowerCase().includes(q));
+    const activity = s => Math.max(s.updated, ...state.takes.filter(t => t.songId === s.id).map(t => t.created));
+    const songs = state.songs.filter(s => !q || has(s.title, s.lyrics)).sort((a, b) => activity(b) - activity(a)), takes = q ? state.takes.filter(t => has(t.title, t.notes)) : [];
+    list.replaceChildren(...[
+      !q && link('Ideas', () => open(null), !state.song, count(null)), !q && link('+ New song', newSong),
+      songs.length && h('h2', {}, 'Songs'), songs.map(s => link(s.title, () => open(s.id), state.song === s.id, count(s.id))),
+      takes.length && h('h2', {}, 'Takes'), takes.map(t => link(t.title, () => open(t.songId, t.id, { tab: 'takes' }), false, findSong(t.songId)?.title || 'Ideas')),
+      q && !songs.length && !takes.length && h('p.soft', { style: 'padding:14px 10px' }, 'Nothing found. Try another word.')].flat().filter(Boolean));
+  };
   const drawer = h('dialog.drawer', { 'aria-label': 'Menu' },
-    h('div.brand.serif', {}, 'Riffbook'),
-    h('button.primary', { onclick: then(() => record(here || null)) }, '● Record now'),
-    h('nav', {}, link('Library', () => go({ name: 'library' }), name === 'library', String(takesIn(null).length || '')),
-      h('h2', {}, 'Songs'), recent.map(s => link(s.title, () => { state.tab = 'takes'; go({ name: 'song', id: s.id }); }, name === 'song' && id === s.id, String(takesIn(s.id).length || ''))),
-      link('+ New song', newSong)),
-    h('div.tools', {}, link('Tuner', tuner), link('Click', () => clickSheet(here)), link('Import audio', () => pickFiles(here || null)), link('Settings', settings)));
+    h('div.brand.serif', { tabIndex: -1, autofocus: true }, 'Riffbook'),
+    state.songs.length + state.takes.length > 3 && h('input', { type: 'search', placeholder: 'Titles, lyrics and notes', value: state.search, 'aria-label': 'Search', oninput: e => { state.search = e.target.value; draw(); } }),
+    list, h('div.tools', {}, link('Import audio', () => pickFiles(state.song)), link('Settings', settings)));
+  draw();
   drawer.addEventListener('click', e => { if (e.target === drawer) close(); });
-  drawer.addEventListener('close', () => drawer.remove());
+  drawer.addEventListener('close', () => { state.search = ''; drawer.remove(); });
   let from = null;
   drawer.addEventListener('pointerdown', e => { from = e.clientX; });
   drawer.addEventListener('pointermove', e => { if (from !== null && from - e.clientX > 60) { from = null; close(); } });
@@ -283,7 +306,7 @@ function menu() {
 }
 // Swiping right from near the left edge opens it too. The very edge belongs to the phone's own back swipe.
 let swipe = null;
-addEventListener('touchstart', e => { const t = e.touches[0]; swipe = e.touches.length === 1 && t.clientX > 22 && t.clientX < 150 && !e.target.closest('canvas, input, textarea, select, dialog, .deck, .recorder') ? [t.clientX, t.clientY] : null; }, { passive: true });
+addEventListener('touchstart', e => { const t = e.touches[0]; swipe = e.touches.length === 1 && t.clientX > 22 && t.clientX < 150 && !e.target.closest('canvas, input, textarea, select, dialog, .deck, .chips, .recorder') ? [t.clientX, t.clientY] : null; }, { passive: true });
 addEventListener('touchmove', e => {
   if (!swipe) return;
   const t = e.touches[0], dx = t.clientX - swipe[0], dy = Math.abs(t.clientY - swipe[1]);
@@ -292,51 +315,15 @@ addEventListener('touchmove', e => {
 }, { passive: true });
 const pickFiles = songId => { const input = h('input', { type: 'file', accept: 'audio/*,.m4a,.mp3,.wav', multiple: true, onchange: () => importFiles([...input.files], songId) }); input.click(); };
 
-// ---- Library ----
-
 const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 function installNote() {
   if (installed || !/iPhone|iPad/.test(navigator.userAgent)) return null;
   return h('div.note', {}, h('b', {}, 'Add Riffbook to your Home Screen first'),
     h('p.soft', {}, 'Tap Safari’s Share button, then Add to Home Screen, and open it from there. Recordings made here in Safari stay in Safari, and Safari may clear them.'));
 }
-function takeRow(take) {
-  const facts = [when(take.created), state.listening.has(take.id) ? 'Listening…' : [take.key && keyName(take.key), take.bpm && `${take.bpm} BPM`, layersOf(take).length && `${layersOf(take).length + 1} layers`]].flat().filter(Boolean);
-  return h('button.item', { onclick: () => go({ name: 'take', id: take.id }) },
-    h('span.row', {}, h('b.grow', {}, take.title + (take.favorite ? ' ★' : '')), h('span.soft.nums', {}, clock(fullLength(take)))),
-    h('span.soft', {}, facts.join('  ·  ')),
-    take.marks.length > 0 && h('span.strip', {}, spans(take).map(s => h('i', { style: `left:${s.start / take.duration * 100}%;width:${(s.end - s.start) / take.duration * 100}%;background:${SECTIONS[s.kind][1]}` }))));
-}
-function libraryView() {
-  const list = h('div');
-  const draw = () => {
-    const q = state.search.toLowerCase(), has = (...t) => t.some(x => x.toLowerCase().includes(q));
-    const takes = q ? state.takes.filter(t => has(t.title, t.notes)) : takesIn(null);
-    const activity = s => Math.max(s.updated, ...state.takes.filter(t => t.songId === s.id).map(t => t.created));
-    const songs = state.songs.filter(s => has(s.title, s.lyrics)).sort((a, b) => activity(b) - activity(a));
-    list.replaceChildren(...[
-      songs.length && h('h2', {}, 'Songs'),
-      songs.length && h('div.card', {}, songs.map(song => {
-        const n = takesIn(song.id).length;
-        return h('button.item', { onclick: () => { state.tab = 'takes'; go({ name: 'song', id: song.id }); } }, h('b.serif', {}, song.title), h('br'),
-          h('span.soft', {}, [`${n} take${n === 1 ? '' : 's'}`, song.key && keyName(song.key), song.bpm && `${song.bpm} BPM`].filter(Boolean).join('  ·  ')));
-      })),
-      takes.length && h('h2', {}, q ? 'Takes' : 'Ideas'),
-      takes.length && h('div.card', {}, takes.map(takeRow)),
-      !songs.length && !takes.length && h('div.empty', {}, h('b', {}, q ? 'Nothing found' : 'Catch the first one'), q ? 'Try another word.' : 'Press record and hum it, strum it or sing it. Sort it into a song later.'),
-    ].filter(Boolean));
-  };
-  app.replaceChildren(...[
-    h('div.row.bar', {}, menuButton(), h('button.accent', { onclick: newSong }, 'New song')),
-    h('h1', {}, 'Riffbook'), installNote(),
-    state.songs.length + state.takes.length > 3 && h('input', { type: 'search', placeholder: 'Titles, lyrics and notes', value: state.search, 'aria-label': 'Search', oninput: e => { state.search = e.target.value; draw(); } }),
-    list].filter(Boolean));
-  draw();
-  dock(null);
-}
 async function newSong() {
   const title = await ask('New song', { field: '', actions: [['Create', true]] });
-  if (title !== null) { state.tab = 'lyrics'; go({ name: 'song', id: (await addSong(title)).id }); }
+  if (title !== null) open((await addSong(title)).id, null, { tab: 'lyrics' });
 }
 function settings() {
   let backup = null, busy = false;
@@ -400,34 +387,26 @@ function lyricSheet(source) {
       .map((word, i) => h('span.word', {}, chords && h('b', {}, i === 0 && chord ? chord + ' ' : ''), word))));
   }));
 }
-function songView(song) {
-  const set = (k, v) => { song[k] = v; saveSong(song); };
-  const facts = [song.key ? keyName(song.key) : 'Set key', song.bpm ? `${song.bpm} BPM` : 'Set tempo', song.capo && `Capo ${song.capo}`].filter(Boolean).join('  ·  ');
-  let body;
-  if (state.tab === 'takes') {
-    const takes = takesIn(song.id);
-    body = takes.length ? h('div.card', {}, takes.map(takeRow)) : h('div.empty', {}, h('b', {}, 'No takes yet'), 'Press record. Your lyrics stay on screen while you sing.');
-  } else if (state.editing) {
-    let timer;
-    const box = h('textarea.lyrics', { value: song.lyrics, placeholder: '[Verse]\n[Am]Words with [F]chords in brackets', 'aria-label': 'Lyrics', autocapitalize: 'sentences',
-      oninput: () => { song.lyrics = box.value; clearTimeout(timer); timer = setTimeout(() => saveSong(song), 300); }, onblur: () => saveSong(song) });
-    const insert = text => { const at = box.selectionEnd; box.setRangeText(text, box.selectionStart, at, 'end'); box.dispatchEvent(new Event('input')); box.focus(); };
-    // Holding on to the focus keeps the keyboard up.
-    const chip = (label, text) => h('button', { onpointerdown: e => e.preventDefault(), onclick: () => insert(text) }, label);
-    body = h('div', {}, h('div.chips', { style: 'margin-bottom:12px' }, commonChords(shiftKey(song.key, -song.capo) || { tonic: 0, minor: false }).map(c => chip(c, `[${c}]`)),
-      ['Verse', 'Chorus', 'Bridge'].map(s => chip(s, `\n[${s}]\n`))), box);
-  } else body = song.lyrics.trim() ? lyricSheet(song.lyrics) : h('div.empty', {}, h('b', {}, 'No lyrics yet'), h('p', {}, 'Write words, and drop chords in as you go.'), h('br'), h('button.primary', { onclick: () => { state.editing = true; render(); } }, 'Start writing'));
-
-  const air = state.tab === 'lyrics' && lyricMic(song);
-  const tab = (name, label) => h('button', { 'aria-pressed': String(state.tab === name), onclick: () => { writer?.stop(); state.tab = name; state.editing = false; render(); } }, label);
-  app.replaceChildren(
-    h('div.row.bar', {}, h('div.row', {}, menuButton(), h('button.accent', { onclick: () => { state.editing = false; go({ name: 'library' }); } }, 'Library')),
-      state.tab === 'lyrics' && song.lyrics.trim() || state.editing ? h('button.accent', { onclick: () => { state.editing = !state.editing; render(); } }, state.editing ? 'Done' : 'Edit') : ''),
-    h('input.title', { type: 'text', value: song.title, 'aria-label': 'Song title', onchange: e => set('title', e.target.value.trim() || 'Untitled Song') }),
-    h('button.accent', { onclick: () => songSheet(song) }, facts + '  ›'),
-    h('div.tabs', {}, tab('takes', 'Takes'), tab('lyrics', 'Lyrics')), air || '', body,
-    state.editing ? '' : h('button.danger', { style: 'margin:20px 4px', onclick: () => deleteSong(song) }, 'Delete song'));
-  if (!state.editing) dock(song.id);
+function lyricsPanel(song, take) {
+  if (!song) return h('div.empty', {}, h('b', {}, 'Lyrics live with a song'), h('p', {}, take ? 'Give this idea a title and start writing.' : 'Start a song to write its words.'), h('br'),
+    h('button.primary', { onclick: async () => {
+      const title = await ask('New song', { field: '', actions: [['Create', true]] });
+      if (title === null) return;
+      const made = await addSong(title);
+      if (take) await moveTake(take, made.id);
+      open(made.id, take?.id, { tab: 'lyrics' });
+    } }, take ? 'Make this a song' : 'New song'));
+  const flip = h('button.accent', { onclick: () => { state.editing = !state.editing; render(); } }, state.editing ? 'Done' : 'Edit');
+  if (!state.editing) return [lyricMic(song), song.lyrics.trim() ? [h('div.row.head', {}, h('h2', {}, 'Lyrics'), flip), lyricSheet(song.lyrics)]
+    : h('div.empty', {}, h('b', {}, 'No lyrics yet'), h('p', {}, 'Write words, and drop chords in as you go.'), h('br'), h('button.primary', { onclick: () => { state.editing = true; render(); document.querySelector('textarea.lyrics').focus(); } }, 'Start writing'))];
+  let timer;
+  const box = h('textarea.lyrics', { value: song.lyrics, placeholder: '[Verse]\n[Am]Words with [F]chords in brackets', 'aria-label': 'Lyrics', autocapitalize: 'sentences',
+    oninput: () => { song.lyrics = box.value; clearTimeout(timer); timer = setTimeout(() => saveSong(song), 300); }, onblur: () => saveSong(song) });
+  const insert = text => { const at = box.selectionEnd; box.setRangeText(text, box.selectionStart, at, 'end'); box.dispatchEvent(new Event('input')); box.focus(); };
+  // Holding on to the focus keeps the keyboard up.
+  const chip = (label, text) => h('button', { onpointerdown: e => e.preventDefault(), onclick: () => insert(text) }, label);
+  return [h('div.row.head', {}, h('h2', {}, 'Lyrics'), flip),
+    h('div.chips.scroll', {}, commonChords(shiftKey(song.key, -song.capo) || { tonic: 0, minor: false }).map(c => chip(c, `[${c}]`)), ['Verse', 'Chorus', 'Bridge'].map(x => chip(x, `\n[${x}]\n`))), box];
 }
 // Writes down what you sing or say, underneath what is already there.
 function lyricMic(song) {
@@ -477,20 +456,22 @@ async function deleteSong(song) {
     for (const take of takesIn(song.id).reverse()) await (choice === 'keep' ? moveTake(take, null) : removeTake(take));
     await db.deleteSong(song.id);
     state.songs = state.songs.filter(s => s !== song);
-    back();
+    open(null, null, { tab: 'takes' });
   } catch (error) { failed(error); }
 }
 function songSheet(song) {
   sheet('Song details', draw => {
     const set = change => { Object.assign(song, change); saveSong(song); draw(); };
-    return [keyPicker(song.key, key => set({ key })),
+    return [h('input.title', { type: 'text', value: song.title, 'aria-label': 'Song title', onchange: e => { song.title = e.target.value.trim() || 'Untitled Song'; saveSong(song); } }),
+      keyPicker(song.key, key => set({ key })),
       stepper('Capo', song.capo, 0, 11, 1, capo => set({ capo }), v => v ? `Fret ${v}` : 'None'),
       song.capo > 0 && song.key && h('p.soft', {}, `Sounds in ${keyName(song.key)}. Play ${keyName(shiftKey(song.key, -song.capo))} shapes.`),
       song.bpm ? [tempoControls(song.bpm, bpm => set({ bpm })), h('button.accent', { style: 'margin-left:20px', onclick: () => set({ bpm: null }) }, 'Clear tempo')] : h('button.accent', { onclick: () => set({ bpm: 100 }) }, 'Set tempo'),
       stepper('Beats per bar', song.beats || 4, 2, 12, 1, beats => set({ beats })),
       h('div.row', {}, h('span.grow', {}, 'Transpose'), h('button.accent', { onclick: () => set(transposeSong(song, -1)) }, 'Down'), h('button.accent', { style: 'padding:0 12px', onclick: () => set(transposeSong(song, 1)) }, 'Up')),
       h('button.accent', { onclick: () => share(new File([`${song.title}\n\n${song.lyrics}`], fileName(song.title) + '.txt', { type: 'text/plain' })) }, 'Share lyrics'), h('br'),
-      h('button.accent', { onclick: () => pickFiles(song.id) }, 'Import audio into this song')];
+      h('button.accent', { onclick: () => pickFiles(song.id) }, 'Import audio into this song'), h('br'),
+      h('button.danger', { onclick: e => { e.target.closest('dialog').close(); deleteSong(song); } }, 'Delete song')];
   }, () => { if (findSong(song.id)) render(); });
 }
 
@@ -557,19 +538,23 @@ function fit(canvas) {
   c.clearRect(0, 0, w, hgt);
   return [c, w, hgt, getComputedStyle(canvas)];
 }
-function takeView(take) {
-  let loopStart = null, scrub = null;
-  const total = fullLength(take);
-  const canvas = h('canvas', { style: 'height:120px', role: 'slider', tabIndex: 0, 'aria-label': 'Playhead', 'aria-valuemin': 0, 'aria-valuemax': Math.round(fullLength(take)) });
+// The machine itself: its face, its keys and the sound wave below them, for the take that is threaded.
+let loopStart = null, threaded = null;
+function tapeDeck(take, tuning) {
+  if (threaded !== take) { threaded = take; loopStart = null; }
+  let scrub = null;
+  const total = take ? fullLength(take) : 0, off = !take;
+  const canvas = h('canvas', { style: 'height:64px', role: 'slider', tabIndex: 0, 'aria-label': 'Playhead', 'aria-valuemin': 0, 'aria-valuemax': Math.round(total) });
   const now = h('span'), hint = h('p.soft'), spools = reels();
-  const play = key('play', 'Play', { onclick: () => player.toggle() });
-  const stop = key('stop', 'Stop', { onclick: () => player.audio.pause() });
+  const play = key('play', 'Play', { disabled: off, onclick: () => player.toggle() });
+  const stop = key('stop', 'Stop', { disabled: off, onclick: () => player.audio.pause() });
   // Tap for five seconds back, or hold it down to wind the tape.
   let winding = null;
-  const rewind = key('rewind', 'Rewind', { onclick: e => { if (!e.detail) player.seek(player.time - 5); } });
+  const rewind = key('rewind', 'Rewind', { disabled: off, onclick: e => { if (!e.detail) player.seek(player.time - 5); } });
   const release = () => { if (!winding) return; clearTimeout(winding.wait); clearInterval(winding.timer); rewind.press(false); if (winding.resume) player.audio.play().catch(() => {}); winding = null; };
   rewind.addEventListener('contextmenu', e => e.preventDefault());
   rewind.addEventListener('pointerdown', e => {
+    if (off) return;
     rewind.setPointerCapture(e.pointerId);
     const hold = winding = { resume: false };
     hold.wait = setTimeout(() => {
@@ -582,16 +567,25 @@ function takeView(take) {
   });
   rewind.addEventListener('pointerup', () => { if (winding && !winding.wound) player.seek(player.time - 5); release(); });
   rewind.addEventListener('pointercancel', release);
-  const loopButton = key('loop', 'Loop from', { onclick: () => {
+  const loopButton = key('loop', 'Loop', { disabled: off, onclick: () => {
     if (player.loop) player.setLoop(null);
     else if (loopStart === null) loopStart = player.time;
     else { player.setLoop([Math.min(loopStart, player.time), Math.max(loopStart, player.time)]); loopStart = null; }
     draw();
   } });
-  const sections = h('div');
+  const rec = key('record', 'Record', { class: 'rec', onclick: () => record(state.song) });
   function draw() {
-    if (!canvas.isConnected || !player) return;
-    const time = scrub ?? player.time, [c, w, hgt, css] = fit(canvas), x = t => t / total * w, parts = spans(take);
+    if (!rec.isConnected || active) return;
+    if (!take || !player) { spools.show(0, 0); return; }
+    const time = scrub ?? player.time, playing = !player.audio.paused;
+    play.press(playing);
+    play.setAttribute('aria-pressed', playing);
+    loopButton.rename(player.loop ? 'Unloop' : loopStart === null ? 'Loop' : 'Loop to');
+    loopButton.press(!!player.loop || loopStart !== null);
+    spools.show(time, time / total, player.level, playing);
+    player.settling = spools.settling;
+    if (!canvas.isConnected) return;
+    const [c, w, hgt, css] = fit(canvas), x = t => t / total * w, parts = spans(take);
     if (player.loop) { c.fillStyle = css.getPropertyValue('color'); c.globalAlpha = 0.12; c.fillRect(x(player.loop[0]), 0, x(player.loop[1]) - x(player.loop[0]), hgt); }
     const bars = resample(take.peaks, Math.max(1, Math.floor(x(take.duration) / 4))), top = Math.max(0.05, ...bars);
     bars.forEach((peak, i) => {
@@ -605,13 +599,6 @@ function takeView(take) {
     c.fillRect(Math.min(x(time), w - 2), 0, 2, hgt);
     now.textContent = precise(time);
     canvas.setAttribute('aria-valuenow', Math.round(time));
-    const playing = !player.audio.paused;
-    play.press(playing);
-    play.setAttribute('aria-pressed', playing);
-    spools.show(time, time / total, player.level, playing);
-    player.settling = spools.settling;
-    loopButton.rename(player.loop ? 'Clear loop' : loopStart === null ? 'Loop from' : 'Loop to');
-    loopButton.press(!!player.loop || loopStart !== null);
     hint.textContent = loopStart === null ? '' : `Loop starts at ${precise(loopStart)}. Press “Loop to” where it should end.`;
   }
   const timeAt = e => { const box = canvas.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)) * total; };
@@ -620,59 +607,75 @@ function takeView(take) {
   canvas.addEventListener('pointerup', () => { if (scrub !== null) player.seek(scrub); scrub = null; draw(); });
   canvas.addEventListener('pointercancel', () => { scrub = null; draw(); });
   canvas.addEventListener('keydown', e => { const by = { ArrowRight: 5, ArrowLeft: -5 }[e.key]; if (by) player.seek(player.time + by); });
+  drawDeck = draw;
+  return { face: tuning ? strobing.face : spools, keys: h('div.deck', {}, rec, rewind, play, stop, loopButton),
+    wave: take ? h('div.wave', {}, canvas, h('div.row.soft.nums', {}, now, h('span.grow.name', {}, take.title), precise(total)), hint)
+      : h('p.wave.soft', { style: 'text-align:center;padding:14px 0' }, 'Press Record and hum it, strum it or sing it.') };
+}
 
+function takesPanel(song, take) {
+  const takes = takesIn(song?.id);
+  if (!takes.length) return [h('div.empty', {}, h('b', {}, song ? 'No takes yet' : 'Catch the first one'), song ? 'Press Record. Your lyrics stay on screen while you sing.' : 'Your recordings line up here. Sort them into songs later.'), installNote()].filter(Boolean);
+  return [h('div.card', {}, takes.map(t => {
+    const here = t === take, facts = [when(t.created), state.listening.has(t.id) ? 'Listening…' : [t.key && keyName(t.key), t.bpm && `${t.bpm} BPM`, layersOf(t).length && `${layersOf(t).length + 1} layers`]].flat().filter(Boolean);
+    return h(`div.take${here ? '.here' : ''}`, {},
+      h('button.item', { 'aria-current': String(here), onclick: () => { if (!here) { state.take = t.id; render(); } } },
+        h('span.row', {}, h('b.grow', {}, t.title + (t.favorite ? ' ★' : '')), h('span.soft.nums', {}, clock(fullLength(t)))),
+        h('span.soft', {}, facts.join('  ·  ')),
+        t.marks.length > 0 && h('span.strip', {}, spans(t).map(s => h('i', { style: `left:${s.start / t.duration * 100}%;width:${(s.end - s.start) / t.duration * 100}%;background:${SECTIONS[s.kind][1]}` })))),
+      here && h('div.row.acts', {},
+        h('button.accent', { 'aria-label': t.favorite ? 'Remove favourite' : 'Favourite', style: 'font-size:22px;width:44px', onclick: () => { t.favorite = !t.favorite; saveTake(t); render(); } }, t.favorite ? '★' : '☆'),
+        h('button.accent', { onclick: () => shareSheet(t) }, 'Share'), h('button.accent', { onclick: () => takeSheet(t) }, 'Details'),
+        h('button.danger', { 'aria-label': 'Delete take', onclick: () => deleteTake(t) }, 'Delete')));
+  })), h('br'), installNote()].filter(Boolean);
+}
+async function deleteTake(take) {
+  if (!await ask(`Delete “${take.title}”?`, { text: 'This can’t be undone.', actions: [['Delete recording', true, 'danger']] })) return;
+  try { await removeTake(take); open(state.song); } catch (error) { failed(error); }
+}
+function takeSheet(take) {
+  sheet('Take details', draw => {
+    const move = h('select', { onchange: async e => {
+      let to = e.target.value || null;
+      if (to === 'new') {
+        const title = await ask('Start a song', { field: '', actions: [['Create', true]] });
+        if (title === null) return draw();
+        to = (await addSong(title)).id;
+      }
+      await moveTake(take, to);
+      open(to, take.id);
+      draw();
+    } }, h('option', { value: '' }, 'Ideas'), state.songs.map(s => h('option', { value: s.id, selected: s.id === take.songId }, s.title)), h('option', { value: 'new' }, 'New song…'));
+    return [h('input.title', { type: 'text', value: take.title, 'aria-label': 'Take title', onchange: e => { take.title = e.target.value.trim() || 'Untitled'; saveTake(take); } }),
+      state.listening.has(take.id) ? h('div.row.line.soft', {}, 'Listening for key and tempo…') : [keyPicker(take.key, key => { take.key = key; saveTake(take); }),
+        take.bpm ? tempoControls(take.bpm, bpm => { take.bpm = bpm; saveTake(take); draw(); }) : h('button.accent', { onclick: () => { take.bpm = 100; saveTake(take); draw(); } }, 'Set tempo')],
+      h('label.row.line', {}, 'Song', move),
+      h('textarea', { rows: 3, value: take.notes, placeholder: 'Notes: tuning, voicing, what to fix', 'aria-label': 'Notes', oninput: e => { take.notes = e.target.value; saveTake(take); } })];
+  }, () => { if (findTake(take.id)) render(); });
+}
+const needTake = what => h('div.empty', {}, h('b', {}, 'No tape on the machine'), `Record something, or pick a take, ${what}.`);
+const tracksPanel = (song, take) => take ? layerCard(take) : needTake('then stack harmonies and parts on it');
+
+function practicePanel(song, take) {
+  if (!take) return needTake('then slow it down, change its pitch or loop a part');
+  const sections = h('div');
   function drawSections() {
     sections.replaceChildren(h('div.card', {}, spans(take).map(s => h('div.row', {},
       h('button.row.grow', { style: 'text-align:left', onclick: () => { player.setLoop(null); player.seek(s.start); } }, h('span.dot', { style: `background:${SECTIONS[s.kind][1]}` }), h('span.grow', {}, SECTIONS[s.kind][0]), h('span.soft.nums', {}, clock(s.start))),
       h('button.accent', { 'aria-label': `Loop ${SECTIONS[s.kind][0]}`, onclick: () => { loopStart = null; player.setLoop([s.start, s.end]); } }, 'Loop'),
-      h('button.soft', { 'aria-label': `Remove ${SECTIONS[s.kind][0]}`, style: 'width:36px', onclick: () => { take.marks = take.marks.filter(m => m.id !== s.id); saveTake(take); drawSections(); draw(); } }, '✕'))),
+      h('button.soft', { 'aria-label': `Remove ${SECTIONS[s.kind][0]}`, style: 'width:36px', onclick: () => { take.marks = take.marks.filter(m => m.id !== s.id); saveTake(take); drawSections(); drawDeck(); } }, '✕'))),
     h('div', { style: 'padding:12px 0' }, h('p.soft', { style: 'margin-bottom:8px' }, 'Mark the playhead as'), sectionChips(kind => {
-      take.marks.push({ id: crypto.randomUUID(), kind, time: player.time }); saveTake(take); drawSections(); draw();
+      take.marks.push({ id: crypto.randomUUID(), kind, time: player.time }); saveTake(take); drawSections(); drawDeck();
     }))));
   }
-  const same = player?.take === take ? player : null;
   const setSpeed = v => { player.setSpeed(v); slider.value = v; speed.textContent = `${Math.round(v * 100)}%`; };
-  const speed = h('button.nums.accent', { style: 'width:56px;flex:none;text-align:right', 'aria-label': 'Back to normal speed', onclick: () => setSpeed(1) }, `${Math.round((same?.speed || 1) * 100)}%`);
-  const slider = h('input', { type: 'range', min: 0.5, max: 1.5, step: 0.05, value: same?.speed || 1, 'aria-label': 'Speed', oninput: e => setSpeed(+e.target.value) });
+  const speed = h('button.nums.accent', { style: 'width:56px;flex:none;text-align:right', 'aria-label': 'Back to normal speed', onclick: () => setSpeed(1) }, `${Math.round(player.speed * 100)}%`);
+  const slider = h('input', { type: 'range', min: 0.5, max: 1.5, step: 0.05, value: player.speed, 'aria-label': 'Speed', oninput: e => setSpeed(+e.target.value) });
   const pitch = h('div');
   const drawPitch = n => pitch.replaceChildren(stepper('Pitch', n, -12, 12, 1, v => { player.setPitch(v); drawPitch(v); }, v => v ? `${v > 0 ? '+' : '−'}${Math.abs(v)}${take.key ? `, ${keyName(shiftKey(take.key, v))}` : ''}` : 'As recorded'));
-  drawPitch(same?.semitones || 0);
-  const song = findSong(take.songId);
-  const move = h('select', { onchange: async e => {
-    if (e.target.value === 'new') {
-      const title = await ask('Start a song', { field: '', actions: [['Create', true]] });
-      if (title === null) return render();
-      await moveTake(take, (await addSong(title)).id);
-    } else await moveTake(take, e.target.value || null);
-    render();
-  } }, h('option', { value: '' }, 'Ideas'), state.songs.map(s => h('option', { value: s.id, selected: s === song }, s.title)), h('option', { value: 'new' }, 'New song…'));
-
-  app.replaceChildren(
-    h('div.row.bar', {}, h('div.row', {}, menuButton(), h('button.accent', { onclick: back }, '‹ Back')), h('span.row', { style: 'gap:2px' },
-      h('button.accent', { 'aria-label': take.favorite ? 'Remove favourite' : 'Favourite', style: 'font-size:22px;width:44px', onclick: e => { take.favorite = !take.favorite; saveTake(take); e.target.textContent = take.favorite ? '★' : '☆'; } }, take.favorite ? '★' : '☆'),
-      h('button.accent', { onclick: () => shareSheet(take) }, 'Share'),
-      h('button.redkey', { 'aria-label': 'Record a new take', onclick: () => record(take.songId) }, h('i')))),
-    h('input.title', { type: 'text', value: take.title, 'aria-label': 'Take title', style: 'margin-bottom:10px', onchange: e => { take.title = e.target.value.trim() || 'Untitled'; saveTake(take); } }),
-    h('div.machine', {}, spools, h('div.deck', {}, rewind, play, stop, loopButton)),
-    h('div.card.pad', { style: 'margin-top:14px' }, canvas, h('div.row.soft.nums', { style: 'justify-content:space-between' }, now, precise(total)),
-      hint,
-      h('div.row', {}, 'Speed', slider, speed), pitch),
-    h('h2', {}, 'Tracks'), layerCard(take),
-    h('h2', {}, 'Sections'), sections,
-    h('h2', {}, 'Details'), h('div.card', {},
-      state.listening.has(take.id) ? h('div.row.line.soft', {}, 'Listening for key and tempo…') : [keyPicker(take.key, key => { take.key = key; saveTake(take); }),
-        h('div', {}, take.bpm ? tempoControls(take.bpm, bpm => { take.bpm = bpm; saveTake(take); render(); }) : h('button.accent', { onclick: () => { take.bpm = 100; saveTake(take); render(); } }, 'Set tempo'))],
-      h('label.row.line', {}, 'Song', move),
-      h('div', { style: 'padding:12px 0' }, h('textarea', { rows: 3, value: take.notes, placeholder: 'Notes: tuning, voicing, what to fix', 'aria-label': 'Notes', oninput: e => { take.notes = e.target.value; saveTake(take); } }))),
-    h('button.danger', { style: 'margin:16px 4px', onclick: async () => {
-      if (!await ask(`Delete “${take.title}”?`, { text: 'This can’t be undone.', actions: [['Delete recording', true, 'danger']] })) return;
-      try { await removeTake(take); back(); } catch (error) { failed(error); }
-    } }, 'Delete take'));
-  // A redraw of the same take must not interrupt it.
-  if (player?.take === take) player.draw = draw;
-  else { player?.close(); player = new Player(take, draw); }
+  drawPitch(player.semitones);
   drawSections();
-  draw();
+  return [h('div.card', {}, h('div.row.line', {}, 'Speed', slider, speed), pitch), h('h2', {}, 'Sections'), sections];
 }
 function layerCard(take) {
   const layers = layersOf(take);
@@ -704,11 +707,13 @@ const sectionChips = pick => h('div.chips', {}, Object.entries(SECTIONS).map(([k
 
 // ---- Recording ----
 
-let active = false;
 // Records a new take, or a layer on top of the take given.
 async function record(songId, over) {
   if (active) return;
+  stopTuner();
+  if (state.tab === 'tuner') { state.tab = 'takes'; render(); }
   active = true;
+  scrollTo(0, 0);
   player?.audio.pause();
   writer?.abandon();
   writer = null;
@@ -719,7 +724,7 @@ async function record(songId, over) {
   const recording = new Recording(take.id, click, reason => finish(reason), over && player?.blob, { volume: prefs.backing, natural: prefs.natural });
   let lock = null, frame = 0, ending = false;
 
-  const time = h('div.time.nums', {}, '0:00.0'), wave = h('canvas', { style: 'height:90px' }), warn = h('p.soft', { style: 'text-align:center;min-height:1.4em' });
+  const time = h('div.time.nums', {}, '0:00.0'), wave = h('canvas.grow', { style: 'height:56px;width:0' }), warn = h('p.soft.warn', { style: 'text-align:center' });
   const beats = click && h('div.beats', { 'aria-hidden': 'true' }, Array.from({ length: click.beats }, () => h('i')));
   const chips = sectionChips(kind => {
     let at = recording.seconds;
@@ -732,11 +737,14 @@ async function record(songId, over) {
   });
   const spools = reels(), lamp = key('record', 'Record', { class: 'rec down', disabled: true, 'aria-hidden': 'true' });
   const stop = key('stop', 'Stop', { 'aria-label': 'Stop and save', disabled: true, onclick: () => finish() });
+  const idle = (icon, label) => key(icon, label, { disabled: true, 'aria-hidden': 'true' });
   const backing = over && h('div.card.pad', {}, h('p.phones', {}, h('b', {}, 'Headphones in?'), ' Without them, the first take leaks into this one.'),
     h('label.row', {}, 'Backing volume', h('input', { type: 'range', min: 0, max: 3, step: 0.1, value: prefs.backing, oninput: e => { prefs.backing = +e.target.value; recording.setBacking(prefs.backing); savePrefs(); } })));
-  const screen = h(`div.recorder${song?.lyrics.trim() ? '.words' : ''}${over ? '.over' : ''}`, { role: 'dialog', 'aria-label': 'Recording' },
-    h('div.row.bar', {}, h('button.accent', { onclick: discard }, 'Discard'), h('span.serif', {}, over ? `Layer on ${over.title}` : song?.title || 'New idea'), h('span', { style: 'width:64px' })),
-    song?.lyrics.trim() ? lyricSheet(song.lyrics) : h('div.gap'), beats, h('div.machine', {}, spools, h('div.deck', {}, lamp, stop)), time, wave, warn, over ? backing : chips);
+  // Laid over the main screen with the machine in exactly the same place, so nothing seems to move.
+  const screen = h('div.recorder', { role: 'dialog', 'aria-label': 'Recording' },
+    h('div.top', {}, h('button.accent', { onclick: discard }, 'Discard'), h('span.songname.serif', {}, h('span', {}, over ? `Layer on ${over.title}` : song?.title || 'New idea')), h('span', { style: 'width:64px' })),
+    h('div.machine.face', {}, spools), h('div.machine.base', {}, h('div.deck', {}, lamp, idle('rewind', 'Rewind'), idle('play', 'Play'), stop, idle('loop', 'Loop'))),
+    h('div.row.live', {}, time, wave), beats, warn, over ? backing : chips, song?.lyrics.trim() ? lyricSheet(song.lyrics) : h('div.gap'));
   document.body.append(screen);
 
   function draw() {
@@ -800,7 +808,7 @@ async function record(songId, over) {
       delete layer.recording;
       await saveTake(over);
       player?.load();
-      render();
+      showTab('tracks');
       if (reason) toast(reason);
       return;
     }
@@ -810,7 +818,7 @@ async function record(songId, over) {
     state.takes.push(take);
     if (song && !song.bpm && click) { song.bpm = click.bpm; saveSong(song); }
     listen(take);
-    go({ name: 'take', id: take.id });
+    open(songId, take.id, { tab: state.tab === 'lyrics' ? 'lyrics' : 'takes' });
     if (reason) toast(reason);
     navigator.storage?.persist?.();
   }
@@ -841,16 +849,14 @@ async function record(songId, over) {
 
 // ---- Tuner ----
 
-async function tuner() {
+// The strobe takes the place of the reels while its tab is open.
+let strobing = null;
+function stopTuner() { strobing?.stop(); strobing = null; }
+async function startTuner() {
+  stopTuner();
   let mic = null, node = null, closed = false, frame = 0, spoken = '';
   const strobe = new Strobe(prefs.a4), face = strobeFace(prefs.finish), advice = h('p.advice', { role: 'status' }, 'Play one string');
-  const pitch = h('div');
-  const setA4 = v => { prefs.a4 = strobe.a4 = v; savePrefs(); drawPitch(); };
-  const drawPitch = () => pitch.replaceChildren(
-    h('div.pitches', {}, [[432, ''], [440, 'Standard'], [444, 'C = 528'], [528, '']].map(([v, about]) => h('button', { 'aria-pressed': String(prefs.a4 === v), onclick: () => setA4(v) }, h('b', {}, String(v)), about && h('span', {}, about)))),
-    stepper('A is tuned to', prefs.a4, ...A4_RANGE, 1, setA4, v => `${v} Hz`));
-  drawPitch();
-  sheet('Strobe tuner', () => [h('div.machine', {}, face), advice, pitch], () => { closed = true; cancelAnimationFrame(frame); node?.disconnect(); mic?.close(); });
+  strobing = { face, advice, strobe, stop() { closed = true; cancelAnimationFrame(frame); node?.disconnect(); mic?.close(); } };
   const draw = () => {
     const reading = strobe.now();
     face.show(reading);
@@ -859,11 +865,15 @@ async function tuner() {
     if (text !== spoken) { spoken = advice.textContent = text; advice.classList.toggle('intune', text === 'In tune'); }
     frame = requestAnimationFrame(draw);
   };
-  draw();
+  frame = requestAnimationFrame(draw);
   try {
     mic = await openMic();
     await mic.context.audioWorklet.addModule('capture-worklet.js');
-  } catch (error) { cancelAnimationFrame(frame); mic?.close(); if (!closed) advice.textContent = micProblem(error); return; }
+  } catch (error) {
+    mic?.close();
+    if (!closed) { cancelAnimationFrame(frame); face.show(strobe.now()); advice.textContent = micProblem(error); }
+    return;
+  }
   if (closed) return mic.close();
   strobe.sampleRate = mic.context.sampleRate;
   node = new AudioWorkletNode(mic.context, 'capture', { channelCount: 1, channelCountMode: 'explicit' });
@@ -872,12 +882,24 @@ async function tuner() {
   silence.gain.value = 0;
   mic.source.connect(node).connect(silence).connect(mic.context.destination);
 }
+function tunerPanel() {
+  const pitch = h('div'), setA4 = v => { prefs.a4 = strobing.strobe.a4 = v; savePrefs(); draw(); };
+  const draw = () => pitch.replaceChildren(
+    h('div.pitches', {}, [[432, ''], [440, 'Standard'], [444, 'C = 528'], [528, '']].map(([v, about]) => h('button', { 'aria-pressed': String(prefs.a4 === v), onclick: () => setA4(v) }, h('b', {}, String(v)), about && h('span', {}, about)))),
+    stepper('A is tuned to', prefs.a4, ...A4_RANGE, 1, setA4, v => `${v} Hz`));
+  draw();
+  return [strobing.advice, pitch];
+}
 
 // ---- Start ----
 
 try {
+  // The machine is lettered on a canvas, which can't wait for a font by itself.
+  await Promise.race([Promise.all(['700 11px Jost', '20px Yellowtail'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 1500))]).catch(() => {});
   [state.songs, state.takes] = await Promise.all([db.all('songs'), db.all('takes')]);
-  history.replaceState(null, '');
+  state.song = findSong(prefs.last) ? prefs.last : null;
+  state.take = takesIn(state.song)[0]?.id ?? null;
+  history.replaceState({ song: state.song }, '');
   render();
   for (const take of state.takes) for (const layer of layersOf(take).filter(l => l.recording)) {
     layer.duration = (await int16Of(layer.id)).length / layer.sampleRate;
@@ -889,6 +911,8 @@ try {
     take.recording = false;
     if (take.duration < 0.5) { await removeTake(take); continue; }
     await saveTake(take);
+    state.song = take.songId || null;
+    state.take = take.id;
     listen(take);
     toast(`${take.title} was cut off last time. It’s been recovered.`);
   }
