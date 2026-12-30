@@ -4,6 +4,7 @@ permissions:
   contents: read
 jobs:
   app:
+    if: github.event_name == 'workflow_dispatch' # paused on pushes while the design is worked out in web/
     runs-on: macos-latest
     permissions:
       contents: write # only to save screenshots
