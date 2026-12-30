@@ -38,6 +38,7 @@ final class MusicTests: XCTestCase {
         XCTAssertEqual(MusicalKey(tonic: 6, isMinor: true).name, "F#m")
         XCTAssertEqual(MusicalKey(tonic: 7, isMinor: true).commonChords, ["Gm", "Bb", "Cm", "Dm", "D", "Eb", "F"])
         XCTAssertEqual(MusicalKey(tonic: 7, isMinor: false).commonChords.first, "G")
+        XCTAssertEqual(MusicalKey(tonic: 0, isMinor: false).commonChords, ["C", "Dm", "Em", "F", "G", "Am", "Bb"])
     }
 
     func testLyricParsing() {

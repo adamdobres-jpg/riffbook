@@ -194,6 +194,8 @@ struct TunerView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
+        // Solid, or the red record button glows through behind the needle.
+        .presentationBackground(Color(uiColor: .systemBackground))
         .sensoryFeedback(.success, trigger: note?.isInTune == true) { _, new in new }
         .task { await tuner.start() }
         .onDisappear { tuner.stop() }

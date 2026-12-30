@@ -52,7 +52,10 @@ public struct MusicalKey: Codable, Hashable, Sendable {
         let shape: [(Int, String)] = isMinor
             ? [(0, "m"), (3, ""), (5, "m"), (7, "m"), (7, ""), (8, ""), (10, "")]
             : [(0, ""), (2, "m"), (4, "m"), (5, ""), (7, ""), (9, "m"), (10, "")]
-        return shape.map { PitchClass.name(tonic + $0.0, flats: prefersFlats) + $0.1 }
+        return shape.map { step, quality in
+            // The borrowed chord on the flat seventh is a flat even in C: Bb, not A#.
+            PitchClass.name(tonic + step, flats: prefersFlats || (!isMinor && step == 10)) + quality
+        }
     }
 
     public static let all: [MusicalKey] = [false, true].flatMap { minor in
