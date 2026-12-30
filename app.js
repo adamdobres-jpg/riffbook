@@ -1,6 +1,7 @@
 import * as db from './db.js';
 import { Recording, micProblem, openMic } from './audio.js';
-import { key, reels } from './tape.js';
+import { FINISHES, key, machine, studioMic } from './tape.js';
+import { listenForLyrics } from './lyrics.js';
 import { ALL_KEYS, commonChords, detectPitch, keyName, mix, nextTitle, parseLyrics, readNote, resample, shiftKey, spans, toInt16, transposeSong, wavHeader, zip } from './music.js';
 
 const SECTIONS = {
@@ -9,8 +10,11 @@ const SECTIONS = {
 };
 const app = document.getElementById('app');
 const state = { songs: [], takes: [], listening: new Set(), view: { name: 'library' }, search: '', tab: 'takes' };
-const prefs = { click: false, bpm: 100, beats: 4, bars: 1, keepGoing: false, a4: 440, ...JSON.parse(localStorage.getItem('prefs') || '{}') };
+const prefs = { click: false, bpm: 100, beats: 4, bars: 1, keepGoing: false, a4: 440, finish: 'cream', backing: 1.6, natural: true, ...JSON.parse(localStorage.getItem('prefs') || '{}') };
 const savePrefs = () => localStorage.setItem('prefs', JSON.stringify(prefs));
+const dress = () => { document.documentElement.dataset.finish = prefs.finish; };
+dress();
+const reels = () => machine(prefs.finish);
 
 // ---- Small helpers ----
 
@@ -106,8 +110,8 @@ async function samplesOf(take, limit = Infinity) {
 // The take as it should sound, with its layers mixed in.
 async function wavOf(take) {
   if (layersOf(take).length) {
-    const tracks = [{ id: take.id, sampleRate: take.sampleRate, offset: 0, volume: take.volume ?? 1 }, ...layersOf(take)];
-    const heard = await Promise.all(tracks.map(async t => ({ sampleRate: t.sampleRate, offset: t.offset, volume: t.volume, samples: await int16Of(t.id) })));
+    const tracks = [{ id: take.id, sampleRate: take.sampleRate, offset: 0, volume: take.volume ?? 1, muted: take.muted }, ...layersOf(take)];
+    const heard = await Promise.all(tracks.map(async t => ({ sampleRate: t.sampleRate, offset: t.offset, volume: t.muted ? 0 : t.volume, samples: await int16Of(t.id) })));
     const mixed = mix(heard, take.sampleRate);
     return new Blob([wavHeader(mixed.byteLength, take.sampleRate), mixed], { type: 'audio/wav' });
   }
@@ -177,6 +181,32 @@ async function share(file) {
   h('a', { href: url, download: file.name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
+const makeMP3 = (samples, sampleRate) => new Promise((resolve, reject) => {
+  const maker = new Worker('mp3-worker.js');
+  maker.onmessage = ({ data }) => { maker.terminate(); data.error ? reject(data.error) : resolve(new Blob(data.parts, { type: 'audio/mpeg' })); };
+  maker.onerror = error => { maker.terminate(); reject(error.message); };
+  // MP3 allows only a few sample rates.
+  if (![32000, 44100, 48000].includes(sampleRate)) { samples = mix([{ samples, sampleRate, offset: 0, volume: 1 }], 44100); sampleRate = 44100; }
+  maker.postMessage({ samples, sampleRate });
+});
+// The file is made first and shared on a second tap, because phones only open the share sheet straight after a tap.
+function shareSheet(take) {
+  let mp3 = null, wav = null, busy = '';
+  const make = async (kind, draw) => {
+    busy = kind; draw();
+    try {
+      wav ??= await wavOf(take);
+      if (kind === 'mp3') mp3 = await makeMP3(new Int16Array(await wav.slice(44).arrayBuffer()), take.sampleRate);
+    } catch (error) { console.error(error); toast('That file couldn’t be made. Try the other kind.'); }
+    busy = ''; draw();
+  };
+  const size = blob => `${(blob.size / 1e6).toFixed(1)} MB`;
+  sheet('Share this take', draw => [
+    mp3 ? h('button.primary', { onclick: () => share(new File([mp3], fileName(take.title) + '.mp3', { type: 'audio/mpeg' })) }, `Share MP3, ${size(mp3)}`)
+      : h('button.accent', { disabled: !!busy, onclick: () => make('mp3', draw) }, busy === 'mp3' ? 'Making the MP3…' : 'MP3: small, good for messages'), h('br'),
+    wav && busy !== 'mp3' ? h('button.accent', { onclick: () => share(new File([wav], fileName(take.title) + '.wav', { type: 'audio/wav' })) }, `Share WAV, ${size(wav)}`)
+      : h('button.accent', { disabled: !!busy, onclick: () => make('wav', draw) }, busy === 'wav' ? 'Getting the WAV…' : 'WAV: full quality, for a studio')]);
+}
 async function makeBackup() {
   const files = [], used = new Set(), text = new TextEncoder();
   const unique = (folder, name, ext) => { let path = `${folder}/${name}.${ext}`; for (let n = 2; used.has(path); n++) path = `${folder}/${name} ${n}.${ext}`; used.add(path); return path; };
@@ -190,18 +220,23 @@ async function makeBackup() {
 
 // ---- Moving around ----
 
-let player = null;
+let player = null, writer = null;
 function go(view) {
+  writer?.abandon();
+  writer = null;
   player?.close();
   player = null;
   // Each screen is a step in history, so the phone's back swipe works.
-  if (view.name !== 'library') history.pushState(view, '');
+  if (view.name !== 'library' || state.view.name !== 'library') history.pushState(view, '');
   state.view = view;
   render();
   scrollTo(0, 0);
 }
 const back = () => history.back();
 addEventListener('popstate', event => {
+  document.querySelectorAll('dialog').forEach(d => d.close());
+  writer?.abandon();
+  writer = null;
   player?.close();
   player = null;
   state.view = event.state || { name: 'library' };
@@ -222,6 +257,38 @@ function dock(songId) {
     key('record', 'Record', { class: 'rec', onclick: () => record(songId) }),
     key('', 'Tuner', { onclick: tuner }))));
 }
+// The side menu: every song and tool, one tap from anywhere.
+const menuButton = () => h('button.menu', { 'aria-label': 'Menu', onclick: menu }, h('i'), h('i'), h('i'));
+function menu() {
+  if (active || document.querySelector('dialog')) return;
+  const { name, id } = state.view, here = name === 'take' ? findTake(id)?.songId : name === 'song' ? id : null;
+  const close = () => { drawer.close(); }, then = act => () => { close(); state.editing = false; act(); };
+  const recent = [...state.songs].sort((a, b) => b.updated - a.updated);
+  const link = (label, act, current, extra) => h('button.link', { onclick: then(act), 'aria-current': current ? 'page' : false }, h('span.grow', {}, label), extra && h('span.soft.nums', {}, extra));
+  const drawer = h('dialog.drawer', { 'aria-label': 'Menu' },
+    h('div.brand.serif', {}, 'Riffbook'),
+    h('button.primary', { onclick: then(() => record(here || null)) }, '● Record now'),
+    h('nav', {}, link('Library', () => go({ name: 'library' }), name === 'library', String(takesIn(null).length || '')),
+      h('h2', {}, 'Songs'), recent.map(s => link(s.title, () => { state.tab = 'takes'; go({ name: 'song', id: s.id }); }, name === 'song' && id === s.id, String(takesIn(s.id).length || ''))),
+      link('+ New song', newSong)),
+    h('div.tools', {}, link('Tuner', tuner), link('Click', () => clickSheet(here)), link('Import audio', () => pickFiles(here || null)), link('Settings', settings)));
+  drawer.addEventListener('click', e => { if (e.target === drawer) close(); });
+  drawer.addEventListener('close', () => drawer.remove());
+  let from = null;
+  drawer.addEventListener('pointerdown', e => { from = e.clientX; });
+  drawer.addEventListener('pointermove', e => { if (from !== null && from - e.clientX > 60) { from = null; close(); } });
+  document.body.append(drawer);
+  drawer.showModal();
+}
+// Swiping right from near the left edge opens it too. The very edge belongs to the phone's own back swipe.
+let swipe = null;
+addEventListener('touchstart', e => { const t = e.touches[0]; swipe = e.touches.length === 1 && t.clientX > 22 && t.clientX < 150 && !e.target.closest('canvas, input, textarea, select, dialog, .deck, .recorder') ? [t.clientX, t.clientY] : null; }, { passive: true });
+addEventListener('touchmove', e => {
+  if (!swipe) return;
+  const t = e.touches[0], dx = t.clientX - swipe[0], dy = Math.abs(t.clientY - swipe[1]);
+  if (dy > 30) swipe = null;
+  else if (dx > 70) { swipe = null; menu(); }
+}, { passive: true });
 const pickFiles = songId => { const input = h('input', { type: 'file', accept: 'audio/*,.m4a,.mp3,.wav', multiple: true, onchange: () => importFiles([...input.files], songId) }); input.click(); };
 
 // ---- Library ----
@@ -259,7 +326,7 @@ function libraryView() {
     ].filter(Boolean));
   };
   app.replaceChildren(...[
-    h('div.row.bar', {}, h('button.accent', { onclick: settings }, 'Settings'), h('button.accent', { onclick: newSong }, 'New song')),
+    h('div.row.bar', {}, menuButton(), h('button.accent', { onclick: newSong }, 'New song')),
     h('h1', {}, 'Riffbook'), installNote(),
     state.songs.length + state.takes.length > 3 && h('input', { type: 'search', placeholder: 'Titles, lyrics and notes', value: state.search, 'aria-label': 'Search', oninput: e => { state.search = e.target.value; draw(); } }),
     list].filter(Boolean));
@@ -278,8 +345,12 @@ function settings() {
     backup ? h('button.primary', { onclick: () => share(backup) }, 'Share or save backup')
       : h('button.accent', { disabled: busy || !(state.takes.length + state.songs.length), onclick: async () => { busy = true; draw(); try { backup = await makeBackup(); } catch (e) { console.error(e); toast('The backup was too big to make in one go. Share takes one at a time instead.'); } busy = false; draw(); } }, busy ? 'Preparing…' : 'Prepare a backup'),
     h('br'), h('button.accent', { onclick: () => pickFiles(null) }, 'Import audio'),
+    h('h2', {}, 'Tape machine'), h('div.finishes', {}, Object.entries(FINISHES).map(([id, f]) => h('button', { 'aria-pressed': String(prefs.finish === id), onclick: () => { prefs.finish = id; savePrefs(); dress(); draw(); } },
+      h('i', { style: `background:linear-gradient(135deg,${f.face})` }), f.label))),
+    h('h2', {}, 'Recording'), toggle('Natural dynamics', prefs.natural, v => { prefs.natural = v; savePrefs(); draw(); }),
+    h('p.soft', {}, prefs.natural ? 'Quiet stays quiet and loud stays loud. Best for music.' : 'Your phone evens out the volume and cuts noise. Best for speech.'),
     h('h2', {}, 'Tuner'), stepper('A4', prefs.a4, 415, 466, 1, v => { prefs.a4 = v; savePrefs(); draw(); }, v => `${v} Hz`),
-  ]);
+  ], () => render());
 }
 
 // ---- Shared controls ----
@@ -346,15 +417,54 @@ function songView(song) {
       ['Verse', 'Chorus', 'Bridge'].map(s => chip(s, `\n[${s}]\n`))), box);
   } else body = song.lyrics.trim() ? lyricSheet(song.lyrics) : h('div.empty', {}, h('b', {}, 'No lyrics yet'), h('p', {}, 'Write words, and drop chords in as you go.'), h('br'), h('button.primary', { onclick: () => { state.editing = true; render(); } }, 'Start writing'));
 
-  const tab = (name, label) => h('button', { 'aria-pressed': String(state.tab === name), onclick: () => { state.tab = name; state.editing = false; render(); } }, label);
+  const air = state.tab === 'lyrics' && lyricMic(song);
+  const tab = (name, label) => h('button', { 'aria-pressed': String(state.tab === name), onclick: () => { writer?.stop(); state.tab = name; state.editing = false; render(); } }, label);
   app.replaceChildren(
-    h('div.row.bar', {}, h('button.accent', { onclick: () => { state.editing = false; back(); } }, '‹ Library'),
+    h('div.row.bar', {}, h('div.row', {}, menuButton(), h('button.accent', { onclick: () => { state.editing = false; go({ name: 'library' }); } }, 'Library')),
       state.tab === 'lyrics' && song.lyrics.trim() || state.editing ? h('button.accent', { onclick: () => { state.editing = !state.editing; render(); } }, state.editing ? 'Done' : 'Edit') : ''),
     h('input.title', { type: 'text', value: song.title, 'aria-label': 'Song title', onchange: e => set('title', e.target.value.trim() || 'Untitled Song') }),
     h('button.accent', { onclick: () => songSheet(song) }, facts + '  ›'),
-    h('div.tabs', {}, tab('takes', 'Takes'), tab('lyrics', 'Lyrics')), body,
+    h('div.tabs', {}, tab('takes', 'Takes'), tab('lyrics', 'Lyrics')), air || '', body,
     state.editing ? '' : h('button.danger', { style: 'margin:20px 4px', onclick: () => deleteSong(song) }, 'Delete song'));
   if (!state.editing) dock(song.id);
+}
+// Writes down what you sing or say, underneath what is already there.
+function lyricMic(song) {
+  const partial = h('p.partial.serif', { role: 'status' }), box = h('div.air');
+  const mic = studioMic(() => {
+    if (writer) return writer.stop();
+    let count = 0;
+    mic.set(true);
+    partial.textContent = 'Go ahead…';
+    writer = listenForLyrics({
+      onPartial: text => { if (text || count) partial.textContent = text; },
+      onLine: text => {
+        count++;
+        song.lyrics = song.lyrics.replace(/\s*$/, '') + (song.lyrics.trim() ? '\n' : '') + text[0].toUpperCase() + text.slice(1) + '\n';
+        saveSong(song);
+        render();
+      },
+      onEnd: problem => {
+        writer = null;
+        mic.set(false);
+        partial.textContent = '';
+        if (problem === 'unavailable') {
+          state.editing = true;
+          render();
+          document.querySelector('textarea.lyrics')?.focus();
+          ask('Use the microphone on your keyboard', { text: 'This browser doesn’t let Riffbook write down your singing. Tap the lyrics, then the small microphone on your phone’s keyboard, and sing or speak.', actions: [['OK', true]] });
+        } else if (problem === 'blocked') toast('Riffbook isn’t allowed to listen. Allow the microphone and speech recognition for this site in your phone’s Settings.');
+        else if (problem === 'offline') toast('Writing down lyrics needs the internet. Try again when you’re connected.');
+        else if (problem === 'quiet') toast('Didn’t catch that. Try singing a little clearer, or speak the line.');
+        render();
+      },
+    });
+  });
+  // The microphone stays put while lines arrive, so one that is listening is reused.
+  if (writer && lyricMic.live?.song === song) return lyricMic.live.box;
+  box.append(mic, h('p.soft', {}, 'Sing clearly, or just speak. Your browser sends the sound to Apple or Google to be written down.'), partial);
+  lyricMic.live = { song, box };
+  return box;
 }
 async function deleteSong(song) {
   const count = takesIn(song.id).length;
@@ -375,7 +485,8 @@ function songSheet(song) {
     return [keyPicker(song.key, key => set({ key })),
       stepper('Capo', song.capo, 0, 11, 1, capo => set({ capo }), v => v ? `Fret ${v}` : 'None'),
       song.capo > 0 && song.key && h('p.soft', {}, `Sounds in ${keyName(song.key)}. Play ${keyName(shiftKey(song.key, -song.capo))} shapes.`),
-      song.bpm ? tempoControls(song.bpm, bpm => set({ bpm })) : h('button.accent', { onclick: () => set({ bpm: 100 }) }, 'Set tempo'),
+      song.bpm ? [tempoControls(song.bpm, bpm => set({ bpm })), h('button.accent', { style: 'margin-left:20px', onclick: () => set({ bpm: null }) }, 'Clear tempo')] : h('button.accent', { onclick: () => set({ bpm: 100 }) }, 'Set tempo'),
+      stepper('Beats per bar', song.beats || 4, 2, 12, 1, beats => set({ beats })),
       h('div.row', {}, h('span.grow', {}, 'Transpose'), h('button.accent', { onclick: () => set(transposeSong(song, -1)) }, 'Down'), h('button.accent', { style: 'padding:0 12px', onclick: () => set(transposeSong(song, 1)) }, 'Up')),
       h('button.accent', { onclick: () => share(new File([`${song.title}\n\n${song.lyrics}`], fileName(song.title) + '.txt', { type: 'text/plain' })) }, 'Share lyrics'), h('br'),
       h('button.accent', { onclick: () => pickFiles(song.id) }, 'Import audio into this song')];
@@ -386,7 +497,7 @@ function songSheet(song) {
 
 class Player {
   constructor(take, draw) {
-    this.take = take; this.draw = draw; this.loop = null; this.audio = new Audio(); this.audio.preload = 'auto';
+    this.take = take; this.draw = draw; this.loop = null; this.speed = 1; this.semitones = 0; this.levels = []; this.audio = new Audio(); this.audio.preload = 'auto';
     this.audio.preservesPitch = this.audio.webkitPreservesPitch = true;
     this.length = fullLength(take);
     this.load();
@@ -396,30 +507,45 @@ class Player {
   async load() {
     const turn = this.turn = (this.turn || 0) + 1, blob = await wavOf(this.take);
     if (turn !== this.turn || this.closed) return;
-    const at = this.time, playing = this.blob && !this.audio.paused, rate = this.audio.playbackRate;
+    const at = this.time, playing = this.blob && !this.audio.paused;
     URL.revokeObjectURL(this.url);
     this.blob = blob;
     this.length = fullLength(this.take);
-    this.audio.src = this.url = URL.createObjectURL(blob);
-    this.audio.defaultPlaybackRate = this.audio.playbackRate = rate;
-    if (at) this.audio.currentTime = at;
+    this.measure(blob);
+    // To change the pitch, the sound is labelled as faster or slower than it is, and then played
+    // slower or faster to match, with the browser holding on to the new pitch.
+    this.bend = 2 ** (this.semitones / 12);
+    const heard = this.semitones ? new Blob([wavHeader(blob.size - 44, Math.round(this.take.sampleRate * this.bend)), blob.slice(44)], { type: 'audio/wav' }) : blob;
+    this.audio.src = this.url = URL.createObjectURL(heard);
+    this.setSpeed(this.speed);
+    if (at) this.seek(at);
     if (playing) this.audio.play().catch(() => {});
     this.draw();
   }
-  get time() { return this.audio.currentTime || 0; }
+  // How loud it is, 25 times a second, for the meter.
+  async measure(blob) {
+    const samples = new Int16Array(await blob.slice(44).arrayBuffer()), step = Math.round(this.take.sampleRate / 25), levels = new Float32Array(Math.ceil(samples.length / step));
+    for (let n = 0; n < levels.length; n++) { let sum = 0; const end = Math.min(samples.length, (n + 1) * step); for (let i = n * step; i < end; i += 4) sum += samples[i] * samples[i]; levels[n] = Math.sqrt(sum / (step / 4)) / 32768; }
+    if (blob === this.blob) this.levels = levels;
+  }
+  get level() { return this.audio.paused ? 0 : this.levels[Math.floor(this.time * 25)] || 0; }
+  setSpeed(speed) { this.speed = speed; this.audio.defaultPlaybackRate = this.audio.playbackRate = speed / (this.bend || 1); }
+  setPitch(semitones) { this.semitones = semitones; return this.load(); }
+  get time() { return (this.audio.currentTime || 0) * (this.bend || 1); }
   tick() {
     cancelAnimationFrame(this.frame);
-    if (this.loop && !this.audio.paused && (this.time >= this.loop[1] || this.time < this.loop[0] - 0.1)) this.audio.currentTime = this.loop[0];
+    if (this.loop && !this.audio.paused && (this.time >= this.loop[1] || this.time < this.loop[0] - 0.1)) this.seek(this.loop[0]);
     this.draw();
-    if (!this.audio.paused) this.frame = requestAnimationFrame(() => this.tick());
+    // After stopping, keep drawing until the needle has fallen.
+    if (!this.audio.paused || this.settling?.()) this.frame = requestAnimationFrame(() => this.tick());
   }
   async toggle() {
     if (!this.audio.paused) return this.audio.pause();
     // A loop that ends with the take needs restarting from its top.
-    if (this.loop && this.audio.ended) this.audio.currentTime = this.loop[0];
+    if (this.loop && this.audio.ended) this.seek(this.loop[0]);
     try { await this.audio.play(); } catch (error) { console.error(error); toast('This take couldn’t be played. Tap play again.'); }
   }
-  seek(t) { this.audio.currentTime = Math.min(Math.max(0, t), this.length); }
+  seek(t) { this.audio.currentTime = Math.min(Math.max(0, t), this.length) / (this.bend || 1); }
   setLoop(range) { this.loop = range && range[1] - range[0] >= 0.2 ? range : null; if (this.loop && (this.time < this.loop[0] || this.time > this.loop[1])) this.seek(this.loop[0]); this.draw(); }
   close() { this.closed = true; cancelAnimationFrame(this.frame); this.audio.pause(); URL.revokeObjectURL(this.url); this.draw = () => {}; }
 }
@@ -481,7 +607,8 @@ function takeView(take) {
     const playing = !player.audio.paused;
     play.press(playing);
     play.setAttribute('aria-pressed', playing);
-    spools.show(time, time / total);
+    spools.show(time, time / total, player.level, playing);
+    player.settling = spools.settling;
     loopButton.rename(player.loop ? 'Clear loop' : loopStart === null ? 'Loop from' : 'Loop to');
     loopButton.press(!!player.loop || loopStart !== null);
     hint.textContent = loopStart === null ? '' : `Loop starts at ${precise(loopStart)}. Press “Loop to” where it should end.`;
@@ -502,7 +629,13 @@ function takeView(take) {
       take.marks.push({ id: crypto.randomUUID(), kind, time: player.time }); saveTake(take); drawSections(); draw();
     }))));
   }
-  const speed = h('span.nums', { style: 'width:52px;flex:none;text-align:right' }, `${Math.round((player?.audio.playbackRate || 1) * 100)}%`);
+  const same = player?.take === take ? player : null;
+  const setSpeed = v => { player.setSpeed(v); slider.value = v; speed.textContent = `${Math.round(v * 100)}%`; };
+  const speed = h('button.nums.accent', { style: 'width:56px;flex:none;text-align:right', 'aria-label': 'Back to normal speed', onclick: () => setSpeed(1) }, `${Math.round((same?.speed || 1) * 100)}%`);
+  const slider = h('input', { type: 'range', min: 0.5, max: 1.5, step: 0.05, value: same?.speed || 1, 'aria-label': 'Speed', oninput: e => setSpeed(+e.target.value) });
+  const pitch = h('div');
+  const drawPitch = n => pitch.replaceChildren(stepper('Pitch', n, -12, 12, 1, v => { player.setPitch(v); drawPitch(v); }, v => v ? `${v > 0 ? '+' : '−'}${Math.abs(v)}${take.key ? `, ${keyName(shiftKey(take.key, v))}` : ''}` : 'As recorded'));
+  drawPitch(same?.semitones || 0);
   const song = findSong(take.songId);
   const move = h('select', { onchange: async e => {
     if (e.target.value === 'new') {
@@ -514,15 +647,17 @@ function takeView(take) {
   } }, h('option', { value: '' }, 'Ideas'), state.songs.map(s => h('option', { value: s.id, selected: s === song }, s.title)), h('option', { value: 'new' }, 'New song…'));
 
   app.replaceChildren(
-    h('div.row.bar', {}, h('button.accent', { onclick: back }, '‹ Back'), h('span', {},
+    h('div.row.bar', {}, h('div.row', {}, menuButton(), h('button.accent', { onclick: back }, '‹ Back')), h('span.row', { style: 'gap:2px' },
       h('button.accent', { 'aria-label': take.favorite ? 'Remove favourite' : 'Favourite', style: 'font-size:22px;width:44px', onclick: e => { take.favorite = !take.favorite; saveTake(take); e.target.textContent = take.favorite ? '★' : '☆'; } }, take.favorite ? '★' : '☆'),
-      h('button.accent', { onclick: () => player.blob && share(new File([player.blob], fileName(take.title) + '.wav', { type: 'audio/wav' })) }, 'Share'))),
-    h('div.card.pad', {}, h('input.title', { type: 'text', value: take.title, 'aria-label': 'Take title', onchange: e => { take.title = e.target.value.trim() || 'Untitled'; saveTake(take); } }),
-      spools, canvas, h('div.row.soft.nums', { style: 'justify-content:space-between' }, now, precise(total)),
-      h('div.deck', {}, rewind, play, stop, loopButton), hint,
-      h('label.row', {}, 'Speed', h('input', { type: 'range', min: 0.5, max: 1.5, step: 0.05, value: player?.audio.playbackRate || 1, oninput: e => { player.audio.playbackRate = player.audio.defaultPlaybackRate = +e.target.value; speed.textContent = `${Math.round(e.target.value * 100)}%`; } }), speed)),
+      h('button.accent', { onclick: () => shareSheet(take) }, 'Share'),
+      h('button.redkey', { 'aria-label': 'Record a new take', onclick: () => record(take.songId) }, h('i')))),
+    h('input.title', { type: 'text', value: take.title, 'aria-label': 'Take title', style: 'margin-bottom:10px', onchange: e => { take.title = e.target.value.trim() || 'Untitled'; saveTake(take); } }),
+    h('div.machine', {}, spools, h('div.deck', {}, rewind, play, stop, loopButton)),
+    h('div.card.pad', { style: 'margin-top:14px' }, canvas, h('div.row.soft.nums', { style: 'justify-content:space-between' }, now, precise(total)),
+      hint,
+      h('div.row', {}, 'Speed', slider, speed), pitch),
+    h('h2', {}, 'Tracks'), layerCard(take),
     h('h2', {}, 'Sections'), sections,
-    h('h2', {}, 'Layers'), layerCard(take),
     h('h2', {}, 'Details'), h('div.card', {},
       state.listening.has(take.id) ? h('div.row.line.soft', {}, 'Listening for key and tempo…') : [keyPicker(take.key, key => { take.key = key; saveTake(take); }),
         h('div', {}, take.bpm ? tempoControls(take.bpm, bpm => { take.bpm = bpm; saveTake(take); render(); }) : h('button.accent', { onclick: () => { take.bpm = 100; saveTake(take); render(); } }, 'Set tempo'))],
@@ -541,27 +676,28 @@ function takeView(take) {
 function layerCard(take) {
   const layers = layersOf(take);
   const changed = () => { saveTake(take); player.load(); };
-  const row = (name, volume, setVolume, extra) => h('div', { style: 'padding:12px 0' }, name,
-    h('label.row', {}, h('span.soft', {}, 'Volume'), h('input', { type: 'range', min: 0, max: 1.5, step: 0.05, value: volume, onchange: e => { setVolume(+e.target.value); changed(); } })), extra);
-  return h('div.card', {},
-    layers.length > 0 && row(h('b', {}, 'Original'), take.volume ?? 1, v => { take.volume = v; }),
-    layers.map(layer => row(
-      h('div.row', {}, h('input.title', { type: 'text', style: 'font-size:18px', value: layer.name, 'aria-label': 'Layer name', onchange: e => { layer.name = e.target.value.trim() || 'Layer'; saveTake(take); } }),
-        h('button.danger', { 'aria-label': `Delete ${layer.name}`, style: 'flex:none', onclick: async () => {
+  // One strip of the desk: a name on masking tape, a mute key and a fader.
+  const strip = (track, name, extra) => {
+    const mute = h('button.mute', { 'aria-pressed': String(!!track.muted), onclick: () => { track.muted = !track.muted; mute.setAttribute('aria-pressed', track.muted); changed(); } }, 'Mute');
+    return h('div.track', {}, h('div.row', {}, name, mute),
+      h('label.row', {}, h('span.soft', {}, 'Volume'), h('input.fader', { type: 'range', min: 0, max: 1.5, step: 0.05, value: track.volume ?? 1, onchange: e => { track.volume = +e.target.value; changed(); } })), extra);
+  };
+  return h('div.desk', {},
+    layers.length > 0 && strip(take, h('span.tapename.grow', {}, 'Original')),
+    layers.map(layer => {
+      const box = h('div.row'), draw = () => box.replaceChildren(h('div.grow', {}, stepper('Timing', Math.round(layer.offset * 1000), -500, 500, 10, v => { layer.offset = v / 1000; draw(); changed(); }, v => `${v} ms`)));
+      draw();
+      return strip(layer, h('input.tapename.grow', { type: 'text', value: layer.name, 'aria-label': 'Layer name', onchange: e => { layer.name = e.target.value.trim() || 'Layer'; saveTake(take); } }), [box,
+        h('button.danger', { 'aria-label': `Delete ${layer.name}`, onclick: async () => {
           if (!await ask(`Delete “${layer.name}”?`, { text: 'The rest of the take is kept.', actions: [['Delete layer', true, 'danger']] })) return;
           take.layers = layersOf(take).filter(l => l !== layer);
           try { await db.put('takes', take); await db.deleteAudio(layer.id); } catch (error) { failed(error); }
           player.load();
           render();
-        } }, 'Delete')),
-      layer.volume, v => { layer.volume = v; },
-      (() => {
-        const box = h('div'), draw = () => box.replaceChildren(stepper('Timing', Math.round(layer.offset * 1000), -500, 500, 10, v => { layer.offset = v / 1000; draw(); changed(); }, v => `${v} ms`));
-        draw();
-        return box;
-      })())),
-    h('div', { style: 'padding:12px 0' }, h('button.primary', { onclick: () => record(take.songId, take) }, '+ Record a layer'),
-      h('p.soft', { style: 'margin-top:8px' }, layers.length ? 'If a layer sounds early or late, adjust its timing.' : 'Sing a harmony or add a part while this take plays. Use headphones, or the first take will leak into the new one.')));
+        } }, 'Delete layer')]);
+    }),
+    h('div.track', {}, h('button.primary', { onclick: () => record(take.songId, take) }, '+ Record a layer'),
+      h('p.soft', { style: 'margin-top:8px' }, layers.length ? 'If a layer sounds early or late, adjust its timing. Headphones with a wire keep time best.' : 'Sing a harmony or add a part while this take plays. Put headphones in first.')));
 }
 const sectionChips = pick => h('div.chips', {}, Object.entries(SECTIONS).map(([kind, [label, color]]) => h('button', { style: `--c:${color}`, 'data-kind': kind, onclick: () => pick(kind) }, label)));
 
@@ -573,11 +709,13 @@ async function record(songId, over) {
   if (active) return;
   active = true;
   player?.audio.pause();
+  writer?.abandon();
+  writer = null;
   const song = findSong(songId);
   const click = prefs.click && !over ? { bpm: song?.bpm || prefs.bpm, beats: song?.beats || prefs.beats, bars: prefs.bars, keepGoing: prefs.keepGoing } : null;
   const take = newTake(songId, click ? { bpm: click.bpm, beats: click.beats } : {});
   const layer = over && { id: take.id, name: `Layer ${layersOf(over).length + 1}`, offset: 0, volume: 1, duration: 0, sampleRate: 48000, recording: true };
-  const recording = new Recording(take.id, click, reason => finish(reason), over && player?.blob);
+  const recording = new Recording(take.id, click, reason => finish(reason), over && player?.blob, { volume: prefs.backing, natural: prefs.natural });
   let lock = null, frame = 0, ending = false;
 
   const time = h('div.time.nums', {}, '0:00.0'), wave = h('canvas', { style: 'height:90px' }), warn = h('p.soft', { style: 'text-align:center;min-height:1.4em' });
@@ -593,9 +731,11 @@ async function record(songId, over) {
   });
   const spools = reels(), lamp = key('record', 'Record', { class: 'rec down', disabled: true, 'aria-hidden': 'true' });
   const stop = key('stop', 'Stop', { 'aria-label': 'Stop and save', disabled: true, onclick: () => finish() });
-  const screen = h(`div.recorder${song?.lyrics.trim() ? '.words' : ''}`, { role: 'dialog', 'aria-label': 'Recording' },
+  const backing = over && h('div.card.pad', {}, h('p.phones', {}, h('b', {}, 'Headphones in?'), ' Without them, the first take leaks into this one.'),
+    h('label.row', {}, 'Backing volume', h('input', { type: 'range', min: 0, max: 3, step: 0.1, value: prefs.backing, oninput: e => { prefs.backing = +e.target.value; recording.setBacking(prefs.backing); savePrefs(); } })));
+  const screen = h(`div.recorder${song?.lyrics.trim() ? '.words' : ''}${over ? '.over' : ''}`, { role: 'dialog', 'aria-label': 'Recording' },
     h('div.row.bar', {}, h('button.accent', { onclick: discard }, 'Discard'), h('span.serif', {}, over ? `Layer on ${over.title}` : song?.title || 'New idea'), h('span', { style: 'width:64px' })),
-    song?.lyrics.trim() ? lyricSheet(song.lyrics) : h('div.gap'), beats, spools, time, wave, warn, !over && chips, h('div.deck', {}, lamp, stop));
+    song?.lyrics.trim() ? lyricSheet(song.lyrics) : h('div.gap'), beats, h('div.machine', {}, spools, h('div.deck', {}, lamp, stop)), time, wave, warn, over ? backing : chips);
   document.body.append(screen);
 
   function draw() {
@@ -606,7 +746,7 @@ async function record(songId, over) {
       [...beats.children].forEach((dot, i) => { dot.style.background = i === on ? (i ? 'var(--accent)' : 'var(--record)') : ''; });
     }
     // The tape has no set length, so the full reel empties ever more slowly.
-    spools.show(recording.seconds, 1 - Math.exp(-recording.seconds / 240));
+    spools.show(recording.seconds, 1 - Math.exp(-recording.seconds / 240), recording.level * 0.6, !counting);
     const [c, w, hgt, css] = fit(wave), shown = recording.peaks.slice(-Math.floor(w / 4)), first = recording.peaks.length - shown.length;
     shown.forEach((peak, i) => {
       const mark = take.marks.findLast(m => m.time * 20 <= first + i), size = Math.max(2, Math.sqrt(peak) * hgt);

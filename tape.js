@@ -1,4 +1,4 @@
-// The tape machine: two reels and a row of keys.
+// The tape machine: reels, a level meter, a counter and a row of keys.
 const SVG = 'http://www.w3.org/2000/svg';
 function draw(tag, attributes, ...children) {
   const el = document.createElementNS(SVG, tag);
@@ -25,36 +25,198 @@ export function key(icon, label, attributes = {}) {
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k !== 'class' && v !== false) el.setAttribute(k, v === true ? '' : v);
   }
+  // A small knock under the finger, on phones that allow it.
+  el.addEventListener('pointerdown', () => navigator.vibrate?.(8));
   el.press = down => el.classList.toggle('down', down);
   el.rename = text => { name.textContent = text; };
   return el;
 }
 
-function reel(x) {
-  const hole = angle => draw('path', { d: 'M-7 -21 L-13 -44 A46 46 0 0 1 13 -44 L7 -21 A22 22 0 0 0 -7 -21z', transform: `rotate(${angle})`, class: 'hole' });
-  const pack = draw('circle', { r: 50, class: 'tape' });
-  const spinning = draw('g', {}, draw('circle', { r: 58, class: 'flange' }), hole(0), hole(120), hole(240),
-    draw('circle', { r: 17, class: 'hub' }), ...[0, 120, 240].map(a => draw('rect', { x: -2, y: -15, width: 4, height: 8, class: 'slot', transform: `rotate(${a})` })), draw('circle', { r: 4, class: 'slot' }));
-  return { el: draw('g', { transform: `translate(${x} 64)` }, draw('circle', { r: 59, class: 'shade', cy: 2 }), pack, spinning), pack, spinning };
+// ---- The machine's face ----
+
+export const FINISHES = {
+  cream: { label: 'Cream, 1960s', face: ['#f4ead2', '#e4d6b6', '#cbbb96'], grain: '#7a5c2a', ink: '#5a4527', head: ['#efe7d2', '#b9ab8a'], hub: '#b3261e' },
+  black: { label: 'Studio black', face: ['#3a3c3e', '#26282a', '#151617'], grain: '#ffffff', ink: '#c9c3b4', head: ['#55595b', '#1e2021'], hub: '#1d1f20' },
+  silver: { label: 'Brushed silver, 1970s', face: ['#e9ebea', '#c3c7c8', '#989d9f'], grain: '#20282a', ink: '#33393b', head: ['#f4f5f5', '#8b9193'], hub: '#23282a' },
+};
+const W = 360, H = 162, REELS = [{ x: 70, y: 74 }, { x: 290, y: 74 }], R = 60, METER = { x: 139, y: 14, w: 82, h: 58 };
+const TAU = Math.PI * 2;
+
+function rounded(c, x, y, w, h, r) { c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h); }
+function shades(gradient, stops) { stops.forEach((s, i) => gradient.addColorStop(i / (stops.length - 1), s)); return gradient; }
+// Light catching turned metal: bright and dark wedges round a centre.
+function sheen(c, x, y, stops) { return shades(c.createConicGradient ? c.createConicGradient(-0.7, x, y) : c.createLinearGradient(x - R, y - R, x + R, y + R), stops); }
+
+function screw(c, x, y, turn) {
+  c.fillStyle = shades(c.createRadialGradient(x - 1, y - 1.2, 0.3, x, y, 4.2), ['#ffffff', '#b9bcbd', '#5d6162']);
+  c.beginPath(); c.arc(x, y, 3.8, 0, TAU); c.fill();
+  c.strokeStyle = '#0009'; c.lineWidth = 0.6; c.stroke();
+  c.save(); c.translate(x, y); c.rotate(turn); c.lineWidth = 1.1; c.strokeStyle = '#2a2c2d'; c.beginPath(); c.moveTo(-2.7, 0); c.lineTo(2.7, 0); c.stroke(); c.restore();
+}
+function drawFace(c, f) {
+  c.fillStyle = shades(c.createLinearGradient(0, 0, W * 0.25, H), f.face);
+  c.fillRect(0, 0, W, H);
+  // Brushing: fine lines, the same every time.
+  let seed = 7;
+  const chance = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  c.strokeStyle = f.grain; c.lineWidth = 0.35;
+  for (let i = 0; i < 260; i++) { const y = chance() * H, x = chance() * W - 60; c.globalAlpha = chance() * 0.13; c.beginPath(); c.moveTo(x, y); c.lineTo(x + 60 + chance() * 200, y); c.stroke(); }
+  c.globalAlpha = 1;
+  [[9, 9, 0.5], [W - 9, 9, 1.9], [9, H - 9, 2.6], [W - 9, H - 9, 0.2]].forEach(s => screw(c, ...s));
+  // Wells the reels sit in.
+  for (const { x, y } of REELS) {
+    c.fillStyle = shades(c.createRadialGradient(x, y + 3, R - 4, x, y + 5, R + 9), ['#000a', '#0004', '#0000']);
+    c.beginPath(); c.arc(x, y + 4, R + 9, 0, TAU); c.fill();
+  }
+  // The meter's bezel.
+  const { x, y, w, h } = METER;
+  c.shadowColor = '#000a'; c.shadowBlur = 5; c.shadowOffsetY = 2;
+  c.fillStyle = shades(c.createLinearGradient(0, y - 4, 0, y + h + 4), ['#4b4e4f', '#0d0e0e', '#2c2e2f']);
+  rounded(c, x - 4, y - 4, w + 8, h + 8, 6); c.fill();
+  c.shadowColor = 'transparent'; c.shadowBlur = c.shadowOffsetY = 0;
+}
+function drawHeads(c, f) {
+  for (const x of [128, 232]) {
+    c.fillStyle = shades(c.createLinearGradient(x - 5, 0, x + 5, 0), ['#6b6f70', '#ffffff', '#8b9091', '#4b4f50']);
+    c.beginPath(); c.arc(x, 145, 5.5, 0, TAU); c.fill(); c.strokeStyle = '#0008'; c.lineWidth = 0.6; c.stroke();
+  }
+  c.shadowColor = '#0009'; c.shadowBlur = 5; c.shadowOffsetY = 2;
+  c.fillStyle = shades(c.createLinearGradient(0, 122, 0, 156), [f.head[0], f.head[1]]);
+  rounded(c, 144, 122, 72, 32, 5); c.fill();
+  c.shadowColor = 'transparent'; c.shadowBlur = c.shadowOffsetY = 0;
+  c.strokeStyle = '#fff6'; c.lineWidth = 0.8; rounded(c, 145, 123, 70, 30, 4); c.stroke();
+  c.fillStyle = f.ink; c.font = '700 7.5px -apple-system, "Helvetica Neue", Arial, sans-serif'; c.textAlign = 'center';
+  c.fillText('H I · F I', 180, 141);
+}
+function drawReel(c, { x, y }, pack, angle, f) {
+  // Wound tape, dark and faintly ridged, with a still highlight across it.
+  c.fillStyle = '#1b0f0a'; c.beginPath(); c.arc(x, y, pack, 0, TAU); c.fill();
+  c.fillStyle = sheen(c, x, y, ['#8a5a3a00', '#a8765288', '#5a341f22', '#1b0f0a00', '#8a5a3a77', '#5a341f11', '#8a5a3a00']);
+  c.beginPath(); c.arc(x, y, pack, 0, TAU); c.fill();
+  c.strokeStyle = '#0005'; c.lineWidth = 0.4;
+  for (let r = 24; r < pack; r += 2.6) { c.beginPath(); c.arc(x, y, r, 0, TAU); c.stroke(); }
+  // The metal flange, with three windows through it. The windows turn and the light stays put.
+  c.beginPath(); c.arc(x, y, R, 0, TAU);
+  for (let i = 0; i < 3; i++) {
+    const mid = angle + i * TAU / 3, outer = 0.74, inner = 0.5, a = 52, b = 25;
+    c.moveTo(x + Math.cos(mid - outer) * a, y + Math.sin(mid - outer) * a);
+    c.arc(x, y, a, mid - outer, mid + outer);
+    c.quadraticCurveTo(x + Math.cos(mid + outer) * b * 1.35, y + Math.sin(mid + outer) * b * 1.35, x + Math.cos(mid + inner) * b, y + Math.sin(mid + inner) * b);
+    c.arc(x, y, b, mid + inner, mid - inner, true);
+    c.quadraticCurveTo(x + Math.cos(mid - outer) * b * 1.35, y + Math.sin(mid - outer) * b * 1.35, x + Math.cos(mid - outer) * a, y + Math.sin(mid - outer) * a);
+  }
+  c.fillStyle = sheen(c, x, y, ['#f7f8f8', '#a4a9ab', '#dfe2e3', '#868c8e', '#f2f4f4', '#9a9fa1', '#e9ebec', '#7d8385', '#f7f8f8']);
+  c.fill('evenodd');
+  c.strokeStyle = '#0007'; c.lineWidth = 0.7; c.stroke();
+  c.strokeStyle = '#fffc'; c.lineWidth = 0.9; c.beginPath(); c.arc(x, y, R - 1, 0, TAU); c.stroke();
+  c.strokeStyle = '#0003'; c.lineWidth = 0.5; c.beginPath(); c.arc(x, y, R - 3.5, 0, TAU); c.stroke();
+  // Hub and spindle.
+  c.fillStyle = shades(c.createRadialGradient(x - 5, y - 6, 1, x, y, 18), ['#ffffff', '#c7cbcc', '#767c7e']);
+  c.beginPath(); c.arc(x, y, 17, 0, TAU); c.fill(); c.strokeStyle = '#0006'; c.lineWidth = 0.6; c.stroke();
+  c.fillStyle = f.hub; c.beginPath(); c.arc(x, y, 11, 0, TAU); c.fill();
+  c.save(); c.translate(x, y); c.rotate(angle); c.fillStyle = '#e9ebec';
+  for (let i = 0; i < 3; i++) { c.rotate(TAU / 3); rounded(c, -1.5, -10.4, 3, 6, 1.2); c.fill(); }
+  c.restore();
+  c.fillStyle = shades(c.createRadialGradient(x - 1.5, y - 1.5, 0.3, x, y, 4.5), ['#fff', '#9da2a4', '#4e5354']);
+  c.beginPath(); c.arc(x, y, 4, 0, TAU); c.fill();
+}
+// Where each mark sits on the arc: the printed level and how far across the needle goes.
+const across = vu => Math.min(1.04, 10 ** (vu / 20) * 0.708);
+function drawMeter(c, needle, lit) {
+  const { x, y, w, h } = METER, cx = x + w / 2, cy = y + h + 14, r = 54, at = p => -Math.PI / 2 + (p - 0.5) * 1.34;
+  c.save(); rounded(c, x, y, w, h, 3); c.clip();
+  c.fillStyle = shades(c.createRadialGradient(cx, y + h + 6, 4, cx, y + h * 0.6, w * 0.72), lit ? ['#fff3c9', '#fbdf98', '#d99f4a'] : ['#d9cda9', '#c3b58d', '#8f8260']);
+  c.fillRect(x, y, w, h);
+  c.lineWidth = 1; c.strokeStyle = '#2b241a'; c.beginPath(); c.arc(cx, cy, r, at(0), at(0.708)); c.stroke();
+  c.lineWidth = 3; c.strokeStyle = '#c2261c'; c.beginPath(); c.arc(cx, cy, r + 1, at(0.708), at(1)); c.stroke();
+  c.textAlign = 'center'; c.font = '600 6px -apple-system, "Helvetica Neue", Arial, sans-serif';
+  for (const vu of [-20, -10, -7, -5, -3, -1, 0, 3]) {
+    const a = at(across(vu)), cos = Math.cos(a), sin = Math.sin(a);
+    c.strokeStyle = c.fillStyle = vu > 0 || vu === 0 ? '#b3201a' : '#2b241a'; c.lineWidth = 0.9;
+    c.beginPath(); c.moveTo(cx + cos * r, cy + sin * r); c.lineTo(cx + cos * (r + 4), cy + sin * (r + 4)); c.stroke();
+    if (vu !== -1 && vu !== -7) c.fillText(Math.abs(vu), cx + cos * (r + 8), cy + sin * (r + 8) + 2);
+  }
+  c.fillStyle = '#2b241a'; c.font = '700 11px Georgia, serif'; c.fillText('VU', cx, y + h - 15);
+  const a = at(needle);
+  c.strokeStyle = '#0003'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(cx + 2, cy + 2); c.lineTo(cx + 2 + Math.cos(a) * (r + 3), cy + 2 + Math.sin(a) * (r + 3)); c.stroke();
+  c.strokeStyle = '#15110c'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(a) * (r + 4), cy + Math.sin(a) * (r + 4)); c.stroke();
+  // Glass.
+  c.fillStyle = shades(c.createLinearGradient(x, y, x + w * 0.55, y + h), ['#fff7', '#fff1', '#fff0']);
+  c.beginPath(); c.moveTo(x, y); c.lineTo(x + w * 0.62, y); c.lineTo(x + w * 0.24, y + h); c.lineTo(x, y + h); c.fill();
+  c.strokeStyle = '#0006'; c.lineWidth = 2; c.strokeRect(x, y, w, h);
+  c.restore();
+}
+function drawCounter(c, seconds) {
+  const x = 154, y = 88, w = 13, h = 19, tenths = Math.max(0, seconds);
+  c.fillStyle = '#0c0d0d'; rounded(c, x - 3, y - 3, w * 4 + 6, h + 6, 3); c.fill();
+  c.font = '600 14px ui-monospace, Menlo, monospace'; c.textAlign = 'center';
+  // Each drum starts to turn just before the one to its right comes round to nought.
+  [1000, 100, 10, 1].forEach((unit, i) => {
+    const value = tenths / unit, whole = Math.floor(value), part = value - whole, roll = unit === 1 ? part : Math.max(0, (part - (1 - 1 / unit)) * unit);
+    c.save(); c.beginPath(); c.rect(x + i * w + 0.5, y, w - 1, h); c.clip();
+    c.fillStyle = '#1b1c1c'; c.fillRect(x + i * w, y, w, h);
+    c.fillStyle = '#f4efe2';
+    c.fillText(whole % 10, x + (i + 0.5) * w, y + 14.5 - roll * h);
+    c.fillText((whole + 1) % 10, x + (i + 0.5) * w, y + 14.5 + h - roll * h);
+    c.fillStyle = shades(c.createLinearGradient(0, y, 0, y + h), ['#000c', '#0000', '#0000', '#000c']); c.fillRect(x + i * w, y, w, h);
+    c.restore();
+  });
 }
 
-// show(seconds, progress): the reels are placed by the time on the tape, so winding back turns them back.
-export function reels() {
-  const left = reel(66), right = reel(254);
-  const threads = [draw('path', { class: 'thread' }), draw('path', { class: 'thread' })];
-  const el = draw('svg', { viewBox: '0 0 320 150', class: 'reels', 'aria-hidden': 'true' }, ...threads, left.el, right.el,
-    draw('rect', { x: 134, y: 122, width: 52, height: 24, rx: 4, class: 'head' }), draw('circle', { cx: 122, cy: 138, r: 5, class: 'post' }), draw('circle', { cx: 198, cy: 138, r: 5, class: 'post' }));
-  el.show = (seconds, progress) => {
-    const p = Math.min(1, Math.max(0, progress)), size = amount => Math.sqrt(20 ** 2 + amount * (54 ** 2 - 20 ** 2));
-    const a = size(1 - p), b = size(p);
-    left.pack.setAttribute('r', a);
-    right.pack.setAttribute('r', b);
+// show(seconds, progress, level, lit): the reels are placed by the time on the tape, so winding back turns them back.
+export function machine(finish = 'cream') {
+  const el = document.createElement('canvas'), still = document.createElement('canvas'), f = FINISHES[finish] || FINISHES.cream;
+  el.className = 'reels';
+  el.setAttribute('aria-hidden', 'true');
+  let needle = 0, last = 0;
+  el.show = (seconds, progress, level = 0, lit = false) => {
+    if (!el.clientWidth) return;
+    const scale = el.clientWidth / W * Math.min(3, devicePixelRatio || 1), c = el.getContext('2d');
+    if (el.width !== Math.round(W * scale)) {
+      for (const canvas of [el, still]) { canvas.width = Math.round(W * scale); canvas.height = Math.round(H * scale); }
+      const s = still.getContext('2d'); s.scale(scale, scale); drawFace(s, f);
+    }
+    // A real needle is heavy: it takes about a third of a second to arrive.
+    const now = performance.now(), gap = Math.min(100, now - last); last = now;
+    needle += (across(20 * Math.log10(Math.max(1e-5, level)) + 14) - needle) * (1 - Math.exp(-gap / 90));
+    c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(still, 0, 0); c.setTransform(scale, 0, 0, scale, 0, 0);
+    const p = Math.min(1, Math.max(0, progress)), size = amount => Math.sqrt(22 ** 2 + amount * (55 ** 2 - 22 ** 2)), packs = [size(1 - p), size(p)];
+    // Tape runs from one reel, past the posts and heads, to the other.
+    const [l, r] = REELS;
+    c.strokeStyle = '#4a2b1b'; c.lineWidth = 2.2; c.beginPath();
+    c.moveTo(l.x - packs[0] * 0.3, l.y + packs[0] * 0.954); c.lineTo(128, 150.5); c.lineTo(232, 150.5); c.lineTo(r.x + packs[1] * 0.3, r.y + packs[1] * 0.954); c.stroke();
     // A fuller reel turns more slowly, as on the real thing.
-    left.spinning.setAttribute('transform', `rotate(${-seconds * 5200 / a % 360})`);
-    right.spinning.setAttribute('transform', `rotate(${-seconds * 5200 / b % 360})`);
-    threads[0].setAttribute('d', `M${66 - a * 0.5} ${64 + a * 0.866} L122 143 L160 143`);
-    threads[1].setAttribute('d', `M${254 + b * 0.5} ${64 + b * 0.866} L198 143 L160 143`);
+    REELS.forEach((reel, i) => drawReel(c, reel, packs[i], -seconds * 90 / packs[i] % TAU, f));
+    drawHeads(c, f);
+    drawMeter(c, needle, lit);
+    drawCounter(c, seconds);
   };
-  el.show(0, 0);
+  // True while the needle is still falling, so it can be let down gently.
+  el.settling = () => needle > 0.01;
+  return el;
+}
+
+// A chrome studio microphone with an ON AIR sign.
+export function studioMic(onclick) {
+  const el = document.createElement('button'), id = 'g' + Math.random().toString(36).slice(2);
+  el.className = 'airmic'; el.type = 'button';
+  el.innerHTML = `<svg viewBox="0 0 60 84" aria-hidden="true"><defs>
+    <linearGradient id="${id}a"><stop offset="0" stop-color="#6d7375"/><stop offset=".22" stop-color="#fff"/><stop offset=".45" stop-color="#b4babc"/><stop offset=".7" stop-color="#f3f5f5"/><stop offset="1" stop-color="#5b6163"/></linearGradient>
+    <linearGradient id="${id}b" x2="0" y2="1"><stop offset="0" stop-color="#3a3e40"/><stop offset="1" stop-color="#111314"/></linearGradient></defs>
+    <path d="M28 66h4v8h-4z" fill="url(#${id}a)"/><path d="M14 74h32l4 7H10z" fill="url(#${id}a)" stroke="#0006" stroke-width=".7"/>
+    <path d="M9 30v14a21 21 0 0 0 42 0V30" fill="none" stroke="url(#${id}a)" stroke-width="3.4"/>
+    <rect x="14" y="3" width="32" height="56" rx="16" fill="url(#${id}a)" stroke="#0007" stroke-width=".8"/>
+    <rect class="grille" x="18" y="8" width="24" height="46" rx="12" fill="url(#${id}b)"/>
+    ${[20, 24.4, 28.8, 33.2, 37.6].map(x => `<rect x="${x}" y="8" width="2" height="46" fill="url(#${id}a)"/>`).join('')}
+    <rect x="12" y="28" width="36" height="7" rx="2" fill="url(#${id}a)" stroke="#0007" stroke-width=".6"/></svg>`;
+  const sign = document.createElement('span'), label = document.createElement('span');
+  sign.className = 'sign'; sign.textContent = 'ON AIR'; sign.setAttribute('aria-hidden', 'true');
+  label.className = 'label';
+  const words = document.createElement('span');
+  words.className = 'words'; words.append(sign, label);
+  el.append(words);
+  el.addEventListener('click', onclick);
+  el.set = on => { el.classList.toggle('on', on); el.setAttribute('aria-pressed', on); label.textContent = on ? 'Listening. Tap to stop' : 'Sing your lyrics'; };
+  el.set(false);
   return el;
 }

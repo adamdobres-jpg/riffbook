@@ -1,8 +1,8 @@
 import { toInt16 } from './music.js';
 import { putAudio } from './db.js';
 
-// The phone's call processing squashes music, so all of it is turned off.
-const MIC = { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } };
+// The phone's call processing squashes music, so all of it is turned off unless someone asks for it.
+const mic = natural => ({ audio: { echoCancellation: !natural, noiseSuppression: !natural, autoGainControl: !natural, channelCount: 1 } });
 
 export function micProblem(error) {
   if (!navigator.mediaDevices) return 'This browser can’t use the microphone. Open Riffbook in Safari.';
@@ -12,11 +12,11 @@ export function micProblem(error) {
 }
 
 // Call from a tap: iPhones only allow sound to start that way.
-export async function openMic() {
+export async function openMic(natural = true) {
   const context = new (window.AudioContext || window.webkitAudioContext)();
   const resumed = context.resume();
   try {
-    const stream = await navigator.mediaDevices.getUserMedia(MIC);
+    const stream = await navigator.mediaDevices.getUserMedia(mic(natural));
     await resumed;
     return { context, stream, source: context.createMediaStreamSource(stream), close() { stream.getTracks().forEach(t => t.stop()); context.close(); } };
   } catch (error) {
@@ -37,12 +37,12 @@ function clickAt(context, time, accent) {
 
 export class Recording {
   // audioId: where the sound is stored. click: { bpm, beats, bars, keepGoing } or null. backing: a WAV blob to play along to.
-  constructor(audioId, click, onEnd, backing) {
-    Object.assign(this, { audioId, click, onEnd, backing, frames: 0, peaks: [], level: 0, writes: [], pending: [], pendingFrames: 0, piece: 0, peak: 0, peakFrames: 0 });
+  constructor(audioId, click, onEnd, backing, { volume = 1, natural = true } = {}) {
+    Object.assign(this, { audioId, click, onEnd, backing, volume, natural, frames: 0, peaks: [], level: 0, writes: [], pending: [], pendingFrames: 0, piece: 0, peak: 0, peakFrames: 0 });
   }
 
   async start() {
-    this.mic = await openMic();
+    this.mic = await openMic(this.natural);
     const { context, source, stream } = this.mic;
     await context.audioWorklet.addModule('capture-worklet.js');
     this.sampleRate = context.sampleRate;
@@ -65,7 +65,13 @@ export class Recording {
     if (backing) {
       const player = context.createBufferSource();
       player.buffer = backing;
-      player.connect(context.destination);
+      // Phones turn themselves down while the microphone is on, so the backing can be turned up past
+      // full. The limiter stops that from distorting. None of this touches what is saved.
+      this.backingLevel = context.createGain();
+      this.backingLevel.gain.value = this.volume;
+      const limiter = context.createDynamicsCompressor();
+      Object.entries({ threshold: -3, knee: 0, ratio: 20, attack: 0.002, release: 0.1 }).forEach(([k, v]) => { limiter[k].value = v; });
+      player.connect(this.backingLevel).connect(limiter).connect(context.destination);
       player.start(this.downbeat);
     }
     // The downbeat reaches your ears a little after it is played.
@@ -80,6 +86,7 @@ export class Recording {
     context.onstatechange = () => { if (!this.stopping && context.state !== 'running') this.onEnd('Recording was interrupted, so the take was stopped and saved.'); };
   }
 
+  setBacking(volume) { this.volume = volume; if (this.backingLevel) this.backingLevel.gain.value = volume; }
   get seconds() { return this.frames / (this.sampleRate || 1); }
   get now() { return this.mic?.context.currentTime ?? 0; }
 
