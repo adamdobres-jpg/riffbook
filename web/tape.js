@@ -42,8 +42,8 @@ export const FINISHES = {
 const W = 360, H = 162, REELS = [{ x: 70, y: 74 }, { x: 290, y: 74 }], R = 60, METER = { x: 139, y: 14, w: 82, h: 58 };
 const TAU = Math.PI * 2;
 
-function rounded(c, x, y, w, h, r) { c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h); }
-function shades(gradient, stops) { stops.forEach((s, i) => gradient.addColorStop(i / (stops.length - 1), s)); return gradient; }
+export function rounded(c, x, y, w, h, r) { c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h); }
+export function shades(gradient, stops) { stops.forEach((s, i) => gradient.addColorStop(i / (stops.length - 1), s)); return gradient; }
 // Light catching turned metal: bright and dark wedges round a centre.
 function sheen(c, x, y, stops) { return shades(c.createConicGradient ? c.createConicGradient(-0.7, x, y) : c.createLinearGradient(x - R, y - R, x + R, y + R), stops); }
 
@@ -53,7 +53,7 @@ function screw(c, x, y, turn) {
   c.strokeStyle = '#0009'; c.lineWidth = 0.6; c.stroke();
   c.save(); c.translate(x, y); c.rotate(turn); c.lineWidth = 1.1; c.strokeStyle = '#2a2c2d'; c.beginPath(); c.moveTo(-2.7, 0); c.lineTo(2.7, 0); c.stroke(); c.restore();
 }
-function drawFace(c, f) {
+export function plate(c, f, W, H) {
   c.fillStyle = shades(c.createLinearGradient(0, 0, W * 0.25, H), f.face);
   c.fillRect(0, 0, W, H);
   // Brushing: fine lines, the same every time.
@@ -63,6 +63,9 @@ function drawFace(c, f) {
   for (let i = 0; i < 260; i++) { const y = chance() * H, x = chance() * W - 60; c.globalAlpha = chance() * 0.13; c.beginPath(); c.moveTo(x, y); c.lineTo(x + 60 + chance() * 200, y); c.stroke(); }
   c.globalAlpha = 1;
   [[9, 9, 0.5], [W - 9, 9, 1.9], [9, H - 9, 2.6], [W - 9, H - 9, 0.2]].forEach(s => screw(c, ...s));
+}
+function drawFace(c, f) {
+  plate(c, f, W, H);
   // Wells the reels sit in.
   for (const { x, y } of REELS) {
     c.fillStyle = shades(c.createRadialGradient(x, y + 3, R - 4, x, y + 5, R + 9), ['#000a', '#0004', '#0000']);

@@ -1,8 +1,9 @@
 import * as db from './db.js';
 import { Recording, micProblem, openMic } from './audio.js';
 import { FINISHES, key, machine, studioMic } from './tape.js';
+import { A4_RANGE, Strobe, strobeFace } from './strobe.js';
 import { listenForLyrics } from './lyrics.js';
-import { ALL_KEYS, commonChords, detectPitch, keyName, mix, nextTitle, parseLyrics, readNote, resample, shiftKey, spans, toInt16, transposeSong, wavHeader, zip } from './music.js';
+import { ALL_KEYS, commonChords, keyName, mix, nextTitle, parseLyrics, resample, shiftKey, spans, toInt16, transposeSong, wavHeader, zip } from './music.js';
 
 const SECTIONS = {
   intro: ['Intro', '#7a8797'], verse: ['Verse', '#3f83f0'], pre: ['Pre', '#1fa391'], chorus: ['Chorus', '#ef9a1a'],
@@ -349,7 +350,7 @@ function settings() {
       h('i', { style: `background:linear-gradient(135deg,${f.face})` }), f.label))),
     h('h2', {}, 'Recording'), toggle('Natural dynamics', prefs.natural, v => { prefs.natural = v; savePrefs(); draw(); }),
     h('p.soft', {}, prefs.natural ? 'Quiet stays quiet and loud stays loud. Best for music.' : 'Your phone evens out the volume and cuts noise. Best for speech.'),
-    h('h2', {}, 'Tuner'), stepper('A4', prefs.a4, 415, 466, 1, v => { prefs.a4 = v; savePrefs(); draw(); }, v => `${v} Hz`),
+    h('h2', {}, 'Tuner'), stepper('A4', prefs.a4, ...A4_RANGE, 1, v => { prefs.a4 = v; savePrefs(); draw(); }, v => `${v} Hz`),
   ], () => render());
 }
 
@@ -841,25 +842,35 @@ async function record(songId, over) {
 // ---- Tuner ----
 
 async function tuner() {
-  let mic = null, timer, closed = false, heard = 0, smooth = null;
-  const name = h('div.bignote', {}, '–'), needle = h('i', { hidden: true }), advice = h('p', { style: 'text-align:center', role: 'status' }, 'Play one string');
-  sheet('Tuner', () => [name, h('div.needle', { 'aria-hidden': 'true' }, needle), advice], () => { closed = true; clearInterval(timer); mic?.close(); });
-  try { mic = await openMic(); } catch (error) { advice.textContent = micProblem(error); return; }
+  let mic = null, node = null, closed = false, frame = 0, spoken = '';
+  const strobe = new Strobe(prefs.a4), face = strobeFace(prefs.finish), advice = h('p.advice', { role: 'status' }, 'Play one string');
+  const pitch = h('div');
+  const setA4 = v => { prefs.a4 = strobe.a4 = v; savePrefs(); drawPitch(); };
+  const drawPitch = () => pitch.replaceChildren(
+    h('div.pitches', {}, [[432, ''], [440, 'Standard'], [444, 'C = 528'], [528, '']].map(([v, about]) => h('button', { 'aria-pressed': String(prefs.a4 === v), onclick: () => setA4(v) }, h('b', {}, String(v)), about && h('span', {}, about)))),
+    stepper('A is tuned to', prefs.a4, ...A4_RANGE, 1, setA4, v => `${v} Hz`));
+  drawPitch();
+  sheet('Strobe tuner', () => [h('div.machine', {}, face), advice, pitch], () => { closed = true; cancelAnimationFrame(frame); node?.disconnect(); mic?.close(); });
+  const draw = () => {
+    const reading = strobe.now();
+    face.show(reading);
+    const off = reading.note && Math.abs(reading.cents);
+    const text = !reading.note ? 'Play one string' : off < 2 ? 'In tune' : `${off.toFixed(off < 10 ? 1 : 0)} cents ${reading.cents < 0 ? 'flat, tune up' : 'sharp, tune down'}`;
+    if (text !== spoken) { spoken = advice.textContent = text; advice.classList.toggle('intune', text === 'In tune'); }
+    frame = requestAnimationFrame(draw);
+  };
+  draw();
+  try {
+    mic = await openMic();
+    await mic.context.audioWorklet.addModule('capture-worklet.js');
+  } catch (error) { cancelAnimationFrame(frame); mic?.close(); if (!closed) advice.textContent = micProblem(error); return; }
   if (closed) return mic.close();
-  const analyser = mic.context.createAnalyser(), samples = new Float32Array(analyser.fftSize = 4096);
-  mic.source.connect(analyser);
-  timer = setInterval(() => {
-    analyser.getFloatTimeDomainData(samples);
-    const f = detectPitch(samples, mic.context.sampleRate);
-    if (f) { smooth = smooth && Math.abs(f / smooth - 1) < 0.03 ? smooth + (f - smooth) * 0.4 : f; heard = Date.now(); }
-    else if (Date.now() - heard > 1000) smooth = null;
-    const note = smooth && readNote(smooth, prefs.a4), good = note && Math.abs(note.cents) < 4;
-    name.textContent = note ? note.name + note.octave : '–';
-    name.className = 'bignote' + (good ? ' intune' : '');
-    needle.hidden = !note;
-    if (note) needle.style.left = `${50 + note.cents * 0.9}%`;
-    advice.textContent = !note ? 'Play one string' : good ? 'In tune' : `${Math.round(Math.abs(note.cents))} cents ${note.cents < 0 ? 'flat, tune up' : 'sharp, tune down'}`;
-  }, 90);
+  strobe.sampleRate = mic.context.sampleRate;
+  node = new AudioWorkletNode(mic.context, 'capture', { channelCount: 1, channelCountMode: 'explicit' });
+  node.port.onmessage = ({ data }) => data.samples && strobe.hear(data.samples, data.frame);
+  const silence = mic.context.createGain();
+  silence.gain.value = 0;
+  mic.source.connect(node).connect(silence).connect(mic.context.destination);
 }
 
 // ---- Start ----

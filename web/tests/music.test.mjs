@@ -63,3 +63,18 @@ test('mixing layers', () => {
   assert.equal(m.mix([{ ...base, offset: -0.5 }], 100).length, 50);
   assert(Math.max(...m.mix([{ ...base, volume: 20 }], 100)) < 32768);
 });
+
+test('the strobe stands still on a true note and measures a small error exactly', async () => {
+  globalThis.window ??= {};
+  const { Strobe } = await import('../strobe.js');
+  const play = (frequency, a4, seconds = 1.5) => {
+    const strobe = new Strobe(a4, 48000);
+    for (let at = 0; at < 48000 * seconds; at += 2048) strobe.hear(Float32Array.from({ length: 2048 }, (_, i) => [1, 2, 3].reduce((n, k) => n + 0.2 / k * Math.sin(2 * Math.PI * frequency * k * (at + i) / 48000), 0)), at);
+    return strobe;
+  };
+  for (const [frequency, a4, name, cents] of [[440, 440, 'A', 0], [432, 432, 'A', 0], [528, 528, 'A', 0], [528, 444, 'C', 0], [440 * 2 ** (3.3 / 1200), 440, 'A', 3.3], [82.4069 * 2 ** (-12 / 1200), 440, 'E', -12], [41.2034, 440, 'E', 0], [659.255 * 2 ** (30 / 1200), 440, 'E', 30]]) {
+    const { target, cents: got } = play(frequency, a4);
+    assert.equal(target.name, name);
+    assert.ok(Math.abs(got - cents) < 0.2, `${frequency} Hz read ${got} cents, not ${cents}`);
+  }
+});

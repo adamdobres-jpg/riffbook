@@ -69,9 +69,6 @@ dialog::backdrop { background: #0008; }
 dialog h2 { margin: 0 0 12px; color: var(--ink); font-size: 20px; }
 dialog .actions { display: flex; flex-direction: column; gap: 6px; margin-top: 18px; }
 dialog p { margin-bottom: 12px; }
-.needle { height: 64px; position: relative; margin: 12px 0; background: linear-gradient(var(--soft), var(--soft)) center / 2px 44px no-repeat, linear-gradient(var(--line), var(--line)) center / 100% 2px no-repeat; }
-.needle i { position: absolute; top: 4px; width: 6px; height: 56px; margin-left: -3px; border-radius: 3px; background: var(--accent); }
-.bignote { font: 600 104px/1 var(--serif); text-align: center; }
 .intune { color: light-dark(#2c7d17, #7fd45f); }
 .toast { position: fixed; inset: auto 16px calc(env(safe-area-inset-bottom) + 130px); margin: auto; max-width: 440px; background: var(--ink); color: var(--bg); border-radius: 14px; padding: 13px 16px; z-index: 9; }
 
@@ -167,3 +164,13 @@ input[type=text].tapename { background: linear-gradient(#f3e9c9, #e6d9b1); borde
 .finishes [aria-pressed=true] { background: color-mix(in srgb, var(--accent) 18%, var(--bg)); font-weight: 600; }
 .phones { border-left: 0; margin: 0; }
 .phones b { color: light-dark(#a04d00, #ffb65c); }
+/* The strobe tuner */
+.strobe { display: block; width: 100%; aspect-ratio: 360 / 300; }
+.advice { text-align: center; font: 600 20px/1.3 var(--serif); margin: 14px 0 10px !important; }
+.pitches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.pitches button { border-radius: 6px; min-height: 52px; color: var(--capink); background: linear-gradient(var(--cap1), var(--cap2) 78%, var(--cap3)); border: 1px solid var(--capline); box-shadow: 0 4px 0 var(--capside); }
+.pitches span { display: block; font-size: 12px; line-height: 1.1; }
+.pitches [aria-pressed=true] { transform: translateY(3px); box-shadow: 0 1px 0 var(--capside), inset 0 2px 5px #0006; background: linear-gradient(var(--cap3), var(--cap2)); }
+.pitches [aria-pressed=true] b { color: #c2410c; }
+:root:is([data-finish=black], [data-finish=silver]) .pitches [aria-pressed=true] b { color: #ffa25c; }
+.pitches + .row, .pitches ~ .row { margin-top: 10px; }
