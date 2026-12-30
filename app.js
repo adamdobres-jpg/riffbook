@@ -2,6 +2,7 @@ import * as db from './db.js';
 import { Recording, micProblem, openMic } from './audio.js';
 import { FINISHES, key, machine, studioMic } from './tape.js';
 import { A4_RANGE, Strobe, strobeFace } from './strobe.js';
+import { chartPDF, chartText } from './chart.js';
 import { listenForLyrics } from './lyrics.js';
 import { ALL_KEYS, commonChords, keyName, mix, nextTitle, parseLyrics, resample, shiftKey, spans, toInt16, transposeSong, wavHeader, zip } from './music.js';
 
@@ -190,9 +191,10 @@ const makeMP3 = (samples, sampleRate) => new Promise((resolve, reject) => {
   if (![32000, 44100, 48000].includes(sampleRate)) { samples = mix([{ samples, sampleRate, offset: 0, volume: 1 }], 44100); sampleRate = 44100; }
   maker.postMessage({ samples, sampleRate });
 });
-// The file is made first and shared on a second tap, because phones only open the share sheet straight after a tap.
-function shareSheet(take) {
-  let mp3 = null, wav = null, busy = '';
+// Everything there is to send: the recording, the chord chart and the words.
+// Sound files are made first and shared on a second tap, because phones only open the share sheet straight after a tap.
+function shareSheet(take, song = findSong(take?.songId)) {
+  let mp3 = null, wav = null, busy = '', chords = true;
   const make = async (kind, draw) => {
     busy = kind; draw();
     try {
@@ -201,12 +203,24 @@ function shareSheet(take) {
     } catch (error) { console.error(error); toast('That file couldn’t be made. Try the other kind.'); }
     busy = ''; draw();
   };
-  const size = blob => `${(blob.size / 1e6).toFixed(1)} MB`;
-  sheet('Share this take', draw => [
-    mp3 ? h('button.primary', { onclick: () => share(new File([mp3], fileName(take.title) + '.mp3', { type: 'audio/mpeg' })) }, `Share MP3, ${size(mp3)}`)
-      : h('button.accent', { disabled: !!busy, onclick: () => make('mp3', draw) }, busy === 'mp3' ? 'Making the MP3…' : 'MP3: small, good for messages'), h('br'),
-    wav && busy !== 'mp3' ? h('button.accent', { onclick: () => share(new File([wav], fileName(take.title) + '.wav', { type: 'audio/wav' })) }, `Share WAV, ${size(wav)}`)
-      : h('button.accent', { disabled: !!busy, onclick: () => make('wav', draw) }, busy === 'wav' ? 'Getting the WAV…' : 'WAV: full quality, for a studio')]);
+  const size = blob => `${(blob.size / 1e6).toFixed(1)} MB`, name = song && fileName(song.title);
+  const choice = (label, about, onclick, ready) => h(`button.choice${ready ? '.ready' : ''}`, { disabled: !!busy, onclick }, h('b', {}, label), h('span.soft', {}, about));
+  sheet('Share', draw => [
+    take && [h('h2', {}, take.title), h('div.card', {},
+      mp3 ? choice('Share the MP3', `Ready, ${size(mp3)}`, () => share(new File([mp3], fileName(take.title) + '.mp3', { type: 'audio/mpeg' })), true)
+        : choice('Recording, MP3', busy === 'mp3' ? 'Making it…' : 'Small. Best for texts and email', () => make('mp3', draw)),
+      wav && !busy ? choice('Share the WAV', `Ready, ${size(wav)}`, () => share(new File([wav], fileName(take.title) + '.wav', { type: 'audio/wav' })), true)
+        : choice('Recording, WAV', busy === 'wav' ? 'Getting it…' : 'Full quality. Best for a studio', () => make('wav', draw)))],
+    song?.lyrics.trim() && [h('h2', {}, 'Lyrics and chords'), h('div.card', {},
+      choice('Chord chart, PDF', 'To print, or email to the band', () => {
+        try { share(new File([chartPDF(song, { chords })], `${name}.pdf`, { type: 'application/pdf' })); } catch (error) { console.error(error); toast('The PDF couldn’t be made. Try sending the words instead.'); }
+      }),
+      choice('Words, as a message', 'Goes straight into a text or email', () => shareText(song.title, chartText(song, { chords }))),
+      toggle('Include chords', chords, v => { chords = v; }))]]);
+}
+async function shareText(title, text) {
+  if (navigator.share) { try { await navigator.share({ title, text }); } catch (error) { if (error.name !== 'AbortError') toast('Sharing didn’t work. Try again.'); } return; }
+  try { await navigator.clipboard.writeText(text); toast('Copied. Paste it into a message.'); } catch { toast('Sharing isn’t available in this browser.'); }
 }
 async function makeBackup() {
   const files = [], used = new Set(), text = new TextEncoder();
@@ -397,7 +411,7 @@ function lyricsPanel(song, take) {
       open(made.id, take?.id, { tab: 'lyrics' });
     } }, take ? 'Make this a song' : 'New song'));
   const flip = h('button.accent', { onclick: () => { state.editing = !state.editing; render(); } }, state.editing ? 'Done' : 'Edit');
-  if (!state.editing) return [lyricMic(song), song.lyrics.trim() ? [h('div.row.head', {}, h('h2', {}, 'Lyrics'), flip), lyricSheet(song.lyrics)]
+  if (!state.editing) return [lyricMic(song), song.lyrics.trim() ? [h('div.row.head', {}, h('h2.grow', {}, 'Lyrics'), h('button.accent', { onclick: () => shareSheet(take, song) }, 'Share'), flip), lyricSheet(song.lyrics)]
     : h('div.empty', {}, h('b', {}, 'No lyrics yet'), h('p', {}, 'Write words, and drop chords in as you go.'), h('br'), h('button.primary', { onclick: () => { state.editing = true; render(); document.querySelector('textarea.lyrics').focus(); } }, 'Start writing'))];
   let timer;
   const box = h('textarea.lyrics', { value: song.lyrics, placeholder: '[Verse]\n[Am]Words with [F]chords in brackets', 'aria-label': 'Lyrics', autocapitalize: 'sentences',
@@ -469,7 +483,7 @@ function songSheet(song) {
       song.bpm ? [tempoControls(song.bpm, bpm => set({ bpm })), h('button.accent', { style: 'margin-left:20px', onclick: () => set({ bpm: null }) }, 'Clear tempo')] : h('button.accent', { onclick: () => set({ bpm: 100 }) }, 'Set tempo'),
       stepper('Beats per bar', song.beats || 4, 2, 12, 1, beats => set({ beats })),
       h('div.row', {}, h('span.grow', {}, 'Transpose'), h('button.accent', { onclick: () => set(transposeSong(song, -1)) }, 'Down'), h('button.accent', { style: 'padding:0 12px', onclick: () => set(transposeSong(song, 1)) }, 'Up')),
-      h('button.accent', { onclick: () => share(new File([`${song.title}\n\n${song.lyrics}`], fileName(song.title) + '.txt', { type: 'text/plain' })) }, 'Share lyrics'), h('br'),
+      h('button.accent', { onclick: e => { e.target.closest('dialog').close(); shareSheet(findTake(state.take), song); } }, 'Share'), h('br'),
       h('button.accent', { onclick: () => pickFiles(song.id) }, 'Import audio into this song'), h('br'),
       h('button.danger', { onclick: e => { e.target.closest('dialog').close(); deleteSong(song); } }, 'Delete song')];
   }, () => { if (findSong(song.id)) render(); });
