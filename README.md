@@ -1,0 +1,34 @@
+# Riffbook
+
+An iPhone voice recorder for songwriters. SwiftUI, iOS 17 or later, no third-party code, no account, no network use.
+
+## Run it
+
+You need a Mac with Xcode 16 or later.
+
+1. Open `Riffbook.xcodeproj`.
+2. Select the Riffbook target, then Signing & Capabilities. Choose your team and change the bundle identifier from `com.example.riffbook` to your own.
+3. Plug in your iPhone, choose it at the top of the window and press Run.
+
+Use a real iPhone for anything to do with sound. The Simulator's audio timing is not representative.
+
+## Layout
+
+- `RiffCore/`: music theory, analysis, timeline maths and storage. Plain Swift with tests: `cd RiffCore && swift test`.
+- `Riffbook/Audio/`: recording, playback, layering, tuner and export.
+- `Riffbook/Model/`: the library, navigation and the Record Idea shortcut.
+- `Riffbook/Views/`: the screens.
+
+## Check on a device
+
+These depend on real hardware, and have not been run on any:
+
+- [ ] Record, lock the phone, unlock, stop. The take is complete.
+- [ ] Take a phone call while recording. The take so far is saved.
+- [ ] Force-quit while recording, then reopen. The recording appears in Ideas.
+- [ ] Record to a click, then layer a clap on top. It lines up; if not, adjust Timing on the layer. Try wired and Bluetooth headphones.
+- [ ] Play at 50% and 150% speed. The playhead matches what you hear, including in a loop.
+- [ ] Unplug headphones during recording and during playback.
+- [ ] Tune against another tuner.
+- [ ] Share as M4A and WAV.
+- [ ] Assign Record Idea to the Action button and use it with the app closed.
