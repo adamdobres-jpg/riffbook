@@ -7,6 +7,7 @@ final class Tuner {
     private(set) var frequency: Double?
     private(set) var problem: String?
     @ObservationIgnored private var engine: AVAudioEngine?
+    @ObservationIgnored private var input: AudioInput?
     @ObservationIgnored private var listener: Listener?
     @ObservationIgnored private var lastHeard = Date.distantPast
 
@@ -20,15 +21,16 @@ final class Tuner {
         do {
             try AudioSession.prepareForRecording(rawInput: true)
             let engine = AVAudioEngine()
-            let format = engine.inputNode.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, format.channelCount > 0 else { throw AudioError.noInput }
-            let listener = Listener(sampleRate: format.sampleRate) { [weak self] frequency in
+            let input = try AudioInput.attach(to: engine, for: .tuner)
+            let listener = Listener(sampleRate: input.format.sampleRate) { [weak self] frequency in
                 Task { @MainActor [weak self] in self?.heard(frequency) }
             }
-            listener.install(on: engine.inputNode, format: format)
+            listener.install(on: input.node, format: input.format)
             engine.prepare()
             try engine.start()
+            input.start()
             self.engine = engine
+            self.input = input
             self.listener = listener
         } catch {
             problem = error.localizedDescription
@@ -37,7 +39,8 @@ final class Tuner {
 
     func stop() {
         guard let engine else { return }
-        engine.inputNode.removeTap(onBus: 0)
+        input?.node.removeTap(onBus: 0)
+        input = nil
         engine.stop()
         self.engine = nil
         listener = nil
@@ -75,7 +78,7 @@ final class Tuner {
             self.report = report
         }
 
-        func install(on input: AVAudioInputNode, format: AVAudioFormat) {
+        func install(on input: AVAudioNode, format: AVAudioFormat) {
             input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
                 self?.receive(buffer)
             }

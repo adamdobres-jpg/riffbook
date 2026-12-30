@@ -75,7 +75,7 @@ struct FlowLayout: Layout {
     }
 }
 
-/// The big red button, with the click and tuner either side of it.
+/// The record key, with the click and tuner either side of it.
 struct RecordBar: View {
     var songID: UUID?
     @Environment(AppModel.self) private var model
@@ -86,39 +86,22 @@ struct RecordBar: View {
     @State private var showsTuner = false
 
     var body: some View {
-        HStack {
+        Deck {
             Button { showsClick = true } label: {
-                VStack(spacing: 4) {
-                    Image(systemName: "metronome").font(.title3)
-                    Text(clickOn ? bpmText(model.song(songID)?.bpm ?? clickBPM) : "Click off").font(.caption)
-                }
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .contentShape(Rectangle())
+                KeyLabel(title: clickOn ? bpmText(model.song(songID)?.bpm ?? clickBPM) + " BPM" : "Click off", symbol: "metronome")
             }
-            .foregroundStyle(clickOn ? Color.accentColor : Color.secondary)
+            .buttonStyle(TapeKeyStyle(isDown: clickOn))
             .accessibilityLabel(clickOn ? "Click on" : "Click off")
 
-            Button { router.record(songID: songID) } label: {
-                Circle()
-                    .fill(Color.record)
-                    .frame(width: 64, height: 64)
-                    .padding(5)
-                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.25), lineWidth: 2))
-            }
-            .accessibilityLabel("Record")
+            Button { router.record(songID: songID) } label: { KeyLabel(title: "Record", symbol: "circle.fill", isRed: true) }
+                .buttonStyle(TapeKeyStyle())
+                .containerRelativeFrame(.horizontal) { width, _ in width * 0.4 }
 
-            Button { showsTuner = true } label: {
-                VStack(spacing: 4) {
-                    Image(systemName: "tuningfork").font(.title3)
-                    Text("Tuner").font(.caption)
-                }
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .contentShape(Rectangle())
-            }
-            .foregroundStyle(.secondary)
+            Button { showsTuner = true } label: { KeyLabel(title: "Tuner", symbol: "tuningfork") }
+                .buttonStyle(TapeKeyStyle())
         }
-        .buttonStyle(.plain)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
         .background(.bar)
         .sheet(isPresented: $showsClick) { ClickSheet(songID: songID) }
         .sheet(isPresented: $showsTuner) { TunerView() }

@@ -36,9 +36,9 @@ final class CaptureWriter: @unchecked Sendable {
     }
 
     /// Installed here, away from the main actor, because the tap runs on an audio thread.
-    func install(on input: AVAudioInputNode, format: AVAudioFormat) {
+    func install(on input: AVAudioNode, format: AVAudioFormat) {
         input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, time in
-            self?.receive(buffer, at: AVAudioTime.seconds(forHostTime: time.hostTime))
+            self?.receive(buffer, at: time.isHostTimeValid ? AVAudioTime.seconds(forHostTime: time.hostTime) : AudioSession.now)
         }
     }
 

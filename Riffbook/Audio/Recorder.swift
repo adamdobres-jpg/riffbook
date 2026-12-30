@@ -39,6 +39,7 @@ final class Recorder {
     @ObservationIgnored var onForcedStop: ((String) -> Void)?
 
     @ObservationIgnored private var engine: AVAudioEngine?
+    @ObservationIgnored private var input: AudioInput?
     @ObservationIgnored private var writer: CaptureWriter?
     @ObservationIgnored private var feeder: ChunkFeeder?
     @ObservationIgnored private var nodes: [AVAudioPlayerNode] = []
@@ -69,8 +70,8 @@ final class Recorder {
         try AudioSession.prepareForRecording(rawInput: rawInput)
         let engine = AVAudioEngine()
         self.engine = engine
-        let format = engine.inputNode.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { throw AudioError.noInput }
+        let input = try AudioInput.attach(to: engine, for: backing == nil ? .take : .layer)
+        let format = input.format
         sampleRate = format.sampleRate
 
         startedAt = Date()
@@ -79,7 +80,8 @@ final class Recorder {
         // Nothing is kept until the real start time is known, below.
         let writer = try CaptureWriter(url: url, format: format, startTime: .infinity)
         self.writer = writer
-        writer.install(on: engine.inputNode, format: format)
+        writer.install(on: input.node, format: format)
+        self.input = input
 
         var clickNode: AVAudioPlayerNode?
         if let click, let clickFormat = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1),
@@ -109,6 +111,7 @@ final class Recorder {
 
         engine.prepare()
         try engine.start()
+        input.start()
         observe(engine)
 
         if click == nil, backing == nil {
@@ -181,7 +184,8 @@ final class Recorder {
         observers = []
         feeder?.stop()
         nodes.forEach { $0.stop() }
-        if writer != nil { engine?.inputNode.removeTap(onBus: 0) }
+        input?.node.removeTap(onBus: 0)
+        input = nil
         engine?.stop()
         feeder = nil
         nodes = []

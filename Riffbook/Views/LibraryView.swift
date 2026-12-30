@@ -38,9 +38,7 @@ struct LibraryView: View {
             }
             if !songs.isEmpty {
                 Section("Songs") {
-                    ForEach(songs) { song in
-                        NavigationLink(value: Route.song(song.id)) { SongRow(song: song) }
-                    }
+                    ForEach(songs) { SongRow(song: $0) }
                 }
             }
         }
@@ -84,17 +82,33 @@ struct LibraryView: View {
 struct SongRow: View {
     let song: Song
     @Environment(AppModel.self) private var model
+    @State private var confirmsDelete = false
 
     var body: some View {
         let count = model.takes(in: song.id).count
-        VStack(alignment: .leading, spacing: 3) {
-            Text(song.title).font(.system(.headline, design: .serif))
-            Text(["\(count) take\(count == 1 ? "" : "s")", song.key?.name, song.bpm.map { bpmText($0) + " BPM" }]
-                .compactMap { $0 }.joined(separator: "  ·  "))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+        NavigationLink(value: Route.song(song.id)) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(song.title).font(.system(.headline, design: .serif))
+                Text(["\(count) take\(count == 1 ? "" : "s")", song.key?.name, song.bpm.map { bpmText($0) + " BPM" }]
+                    .compactMap { $0 }.joined(separator: "  ·  "))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 2)
         }
-        .padding(.vertical, 2)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button("Delete", systemImage: "trash") { confirmsDelete = true }.tint(.red)
+        }
+        .confirmationDialog("Delete “\(song.title)”?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+            if count > 0 {
+                Button("Delete Song, Keep Takes in Ideas") { model.deleteSong(song.id, keepingTakes: true) }
+                Button("Delete Song and Its Takes", role: .destructive) { model.deleteSong(song.id, keepingTakes: false) }
+            } else {
+                Button("Delete Song", role: .destructive) { model.deleteSong(song.id, keepingTakes: true) }
+            }
+        } message: {
+            Text("The lyrics will be deleted either way.")
+        }
     }
 }
 

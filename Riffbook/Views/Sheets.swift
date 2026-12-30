@@ -1,4 +1,5 @@
 import RiffCore
+import StoreKit
 import SwiftUI
 
 struct KeyPicker: View {
@@ -128,10 +129,20 @@ struct SettingsView: View {
     @AppStorage(Pref.rawInput) private var rawInput = true
     @AppStorage(Pref.compact) private var compact = false
     @AppStorage(Pref.a4) private var a4 = 440.0
+    @Environment(Membership.self) private var membership
+    @State private var managesSubscription = false
+    @State private var showsPaywall = false
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    if membership.isActive {
+                        Button("Manage Subscription") { managesSubscription = true }
+                    } else {
+                        Button("Subscribe or Restore") { showsPaywall = true }
+                    }
+                }
                 Section {
                     Toggle("Natural Dynamics", isOn: $rawInput)
                 } footer: {
@@ -158,7 +169,14 @@ struct SettingsView: View {
                 } footer: {
                     Text("Every take is in On My iPhone, in the Riffbook folder. Audio you put there appears in Ideas next time the app starts.")
                 }
+                Section {
+                    Link("Help", destination: Links.support)
+                    Link("Privacy Policy", destination: Links.privacy)
+                    Link("Terms of Use", destination: Links.terms)
+                }
             }
+            .manageSubscriptionsSheet(isPresented: $managesSubscription)
+            .sheet(isPresented: $showsPaywall) { PaywallView() }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

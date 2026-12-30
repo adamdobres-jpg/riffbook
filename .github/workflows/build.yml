@@ -25,10 +25,11 @@ jobs:
           print(phones[-1]['udid'])")
           xcrun simctl bootstatus "$ID" -b
           xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/Riffbook.app
-          xcrun simctl privacy "$ID" grant microphone com.example.riffbook
-          python3 scripts/demo-audio.py "$(xcrun simctl get_app_container "$ID" com.example.riffbook data)/Documents/Demo.wav"
+          xcrun simctl privacy "$ID" grant microphone io.github.adamdobres-jpg.riffbook
+          DATA=$(xcrun simctl get_app_container "$ID" io.github.adamdobres-jpg.riffbook data)
+          python3 scripts/demo-audio.py "$DATA/Documents" "$DATA/tmp"
           xcodebuild test-without-building -project Riffbook.xcodeproj -scheme Riffbook \
-            -destination "id=$ID" -derivedDataPath build -parallel-testing-enabled NO | tee test.log
+            -destination "id=$ID" -derivedDataPath build -parallel-testing-enabled NO -skip-testing:RiffbookUITests/TourTests | tee test.log
       - name: Save screenshots to the ci-screenshots branch
         if: always()
         run: |

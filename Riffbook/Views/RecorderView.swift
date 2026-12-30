@@ -80,15 +80,21 @@ struct RecorderView: View {
         } else {
             Spacer()
         }
+        TimelineView(.animation(paused: recorder.phase != .recording)) { _ in
+            let seconds = recorder.phase == .recording ? max(0, AudioSession.now - recorder.downbeat) : 0
+            // The tape has no set length, so the full reel empties ever more slowly.
+            Reels(seconds: seconds, progress: 1 - exp(-seconds / 240))
+        }
+        .frame(height: song?.lyrics.isEmpty ?? true ? 160 : 100)
         if let click { BeatLights(click: click, downbeat: recorder.downbeat, isRunning: recorder.phase == .countIn || recorder.phase == .recording) }
         if recorder.phase == .countIn {
             Text(click == nil ? "Get ready" : "Count-in").font(.title2).foregroundStyle(.secondary)
         } else {
             Text(Clock.precise(recorder.elapsed))
-                .font(.system(size: 54, weight: .light).monospacedDigit())
+                .font(.system(size: song?.lyrics.isEmpty ?? true ? 54 : 40, weight: .light).monospacedDigit())
                 .accessibilityLabel("Recorded \(Clock.text(recorder.elapsed))")
         }
-        LiveWaveform(peaks: recorder.peaks, marks: marks).frame(height: 90)
+        LiveWaveform(peaks: recorder.peaks, marks: marks).frame(height: song?.lyrics.isEmpty ?? true ? 90 : 60)
         if recorder.level > 0.98 {
             Label("Too loud. Move the phone back a little.", systemImage: "exclamationmark.triangle.fill")
                 .font(.subheadline).foregroundStyle(Color.record)
@@ -98,17 +104,17 @@ struct RecorderView: View {
         }
         if song?.lyrics.isEmpty ?? true { Spacer() }
         if backing == nil { markButtons }
-        Button { finish() } label: {
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color.record)
-                .frame(width: 34, height: 34)
-                .frame(width: 78, height: 78)
-                .overlay(Circle().strokeBorder(Color.primary.opacity(0.25), lineWidth: 2))
-                .contentShape(Circle())
+        Deck {
+            // Held down for as long as the tape is running.
+            Button {} label: { KeyLabel(title: "Record", symbol: "circle.fill", isRed: true, glows: recorder.phase == .recording) }
+                .buttonStyle(TapeKeyStyle(isDown: true))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            Button { finish() } label: { KeyLabel(title: "Stop", symbol: "stop.fill") }
+                .buttonStyle(TapeKeyStyle())
+                .disabled(isSaving || recorder.phase == .preparing)
+                .accessibilityLabel("Stop and save")
         }
-        .buttonStyle(.plain)
-        .disabled(isSaving || recorder.phase == .preparing)
-        .accessibilityLabel("Stop and save")
     }
 
     private var markButtons: some View {

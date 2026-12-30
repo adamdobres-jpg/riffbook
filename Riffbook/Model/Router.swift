@@ -21,10 +21,33 @@ final class Router {
 
     var path: [Route] = []
     var recording: RecordRequest?
+    var showsPaywall = false
+    /// What to record once the paywall has been dealt with.
+    @ObservationIgnored private var waiting: RecordRequest?
 
     func record(songID: UUID? = nil, layerOn: UUID? = nil) {
         guard recording == nil else { return }
-        recording = RecordRequest(songID: songID, layerOn: layerOn)
+        let request = RecordRequest(songID: songID, layerOn: layerOn)
+        if Membership.shared.isActive {
+            recording = request
+            return
+        }
+        Task {
+            // Just after launch the subscription may not have been read yet.
+            await Membership.shared.refresh()
+            if Membership.shared.isActive {
+                recording = request
+            } else {
+                waiting = request
+                showsPaywall = true
+            }
+        }
+    }
+
+    /// Goes straight on to the recording someone was trying to make when they subscribed.
+    func paywallClosed() {
+        if Membership.shared.isActive { recording = waiting }
+        waiting = nil
     }
 }
 

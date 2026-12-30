@@ -38,7 +38,8 @@ struct TakeView: View {
                     if let problem = player.errorMessage {
                         Label(problem, systemImage: "exclamationmark.triangle").font(.subheadline)
                     }
-                    Waveform(peaks: peaks, take: take, player: player).frame(height: 120)
+                    PlayerReels(player: player).frame(height: 140)
+                    Waveform(peaks: peaks, take: take, player: player).frame(height: 100)
                     TimeLabels(player: player)
                     transport
                 }
@@ -96,24 +97,21 @@ struct TakeView: View {
     // MARK: Playing
 
     private var transport: some View {
-        HStack {
-            Button("Back 5 seconds", systemImage: "gobackward.5") { player.seek(to: player.position - 5) }
-                .font(.title2).frame(maxWidth: .infinity)
-            Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.circle.fill" : "play.circle.fill") { player.toggle() }
-                .font(.system(size: 58)).frame(maxWidth: .infinity)
-            Button(loopLabel, systemImage: player.loop == nil ? "repeat" : "repeat.circle.fill") { stepLoop() }
-                .font(.title2).frame(maxWidth: .infinity)
-                .foregroundStyle(player.loop != nil || loopStart != nil ? Color.accentColor : Color.primary)
+        Deck {
+            RewindKey(player: player)
+            Button { if !player.isPlaying { player.play() } } label: { KeyLabel(title: "Play", symbol: "play.fill") }
+                .buttonStyle(TapeKeyStyle(isDown: player.isPlaying))
+                .accessibilityAddTraits(player.isPlaying ? .isSelected : [])
+            Button { player.pause() } label: { KeyLabel(title: "Stop", symbol: "stop.fill") }
+                .buttonStyle(TapeKeyStyle())
+            Button { stepLoop() } label: { KeyLabel(title: loopLabel, symbol: "repeat") }
+                .buttonStyle(TapeKeyStyle(isDown: player.loop != nil || loopStart != nil))
         }
-        .labelStyle(.iconOnly)
-        // Without this, tapping anywhere in the row would press all three.
-        .buttonStyle(.borderless)
-        .tint(.primary)
     }
 
     private var loopLabel: String {
         if player.loop != nil { return "Clear loop" }
-        return loopStart == nil ? "Set loop start" : "Set loop end"
+        return loopStart == nil ? "Loop from" : "Loop to"
     }
 
     private func stepLoop() {
@@ -140,7 +138,7 @@ struct TakeView: View {
                 LabeledContent("Pitch", value: player.semitones == 0 ? "As played" : String(format: "%+d semitones", player.semitones))
             }
         } footer: {
-            if let start = loopStart { Text("Loop starts at \(Clock.precise(start)). Press the loop button again where it should end.") }
+            if let start = loopStart { Text("Loop starts at \(Clock.precise(start)). Press Loop to where it should end.") }
         }
     }
 

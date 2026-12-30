@@ -6,14 +6,7 @@ final class WalkthroughTests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
-        app = XCUIApplication()
-        app.launch()
-    }
-
-    private func shoot(_ name: String) throws {
-        let folder = URL(fileURLWithPath: "/tmp/riffbook-shots")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try XCUIScreen.main.screenshot().pngRepresentation.write(to: folder.appendingPathComponent(name + ".png"))
+        app = .demo()
     }
 
     func testPlayingATake() throws {
@@ -33,28 +26,33 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["Play"].tap()
         sleep(4)
         try shoot("2-take")
-        XCTAssertTrue(app.buttons["Pause"].exists, "Playback stopped by itself")
+        XCTAssertTrue(app.buttons["Play"].isSelected, "Playback stopped by itself")
         XCTAssertNotEqual(playhead.value as? String, before, "The playhead didn't move")
-        app.buttons["Pause"].tap()
+        let reached = playhead.value as? String
+        app.buttons["Rewind"].press(forDuration: 1.5)
+        XCTAssertNotEqual(playhead.value as? String, reached, "Holding Rewind didn't wind back")
+        app.buttons["Stop"].tap()
+        XCTAssertFalse(app.buttons["Play"].isSelected)
     }
 
     func testWritingASong() throws {
-        app.buttons["Add"].tap()
-        app.buttons["New Song"].tap()
-        let title = app.alerts.textFields.firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 5))
-        title.typeText("Midnight Radio")
-        app.alerts.buttons["Create"].tap()
-        app.buttons["Lyrics"].tap()
-        app.buttons["Start Writing"].tap()
-        let editor = app.textViews.firstMatch
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        editor.tap()
-        editor.typeText("[Verse]\n[Am]Midnight on the [F]radio\n[C]Singing something [G]slow\n")
+        app.writeSong(titled: "Midnight Radio", lyrics: "[Verse]\n[Am]Midnight on the [F]radio\n[C]Singing something [G]slow\n")
         try shoot("3-editor")
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Am "].waitForExistence(timeout: 5))
         try shoot("4-lyrics")
+    }
+
+    func testDeletingASong() throws {
+        app.writeSong(titled: "Throwaway", lyrics: "La la\n")
+        app.buttons["Done"].firstMatch.tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        let row = app.staticTexts["Throwaway"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.swipeLeft()
+        app.buttons["Delete"].firstMatch.tap()
+        app.buttons["Delete Song"].firstMatch.tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5), "The song wasn't deleted")
     }
 
     func testRecording() throws {
@@ -75,5 +73,6 @@ final class WalkthroughTests: XCTestCase {
         sleep(2)
         try shoot("7-tuner")
         XCTAssertFalse(app.staticTexts["Can't listen"].exists)
+        XCTAssertTrue(app.staticTexts["A"].exists, "The tuner didn't hear an A")
     }
 }
