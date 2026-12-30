@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as m from '../music.js';
+import * as e from '../edit.js';
 
 const rate = 22050;
 const pluck = (midi, seconds, sr = rate) => Float32Array.from({ length: seconds * sr | 0 }, (_, i) => {
@@ -77,4 +78,37 @@ test('the strobe stands still on a true note and measures a small error exactly'
     assert.equal(target.name, name);
     assert.ok(Math.abs(got - cents) < 0.2, `${frequency} Hz read ${got} cents, not ${cents}`);
   }
+});
+
+const kinds = edit => edit.marks.map(m => [m.kind, +m.time.toFixed(3)]);
+const song = () => e.startEdit(12, [{ id: 'a', kind: 'verse', time: 0 }, { id: 'b', kind: 'chorus', time: 4 }, { id: 'c', kind: 'outro', time: 8 }]);
+test('cutting, and markers that follow the sound', () => {
+  const cut = e.cutAt(e.cutAt(song(), 4), 8);
+  assert.equal(cut.clips.length, 3);
+  assert(!e.soundChanged(cut, 12));
+  assert.equal(e.cutAt(cut, 4.01), null);
+  assert.deepEqual(kinds(e.removeClip(cut, 1)), [['verse', 0], ['outro', 4]]);
+  const twice = e.repeatClip(cut, 1);
+  assert.deepEqual(kinds(twice), [['verse', 0], ['chorus', 4], ['chorus', 8], ['outro', 12]]);
+  assert.equal(new Set(twice.marks.map(m => m.id)).size, 4);
+  assert.deepEqual(kinds(e.moveClip(cut, 0, 1)), [['chorus', 0], ['verse', 4], ['outro', 8]]);
+  // What is left of a section keeps its name.
+  assert.deepEqual(kinds(e.removeClip(e.cutAt(song(), 5), 0)), [['chorus', 0], ['outro', 3]]);
+  assert.deepEqual(kinds(e.trimClip(song(), 0, 'from', 5, 12)), [['chorus', 0], ['outro', 3]]);
+  assert.deepEqual(e.rejoin(e.cutAt(song(), 5), 1).clips, song().clips);
+  assert.deepEqual(kinds(song()), [['verse', 0], ['chorus', 4], ['outro', 8]]);
+});
+test('an edit sounds right', () => {
+  const sound = Int16Array.from({ length: 12000 }, (_, i) => i), cut = e.cutAt(e.cutAt(e.startEdit(12, []), 4), 8);
+  assert.deepEqual(e.renderEdit(sound, 1000, cut), sound);
+  const out = e.renderEdit(sound, 1000, e.setFade(e.removeClip(cut, 1), 1, 1));
+  assert.equal(out.length, 8000);
+  // Untouched outside the crossfade, and an even blend at the middle of it.
+  assert.deepEqual([out[0], out[3499], out[4500], out[7999]], [0, 3499, 8500, 11999]);
+  assert(Math.abs(out[4000] - (4000 + 8000) * Math.SQRT1_2) < 10);
+  // A layer that starts late is cut at the same moments.
+  assert.deepEqual([...e.renderEdit(sound, 1000, e.setFade(e.removeClip(cut, 0), 0, 0), 5).slice(998, 1002)], [0, 0, 1, 2].map((_, i) => Math.max(0, i - 2)));
+  const faded = e.renderEdit(new Int16Array(2000).fill(1000), 1000, e.setFade(e.setFade(e.startEdit(2, []), 0, 0.5), 1, 0.5));
+  assert.deepEqual([faded[0], faded[1000], faded[1999]], [0, 1000, 0]);
+  assert(faded[250] > 600 && faded[250] < 800);
 });
