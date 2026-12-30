@@ -5,6 +5,8 @@ permissions:
 jobs:
   app:
     runs-on: macos-latest
+    permissions:
+      contents: write # only to save screenshots
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -27,14 +29,15 @@ jobs:
           python3 scripts/demo-audio.py "$(xcrun simctl get_app_container "$ID" com.example.riffbook data)/Documents/Demo.wav"
           xcodebuild test-without-building -project Riffbook.xcodeproj -scheme Riffbook \
             -destination "id=$ID" -derivedDataPath build -parallel-testing-enabled NO | tee test.log
-      - uses: actions/upload-artifact@v4
+      - name: Save screenshots to the ci-screenshots branch
         if: always()
-        with:
-          name: results
-          path: |
-            /tmp/riffbook-shots
-            *.log
-          if-no-files-found: ignore
+        run: |
+          [ -d /tmp/riffbook-shots ] || exit 0
+          cd /tmp/riffbook-shots
+          git init -q -b ci-screenshots
+          git add .
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Screenshots of $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" ci-screenshots
   core:
     runs-on: ubuntu-latest
     container: swift:6.1-noble
