@@ -46,15 +46,9 @@ textarea.lyrics { min-height: 46vh; font: 20px/1.5 var(--serif); resize: none; }
 .chips button { min-height: 44px; padding: 0 15px; border-radius: 22px; background: color-mix(in srgb, var(--c, var(--accent)) 18%, var(--card)); font-weight: 500; }
 .chips .on { background: color-mix(in srgb, var(--c) 48%, var(--card)); }
 .primary { background: var(--accent); color: var(--card); border-radius: 14px; padding: 0 20px; font-weight: 600; min-height: 48px; }
-.dock { position: fixed; inset: auto 0 0; background: color-mix(in srgb, var(--bg) 88%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border-top: 1px solid var(--line); padding: 10px 16px calc(env(safe-area-inset-bottom) + 10px); }
-.dock > div { max-width: 640px; margin: auto; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
-.rec { width: 76px; height: 76px; border-radius: 50%; border: 3px solid color-mix(in srgb, var(--ink) 28%, transparent); display: grid; place-items: center; }
-.rec::before { content: ""; width: 60px; height: 60px; border-radius: 50%; background: var(--record); }
-.rec.stop::before { width: 32px; height: 32px; border-radius: 8px; }
+.dock { position: fixed; inset: auto 0 0; padding: 0 10px calc(env(safe-area-inset-bottom) + 10px); }
+.dock .deck { max-width: 620px; margin: auto; }
 canvas { display: block; width: 100%; touch-action: none; }
-.play { width: 72px; height: 72px; border-radius: 50%; background: var(--ink); color: var(--card); display: grid; place-items: center; }
-.transport { justify-content: space-evenly; }
-.transport button:not(.play) { min-width: 72px; }
 .dot { width: 6px; height: 28px; border-radius: 3px; flex: none; }
 .sheet .word { display: inline-block; vertical-align: bottom; white-space: pre; font: 20px/1.35 var(--serif); max-width: 100%; }
 .sheet .word b { display: block; font: 700 15px/1.3 -apple-system, system-ui, sans-serif; color: var(--accent); min-height: 1.3em; }
@@ -65,7 +59,6 @@ canvas { display: block; width: 100%; touch-action: none; }
 .empty b { display: block; color: var(--ink); font: 600 24px var(--serif); margin-bottom: 6px; }
 .recorder { position: fixed; inset: 0; background: var(--bg); z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 16px); }
 .recorder > * { width: 100%; max-width: 640px; }
-.recorder .rec { width: 84px; height: 84px; flex: none; }
 .recorder .chips { justify-content: center; }
 .recorder .sheet, .recorder .gap { flex: 1; overflow: auto; }
 .time { font-size: 56px; font-weight: 300; text-align: center; line-height: 1; }
@@ -81,3 +74,44 @@ dialog p { margin-bottom: 12px; }
 .bignote { font: 600 104px/1 var(--serif); text-align: center; }
 .intune { color: light-dark(#2c7d17, #7fd45f); }
 .toast { position: fixed; inset: auto 16px calc(env(safe-area-inset-bottom) + 130px); margin: auto; max-width: 440px; background: var(--ink); color: var(--bg); border-radius: 14px; padding: 13px 16px; z-index: 9; }
+
+/* The tape machine */
+.deck { --metal: light-dark(#c9cbc8, #3b4142); --shine: light-dark(#eceeeb, #535a5b); --edge: light-dark(#8d918e, #171b1c);
+  display: flex; gap: 6px; padding: 10px; border-radius: 12px; border: 1px solid var(--edge);
+  background: repeating-linear-gradient(90deg, #fff1 0 1px, #0000 1px 3px), linear-gradient(var(--shine), var(--metal) 60%);
+  box-shadow: inset 0 1px 0 #fff8, 0 6px 18px #0003; }
+.key { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; height: 62px; padding: 0 4px;
+  color: #26241f; font-size: 13px; font-weight: 600; white-space: nowrap; border-radius: 5px 5px 7px 7px;
+  background: linear-gradient(#fbf6e8, #e6dcc4 78%, #cfc3a6); border: 1px solid #6d654f;
+  box-shadow: inset 0 1px 0 #fff, 0 5px 0 #8a7f63, 0 7px 6px #0005; transition: transform .07s, box-shadow .07s; -webkit-user-select: none; user-select: none; }
+.key svg { width: 24px; height: 24px; fill: currentColor; }
+.key .line { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.key .red { fill: #c8201f; }
+.key:active, .key.down { transform: translateY(4px); box-shadow: inset 0 2px 4px #0004, 0 1px 0 #8a7f63, 0 2px 2px #0005; }
+.key.down { background: linear-gradient(#e9dfc6, #d9cdb0); }
+.key.down .red { fill: #ff2a1f; filter: drop-shadow(0 0 5px #ff4a3a); }
+.key.down:not(.rec) svg { color: #a8480a; }
+.key.rec { flex: 1.5; }
+.key.on span { color: #a8480a; }
+.reels { display: block; width: 100%; max-height: 190px; border-radius: 12px; background: light-dark(#d5d8d4, #22292a); box-shadow: inset 0 1px 5px #0004; }
+.reels .flange { fill: light-dark(#e9ebe8cc, #a9b0afcc); stroke: #6b7170; stroke-width: 1; }
+.reels .hole { fill: #2b1c13d9; stroke: #6b7170; }
+.reels .tape { fill: #2b1c13; }
+.reels .shade { fill: #0003; }
+.reels .hub { fill: #f3efe2; stroke: #6b7170; }
+.reels .slot { fill: #33302a; }
+.reels .thread { fill: none; stroke: #4a2f1e; stroke-width: 2.5; }
+.reels .head { fill: #3a3f3f; stroke: #15191a; }
+.reels .post { fill: #d9dcd9; stroke: #6b7170; }
+.recorder .deck { flex: none; }
+.recorder .reels { flex: none; max-height: 22vh; }
+@media (max-height: 620px) { .recorder .reels { max-height: 15vh; } }
+.key:disabled { opacity: 1; }
+.recorder .chips { flex: none; }
+/* Words matter more than reels when there are words to sing. */
+.recorder.words { gap: 10px; }
+.recorder.words .sheet { min-height: 130px; }
+.recorder.words .reels { max-height: 13vh; }
+.recorder.words .time { font-size: 36px; }
+.recorder.words canvas { height: 56px !important; }
+.recorder.words .chips button { min-height: 38px; padding: 0 12px; font-size: 15px; }

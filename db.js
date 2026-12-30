@@ -27,7 +27,8 @@ export const put = (store, value) => run(store, 'readwrite', tx => tx.objectStor
 export const putAudio = (id, n, buffer) => run('audio', 'readwrite', tx => tx.objectStore('audio').put(buffer, [id, n]));
 export const getAudio = id => run('audio', 'readonly', tx => tx.objectStore('audio').getAll(pieces(id)));
 export const deleteSong = id => run('songs', 'readwrite', tx => tx.objectStore('songs').delete(id));
-export const deleteTake = id => run(['takes', 'audio'], 'readwrite', tx => {
+export const deleteAudio = id => run('audio', 'readwrite', tx => tx.objectStore('audio').delete(pieces(id)));
+export const deleteTake = (id, layerIds = []) => run(['takes', 'audio'], 'readwrite', tx => {
   tx.objectStore('takes').delete(id);
-  tx.objectStore('audio').delete(pieces(id));
+  for (const audio of [id, ...layerIds]) tx.objectStore('audio').delete(pieces(audio));
 });

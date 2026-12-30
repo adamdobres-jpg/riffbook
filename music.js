@@ -121,9 +121,19 @@ export function detectKey(input, sampleRate) {
   const chroma = Array(12).fill(0);
   for (let start = 0; start + size <= samples.length; start += size / 2) {
     const mags = fft(samples, start), frame = Array(12).fill(0);
-    for (const [bin, pc] of bins) if (mags[bin] > mags[bin - 1] && mags[bin] >= mags[bin + 1]) frame[pc] += mags[bin];
+    if (Math.max(...mags) <= 0.5) continue;
+    for (const [bin, pc] of bins) {
+      if (!(mags[bin] > mags[bin - 1] && mags[bin] >= mags[bin + 1])) continue;
+      let value = mags[bin];
+      // A string's 3rd and 5th overtones sound a fifth and a third above it. Left in, they make C major look like E minor.
+      for (const overtone of [3, 5]) {
+        const from = Math.round(bin / overtone);
+        if (from > 6) value -= Math.max(mags[from - 1], mags[from], mags[from + 1]) / overtone;
+      }
+      if (value > 0) frame[pc] += Math.sqrt(value);
+    }
     const peak = Math.max(...frame);
-    if (peak > 0.5) frame.forEach((v, i) => { chroma[i] += v / peak; });
+    if (peak > 0) frame.forEach((v, i) => { chroma[i] += v / peak; });
   }
   if (!chroma.some(Boolean)) return null;
   let best = null, bestScore = 0.55;
@@ -239,6 +249,27 @@ export function toInt16(floats) {
   const out = new Int16Array(floats.length);
   for (let i = 0; i < floats.length; i++) out[i] = Math.round(Math.max(-1, Math.min(1, floats[i])) * 32767);
   return out;
+}
+
+// Adds layers to a take. Each track is { samples: Int16Array, sampleRate, offset (seconds), volume }.
+export function mix(tracks, sampleRate) {
+  const length = Math.max(0, ...tracks.map(t => Math.floor((t.offset + t.samples.length / t.sampleRate) * sampleRate))), sum = new Float32Array(length);
+  for (const { samples, sampleRate: rate, offset, volume } of tracks) {
+    if (!volume) continue;
+    const step = rate / sampleRate, first = Math.round(offset * sampleRate);
+    for (let i = Math.max(0, first); i < length; i++) {
+      const at = (i - first) * step, n = Math.floor(at);
+      if (n >= samples.length) break;
+      const a = samples[n], b = samples[n + 1] ?? a;
+      sum[i] += (a + (b - a) * (at - n)) / 32768 * volume;
+    }
+  }
+  // Leaves normal levels alone and rounds off only what would clip.
+  for (let i = 0; i < length; i++) {
+    const size = Math.abs(sum[i]);
+    if (size > 0.85) { const over = (size - 0.85) / 0.15; sum[i] = Math.sign(sum[i]) * (0.85 + 0.15 * over / (1 + over)); }
+  }
+  return toInt16(sum);
 }
 
 // An uncompressed zip, for backups. files: [{ name, data: Uint8Array }]

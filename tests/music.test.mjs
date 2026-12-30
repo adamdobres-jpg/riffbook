@@ -55,3 +55,11 @@ test('sections and titles', () => {
   assert.equal(m.nextTitle([{ title: 'Idea 7', songId: null }, { title: 'Humming' }], null), 'Idea 8');
   assert.deepEqual(m.resample([1, 5, 2, 3], 2), [5, 3]);
 });
+test('mixing layers', () => {
+  const base = { samples: new Int16Array(100).fill(8192), sampleRate: 100, offset: 0, volume: 1 };
+  const out = m.mix([base, { samples: new Int16Array(100).fill(16384), sampleRate: 200, offset: 0.8, volume: 0.5 }], 100);
+  assert.equal(out.length, 130);
+  assert.deepEqual([out[0], out[79], out[80], out[99], out[100], out[129]].map(v => Math.round(v / 819.2)), [10, 10, 20, 20, 10, 10]);
+  assert.equal(m.mix([{ ...base, offset: -0.5 }], 100).length, 50);
+  assert(Math.max(...m.mix([{ ...base, volume: 20 }], 100)) < 32768);
+});
