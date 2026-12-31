@@ -10,6 +10,7 @@ const ICONS = {
   record: () => draw('circle', { cx: 12, cy: 12, r: 8, class: 'red' }),
   stop: () => draw('rect', { x: 5, y: 5, width: 14, height: 14 }),
   play: () => draw('path', { d: 'M6 4l14 8-14 8z' }),
+  pause: () => draw('path', { d: 'M6 4h4.5v16H6zM13.5 4H18v16h-4.5z' }),
   rewind: () => draw('path', { d: 'M12 4v16L2 12zM22 4v16l-10-8z' }),
   loop: () => draw('path', { d: 'M4 13V11a4 4 0 0 1 4-4h8M13 3l4 4-4 4M20 11v2a4 4 0 0 1-4 4H8M11 21l-4-4 4-4', class: 'line' }),
 };
@@ -28,7 +29,8 @@ export function key(icon, label, attributes = {}) {
   // A small knock under the finger, on phones that allow it.
   el.addEventListener('pointerdown', () => navigator.vibrate?.(8));
   el.press = down => el.classList.toggle('down', down);
-  el.rename = text => { name.textContent = text; };
+  el.rename = text => { if (name.textContent !== text) name.textContent = text; };
+  el.picture = next => { if (next !== icon) el.querySelector('svg').replaceChildren(ICONS[icon = next]()); };
   return el;
 }
 
