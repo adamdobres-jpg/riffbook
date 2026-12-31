@@ -128,13 +128,24 @@ input.fader[type=range]::-moz-range-thumb { width: 24px; height: 38px; border-ra
 .partial { font-size: 20px; color: var(--soft); margin: 10px 4px 0; }
 .partial:empty { display: none; }
 .link { display: flex; align-items: center; width: 100%; text-align: left; padding: 0 10px; border-radius: 10px; min-height: 46px; gap: 10px; overflow-wrap: anywhere; }
-/* The start page */
-.start { text-align: center; padding: calc(env(safe-area-inset-top) + 34px) 0 10px; }
-.brand { font: 400 58px/1.1 Yellowtail, cursive; color: var(--accent); margin: 0 0 26px; }
-.newsession { width: 100%; min-height: 76px; font-size: 23px; }
-.first { text-align: center; padding: 18px 12px; font-size: 17px; }
-.moresessions { width: 100%; min-height: 56px; font-weight: 600; }
-.tools { display: flex; justify-content: space-around; border-top: 1px solid var(--line); margin-top: 22px; padding-top: 8px; }
+/* The start page: a card over the machine, which is out of focus behind it */
+.behind { position: fixed; inset: 0; max-width: 640px; margin: auto; padding: 0 16px; filter: blur(3.5px); }
+.behind .top { background: none; }
+.behind .tabbar { position: absolute; }
+.shade { position: fixed; inset: 0; z-index: 5; display: grid; place-items: end center; padding: calc(env(safe-area-inset-top) + 16px) 20px calc(env(safe-area-inset-bottom) + 16px); background: #1a0f0840; }
+.popup { position: relative; width: 100%; max-width: 420px; max-height: 100%; overflow: auto; overscroll-behavior: contain; padding: 18px 18px 6px; border-radius: 20px; background: var(--bg); box-shadow: 0 18px 50px #0009, inset 0 1px 0 #fff3; }
+.arrive { animation: arrive .25s ease-out; }
+@keyframes arrive { from { opacity: 0; transform: translateY(14px) scale(.97); } }
+@media (prefers-reduced-motion: reduce) { .arrive { animation: none; } }
+.shut { position: absolute; top: 4px; right: 4px; width: 44px; font-size: 18px; }
+.popup .brand { font-size: 46px; }
+.popup h2 { margin-top: 18px; }
+.popup .item { padding: 9px 0; }
+.brand { font: 400 58px/1.1 Yellowtail, cursive; color: var(--accent); text-align: center; margin: 0 0 14px; }
+.newsession { width: 100%; min-height: 60px; font-size: 21px; }
+.first { text-align: center; padding: 16px 6px 2px; font-size: 16px; }
+.moresessions { width: 100%; min-height: 44px; margin-top: 4px; font-weight: 600; }
+.tools { display: flex; justify-content: space-around; border-top: 1px solid var(--line); margin-top: 14px; padding-top: 4px; }
 .tools button { padding: 0 8px; font-weight: 500; }
 .go { font-size: 24px; }
 .back { font-weight: 500; white-space: nowrap; }

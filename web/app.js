@@ -292,6 +292,8 @@ function open(songId, takeId, { tab = ['tracks', 'tuner'].includes(state.tab) ? 
   writer?.abandon();
   writer = null;
   songId = findSong(songId) ? songId : null;
+  // The pop-up can be closed again, back to where it was opened from.
+  if (!songId) state.from = state.song;
   if (step && songId !== state.song) history.pushState({ song: songId }, '');
   Object.assign(state, { song: songId, take: findTake(takeId)?.id ?? takesIn(songId)[0]?.id ?? null, editing: false });
   if (!songId) { tidySessions(); state.search = ''; state.allSessions = false; }
@@ -315,7 +317,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 function render() {
   const song = findSong(state.song), take = findTake(state.take);
   if (player?.take !== take) { player?.close(); player = take ? new Player(take, () => drawDeck()) : null; }
-  if (!song && state.tab !== 'tuner') { drawDeck = () => {}; app.replaceChildren(...startPage()); return; }
+  if (!song && state.tab !== 'tuner') { drawDeck = () => {}; app.replaceChildren(...startPage()); drawDeck(); return; }
   const tab = state.tab, deck = tab === 'tuner' ? null : tapeDeck(take, tab !== 'record');
   if (!deck) drawDeck = () => {};
   app.replaceChildren(...[
@@ -347,7 +349,7 @@ function recordPanel(song, take) {
 
 // ---- The start page: a new session, or one of the last few ----
 
-const RECENT = 4;
+const RECENT = 3;
 const newSession = async () => open((await addSong()).id, null, { tab: 'record' });
 function startPage() {
   const activity = s => Math.max(s.updated || s.created, ...takesIn(s.id).map(t => t.created));
@@ -372,9 +374,15 @@ function startPage() {
   const tools = h('div.tools', {}, [['Import audio', () => pickFiles(null)], ['Tuner', () => showTab('tuner')], ['Settings', settings]].map(([label, act]) => h('button.accent', { onclick: act }, label)));
   if (state.allSessions) return [h('div.top', {}, h('button.accent.back', { onclick: () => { state.allSessions = false; state.search = ''; render(); } }, '‹ Back'), h('span.songname.serif', {}, 'All sessions')),
     h('input', { type: 'search', style: 'margin:8px 0 16px', placeholder: 'Titles, lyrics and notes', value: state.search, 'aria-label': 'Search', oninput: e => { state.search = e.target.value; draw(); } }), list];
-  return [h('div.start', {}, h('h1.brand', {}, 'Songreel'), h('button.primary.newsession', { onclick: newSession }, '+  New session')),
-    state.songs.length ? h('h2', {}, 'Recent sessions') : h('p.soft.first', {}, 'A session keeps your takes and lyrics for one idea together. Start one, press Record, and name it whenever you like.'),
-    list, tools, installNote()].filter(Boolean);
+  // A card over the tape machine, which waits behind it out of focus.
+  const deck = tapeDeck(null, false), back = findSong(state.from), close = () => open(back.id);
+  return [h('div.behind', { inert: true, 'aria-hidden': 'true' }, h('div.top'), h('div.machine.face', {}, deck.face), h('div.machine.base', {}, deck.keys),
+    h('div.tabbar', {}, Object.keys(TABS).map(id => h('button', {}, icon(TAB_ICONS[id]), TABS[id])))),
+  h('div.shade', { onclick: e => { if (back && e.target === e.currentTarget) close(); } },
+    h(`main.popup${document.querySelector('.popup') ? '' : '.arrive'}`, {}, back && h('button.soft.shut', { 'aria-label': `Back to ${back.title}`, onclick: close }, '✕'),
+      h('h1.brand', {}, 'Songreel'), h('button.primary.newsession', { onclick: newSession }, '+  New session'),
+      state.songs.length ? h('h2', {}, 'Recent sessions') : h('p.soft.first', {}, 'A session keeps your takes and lyrics for one idea together. Start one, press Record, and name it whenever you like.'),
+      list, tools))];
 }
 // Swiping right from near the left edge goes back to the sessions. The very edge belongs to the phone's own back swipe.
 let swipe = null;
