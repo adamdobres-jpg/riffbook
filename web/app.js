@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import { Recording, micProblem, openMic } from './audio.js';
-import { FINISHES, key, machine, shareArt, studioMic } from './tape.js';
+import { FINISHES, goldRecord, key, machine, shareArt, studioMic } from './tape.js';
 import { A4_RANGE, Strobe, strobeFace } from './strobe.js';
 import { chartPDF, chartText } from './chart.js';
 import { listenForLyrics } from './lyrics.js';
@@ -15,6 +15,8 @@ const SECTIONS = {
 const app = document.getElementById('app');
 const state = { songs: [], takes: [], listening: new Set(), song: null, take: null, tab: 'record', editing: false, search: '' };
 const prefs = { click: false, bpm: 100, beats: 4, bars: 1, keepGoing: false, a4: 440, finish: 'cream', backing: 1.6, natural: true, ...JSON.parse(localStorage.getItem('prefs') || '{}') };
+// The tuner once had buttons for other pitches. Anyone left on one starts again from 440.
+if (!prefs.standardPitch) { prefs.a4 = 440; prefs.standardPitch = true; }
 const savePrefs = () => localStorage.setItem('prefs', JSON.stringify(prefs));
 const dress = () => { document.documentElement.dataset.finish = prefs.finish; };
 dress();
@@ -344,7 +346,7 @@ function menu() {
 }
 // Swiping right from near the left edge opens it too. The very edge belongs to the phone's own back swipe.
 let swipe = null;
-addEventListener('touchstart', e => { const t = e.touches[0]; swipe = e.touches.length === 1 && t.clientX > 22 && t.clientX < 150 && !e.target.closest('canvas, input, textarea, select, dialog, .deck, .slim, .chips, .recorder') ? [t.clientX, t.clientY] : null; }, { passive: true });
+addEventListener('touchstart', e => { const t = e.touches[0]; swipe = e.touches.length === 1 && t.clientX > 22 && t.clientX < 150 && !e.target.closest('canvas, input, textarea, select, dialog, .deck, .slim, .chips, .recorder, .swipe.open') ? [t.clientX, t.clientY] : null; }, { passive: true });
 addEventListener('touchmove', e => {
   if (!swipe) return;
   const t = e.touches[0], dx = t.clientX - swipe[0], dy = Math.abs(t.clientY - swipe[1]);
@@ -723,18 +725,56 @@ function takesPanel(song, take) {
   if (!takes.length) return [songFacts(song), h('div.empty', {}, h('b', {}, song ? 'No takes yet' : 'Catch the first one'), song ? 'Press Record. Your lyrics stay on screen while you sing.' : 'Your recordings line up here. Sort them into songs later.')].filter(Boolean);
   return [songFacts(song), h('div.card', {}, takes.map(t => {
     const here = t === take, facts = [when(t.created), state.listening.has(t.id) ? 'Listening…' : [t.key && keyName(t.key), t.bpm && `${t.bpm} BPM`, layersOf(t).length && `${layersOf(t).length + 1} layers`]].flat().filter(Boolean);
-    return h(`div.take.row${here ? '.here' : ''}`, {},
+    return swipeRow(h(`div.take.row${here ? '.here' : ''}`, {},
       h('button.item.grow', { 'aria-current': String(here), onclick: () => { if (!here) { state.take = t.id; render(); } } },
-        h('span.row', {}, h('b.grow', {}, t.title + (t.favorite ? ' ★' : '')), h('span.soft.nums', {}, clock(fullLength(t)))),
+        h('span.row', {}, h('b.grow', {}, t.title, t.favorite && [' ', h('span', { role: 'img', 'aria-label': 'Favourite' }, goldRecord())]), h('span.soft.nums', {}, clock(fullLength(t)))),
         h('span.soft', {}, facts.join('  ·  ')),
         t.marks.length > 0 && h('span.strip', {}, spans(t).map(s => h('i', { style: `left:${s.start / t.duration * 100}%;width:${(s.end - s.start) / t.duration * 100}%;background:${SECTIONS[s.kind][1]}` })))),
-      h('button.accent.more', { 'aria-label': `More for ${t.title}`, onclick: () => takeMenu(t) }, '•••'));
+      h('button.accent.more', { 'aria-label': `More for ${t.title}`, onclick: () => takeMenu(t) }, '•••')),
+      h('button.fav', { onclick: () => toggleFavorite(t) }, goldRecord(), t.favorite ? 'Unfavourite' : 'Favourite'),
+      h('button.bin', { onclick: () => { closeSwiped(); deleteTake(t); } }, icon('M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5'), 'Delete'));
   })), h('br'), installNote()].filter(Boolean);
+}
+const toggleFavorite = take => { take.favorite = !take.favorite; saveTake(take); render(); };
+// A row that slides left to uncover its buttons. Up and down still scrolls the page.
+let closeSwiped = () => {};
+function swipeRow(row, ...buttons) {
+  const hidden = h('div.acts', { inert: true }, buttons), box = h('div.swipe', {}, hidden, row), width = 88 * buttons.length;
+  let start = null, dragging = false, opened = false, x = 0;
+  const slide = to => { x = to; row.style.transform = to ? `translateX(${to}px)` : ''; };
+  const settle = on => { opened = on; hidden.inert = !on; box.classList.toggle('open', on); row.classList.remove('dragging'); slide(on ? -width : 0); };
+  const close = () => settle(false);
+  const release = () => {
+    if (start && dragging) settle(opened ? x < 30 - width : x < -40);
+    start = null;
+  };
+  row.addEventListener('pointerdown', e => { dragging = false; start = e.isPrimary && !e.button ? { x: e.clientX, y: e.clientY } : null; });
+  row.addEventListener('pointermove', e => {
+    if (!start) return;
+    const dx = e.clientX - start.x, dy = e.clientY - start.y;
+    if (!dragging) {
+      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return;
+      dragging = true;
+      if (closeSwiped !== close) { closeSwiped(); closeSwiped = close; }
+      row.setPointerCapture(e.pointerId);
+      row.classList.add('dragging');
+    }
+    slide(Math.min(0, Math.max(-width - 16, (opened ? -width : 0) + dx)));
+  });
+  row.addEventListener('pointerup', release);
+  row.addEventListener('pointercancel', release);
+  // Letting go of a slide isn't a tap, and tapping an open row only closes it.
+  row.addEventListener('click', e => {
+    if (!opened && !(dragging && e.detail)) return;
+    e.stopPropagation(); e.preventDefault();
+    if (!dragging) close();
+  }, true);
+  return box;
 }
 function takeMenu(take) {
   const choice = (label, act, style = '') => h(`button.link${style}`, { onclick: e => { e.target.closest('dialog').close(); act(); } }, label);
   sheet(take.title, () => [
-    choice(take.favorite ? '★  Remove favourite' : '☆  Favourite', () => { take.favorite = !take.favorite; saveTake(take); render(); }),
+    choice([goldRecord(), take.favorite ? 'Remove favourite' : 'Favourite'], () => toggleFavorite(take)),
     choice([shareArt(), 'Share'], () => shareSheet(take)),
     choice('Details', () => takeSheet(take)), choice('Delete', () => deleteTake(take), '.danger')]);
 }
@@ -983,9 +1023,7 @@ async function startTuner() {
 }
 function tunerPanel() {
   const pitch = h('div'), setA4 = v => { prefs.a4 = strobing.strobe.a4 = v; savePrefs(); draw(); };
-  const draw = () => pitch.replaceChildren(
-    h('div.pitches', {}, [[432, ''], [440, 'Standard'], [444, 'C = 528'], [528, '']].map(([v, about]) => h('button', { 'aria-pressed': String(prefs.a4 === v), onclick: () => setA4(v) }, h('b', {}, String(v)), about && h('span', {}, about)))),
-    stepper('A is tuned to', prefs.a4, ...A4_RANGE, 1, setA4, v => `${v} Hz`));
+  const draw = () => pitch.replaceChildren(stepper('A is tuned to', prefs.a4, ...A4_RANGE, 1, setA4, v => `${v} Hz`));
   draw();
   return [strobing.advice, pitch];
 }
