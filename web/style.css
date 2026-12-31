@@ -273,3 +273,26 @@ dialog > h2:focus { outline: 0; }
 @media (max-width: 350px) { .tabbar { padding-inline: 2px; } .tabbar button { font-size: 12px; } }
 .sign { white-space: nowrap; }
 @media (max-width: 350px) { .air.compact .airmic { gap: 10px; padding-inline: 12px; } .air.compact .label { font-size: 16px; } .air.compact .sign { font-size: 11px; letter-spacing: 1px; padding-inline: 7px; } }
+/* The Scrub button sits on the head cover, between the reels */
+.spools { position: relative; }
+.spools .reels { touch-action: pan-y; }
+.spools .reels.loose { touch-action: none; cursor: grab; }
+.scrub { position: absolute; left: 40%; top: 75.3%; width: 20%; height: 19.8%; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 5px; border-radius: 6px; font-size: 13px; font-weight: 700;
+  color: var(--capink); background: linear-gradient(var(--cap1), var(--cap2) 78%, var(--cap3)); border: 1px solid var(--capline); box-shadow: inset 0 1px 0 #fff8, 0 3px 0 var(--capside), 0 5px 5px #0006; }
+.scrub::after { content: ""; position: absolute; inset: -9px -4px; }
+.scrub i { width: 7px; height: 7px; border-radius: 50%; background: #6b2a22; box-shadow: inset 0 1px 1px #0008; }
+.scrub[aria-pressed=true] { transform: translateY(2px); background: linear-gradient(var(--cap3), var(--cap2)); box-shadow: inset 0 2px 4px #0006, 0 1px 0 var(--capside); }
+.scrub[aria-pressed=true] i { background: #ff3b2a; box-shadow: 0 0 7px #ff4a3a; }
+.scrub:disabled { opacity: 1; color: color-mix(in srgb, var(--capink) 45%, var(--cap2)); }
+@media (max-width: 350px) { .scrub { font-size: 11px; gap: 3px; } }
+/* Practice */
+.intro b { display: block; font-size: 21px; line-height: 1.25; }
+.panel .intro { padding: 8px 4px 0; }
+.intro + h2 { margin-top: 14px; }
+.chips [aria-pressed=true] { background: color-mix(in srgb, var(--c, #a33f0c) 78%, #000); color: #fff; font-weight: 600; }
+.marking { margin-top: 8px; }
+.marking summary { color: var(--accent); font-weight: 500; min-height: 44px; display: flex; align-items: center; padding: 0 4px; cursor: pointer; list-style: none; }
+.marking summary::after { content: "▾"; margin-left: 6px; }
+.marking summary::-webkit-details-marker { display: none; }
+.speed { margin: 14px 0; }
+.panel > .file { box-shadow: 0 2px 0 light-dark(#6d2806, #8f5419), 0 0 12px 12px var(--bg); position: sticky; bottom: calc(env(safe-area-inset-bottom) + 76px); z-index: 2; }

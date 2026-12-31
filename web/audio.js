@@ -133,3 +133,21 @@ export class Recording {
     await Promise.all(this.writes);
   }
 }
+
+// Hearing the tape as it is turned by hand. Call from a tap, for the same reason as above.
+export async function openScrub() {
+  // Without this an iPhone switched to silent plays nothing here. It has to be put back before the microphone is used.
+  const session = navigator.audioSession, context = new (window.AudioContext || window.webkitAudioContext)();
+  if (session) session.type = 'playback';
+  const close = () => { if (session) session.type = 'auto'; context.close().catch(() => {}); };
+  try {
+    context.resume();
+    await context.audioWorklet.addModule('scrub-worklet.js');
+    const node = new AudioWorkletNode(context, 'scrub', { numberOfInputs: 0, outputChannelCount: [1] });
+    node.connect(context.destination);
+    let rate = 1;
+    return { close, wake: () => context.resume(),
+      load(sound, sampleRate) { rate = sampleRate; const samples = Float32Array.from(sound, v => v / 32768); node.port.postMessage({ samples, ratio: rate / context.sampleRate }, [samples.buffer]); },
+      start: time => node.port.postMessage({ at: time * rate }), pull: time => node.port.postMessage({ to: time * rate }) };
+  } catch (error) { close(); throw error; }
+}

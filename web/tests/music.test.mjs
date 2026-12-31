@@ -112,3 +112,26 @@ test('an edit sounds right', () => {
   assert.deepEqual([faded[0], faded[1000], faded[1999]], [0, 1000, 0]);
   assert(faded[250] > 600 && faded[250] < 800);
 });
+test('turning the reels by hand is heard at the speed and in the direction of the finger', async () => {
+  let Scrub;
+  Object.assign(globalThis, { sampleRate: 48000, AudioWorkletProcessor: class { port = {}; }, registerProcessor: (_, made) => { Scrub = made; } });
+  await import('../scrub-worklet.js');
+  const tape = Float32Array.from({ length: 44100 * 4 }, (_, i) => Math.sin(i / 44100 * 2 * Math.PI * 440)), ratio = 44100 / 48000;
+  const pull = speed => {
+    const head = new Scrub(), out = [];
+    head.port.onmessage({ data: { samples: tape, ratio } });
+    head.port.onmessage({ data: { at: 88200 } });
+    for (let n = 0; n < 375; n++) {
+      head.port.onmessage({ data: { to: 88200 + speed * n * 128 * ratio } });
+      const block = new Float32Array(128);
+      head.process([], [[block]]);
+      out.push(...block);
+    }
+    const last = out.slice(24000), crossings = last.filter((v, i) => i && v >= 0 && last[i - 1] < 0).length;
+    return { hertz: crossings / (last.length / 48000), moved: head.at - 88200, loud: Math.max(...last.map(Math.abs)) };
+  };
+  assert(Math.abs(pull(1).hertz - 440) < 5);
+  assert(Math.abs(pull(-0.5).hertz - 220) < 5);
+  assert(pull(1).moved > 0 && pull(-0.5).moved < 0);
+  assert.equal(pull(0).loud, 0);
+});

@@ -1,5 +1,5 @@
 import * as db from './db.js';
-import { Recording, micProblem, openMic } from './audio.js';
+import { Recording, openScrub, micProblem, openMic } from './audio.js';
 import { FINISHES, key, machine, shareArt, studioMic } from './tape.js';
 import { A4_RANGE, Strobe, strobeFace } from './strobe.js';
 import { chartPDF, chartText } from './chart.js';
@@ -267,7 +267,7 @@ function showTab(tab) {
   if (tab !== state.tab) state.editing = false;
   if (tab !== 'tuner') stopTuner();
   state.tab = tab;
-  if (tab === 'tuner') { player?.audio.pause(); startTuner(); }
+  if (tab === 'tuner') { stopScrub(); player?.audio.pause(); startTuner(); }
   render();
 }
 addEventListener('popstate', event => {
@@ -281,14 +281,15 @@ function render() {
   if (player?.take !== take) { player?.close(); player = take ? new Player(take, () => drawDeck()) : null; }
   const tuning = state.tab === 'tuner', click = song?.bpm || prefs.bpm;
   const facts = song ? [song.key ? keyName(song.key) : 'Set key', song.bpm ? `${song.bpm} BPM` : 'Set tempo', song.capo && `Capo ${song.capo}`] : [take?.key && keyName(take.key), take?.bpm && `${take.bpm} BPM`];
+  practising = null;
   const deck = tapeDeck(take, tuning);
   app.replaceChildren(
     h('div.top', {}, menuButton(), h('button.songname.serif', { 'aria-label': `${song?.title || 'Ideas'}. Change song`, onclick: menu }, h('span', {}, song?.title || 'Ideas'), h('i', {}, '▾')),
       h('button.accent.plus', { 'aria-label': 'New song', onclick: newSong }, '+')),
     h('div.machine.face', {}, deck.face), h('div.machine.base', {}, deck.keys),
     ...(tuning ? [] : [deck.wave,
-      h('div.row.facts', {}, song ? h('button.accent', { onclick: () => songSheet(song) }, facts.filter(Boolean).join('  ·  ') + '  ›') : h('span.soft', {}, facts.filter(Boolean).join('  ·  ')),
-        h('button.accent', { onclick: () => clickSheet(song?.id) }, prefs.click ? `Metronome ${click}` : 'Metronome off'))]),
+      state.tab !== 'practice' && h('div.row.facts', {}, song ? h('button.accent', { onclick: () => songSheet(song) }, facts.filter(Boolean).join('  ·  ') + '  ›') : h('span.soft', {}, facts.filter(Boolean).join('  ·  ')),
+        h('button.accent', { onclick: () => clickSheet(song?.id) }, prefs.click ? `Metronome ${click}` : 'Metronome off'))].filter(Boolean)),
     h('main.panel', {}, { takes: takesPanel, tracks: tracksPanel, practice: practicePanel, lyrics: lyricsPanel, tuner: tunerPanel }[state.tab](song, take)),
     h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': state.tab === id ? 'page' : false, onclick: () => { if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label))));
   drawDeck();
@@ -433,6 +434,7 @@ function lyricMic(song) {
   const partial = h('p.partial.serif', { role: 'status' }), box = h(song.lyrics.trim() ? 'div.air.compact' : 'div.air');
   const mic = studioMic(() => {
     if (writer) return writer.stop();
+    if (scrubbing) { stopScrub(); render(); return document.querySelector('.airmic')?.click(); }
     let count = 0;
     mic.set(true);
     partial.textContent = 'Go ahead…';
@@ -499,11 +501,13 @@ function songSheet(song) {
 
 class Player {
   constructor(take, draw) {
-    this.take = take; this.draw = draw; this.loop = null; this.speed = 1; this.semitones = 0; this.levels = []; this.audio = new Audio(); this.audio.preload = 'auto';
+    this.take = take; this.draw = draw; this.loop = null; this.speed = 1; this.climb = false; this.semitones = 0; this.levels = []; this.audio = new Audio(); this.audio.preload = 'auto';
     this.audio.preservesPitch = this.audio.webkitPreservesPitch = true;
     this.length = fullLength(take);
     this.load();
     for (const type of ['play', 'pause', 'seeked', 'ended']) this.audio.addEventListener(type, () => { this.tick(); draw(); });
+    // A loop that runs to the very end of the tape stops there unless it is sent round again.
+    this.audio.addEventListener('ended', () => { if (this.loop && !this.closed) { this.again(); this.audio.play().catch(() => {}); } });
   }
   // Mixes the take again, after a layer changes, and carries on from the same place.
   async load() {
@@ -536,11 +540,13 @@ class Player {
   get time() { return (this.audio.currentTime || 0) * (this.bend || 1); }
   tick() {
     cancelAnimationFrame(this.frame);
-    if (this.loop && !this.audio.paused && (this.time >= this.loop[1] || this.time < this.loop[0] - 0.1)) this.seek(this.loop[0]);
+    if (this.loop && !this.audio.paused && !this.audio.seeking) { if (this.time >= this.loop[1]) this.again(); else if (this.time < this.loop[0] - 0.1) this.seek(this.loop[0]); }
     this.draw();
     // After stopping, keep drawing until the needle has fallen.
     if (!this.audio.paused || this.settling?.()) this.frame = requestAnimationFrame(() => this.tick());
   }
+  // Back to the top of the loop, a little faster if that was asked for.
+  again() { if (this.climb && this.speed < 1) this.setSpeed(Math.min(1, Math.round(this.speed * 20 + 1) / 20)); this.seek(this.loop[0]); }
   async toggle() {
     if (!this.audio.paused) return this.audio.pause();
     // A loop that ends with the take needs restarting from its top.
@@ -559,7 +565,25 @@ function fit(canvas) {
   return [c, w, hgt, getComputedStyle(canvas)];
 }
 // The machine itself: its face, its keys and the sound wave below them, for the take that is threaded.
-let loopStart = null, threaded = null;
+let loopStart = null, threaded = null, practising = null;
+// Turning the reels by hand. While the Scrub button is lit, this holds the sound: { hear, blob }.
+let scrubbing = null;
+function stopScrub() { const was = scrubbing; scrubbing = null; was?.hear?.close(); }
+async function startScrub() {
+  const mine = scrubbing = {};
+  try {
+    const hear = await openScrub();
+    if (scrubbing === mine) { mine.hear = hear; await threadScrub(); } else hear.close();
+  } catch (error) { console.error(error); } // The reels still turn, only silently.
+}
+// Gives the scrubber the take as it sounds now. Layers may have changed since it last had it.
+async function threadScrub() {
+  const mine = scrubbing, blob = player?.blob;
+  if (!mine?.hear || !blob || mine.blob === blob) return;
+  mine.blob = blob;
+  const sound = new Int16Array(await blob.slice(44).arrayBuffer());
+  if (scrubbing === mine && mine.blob === blob) mine.hear.load(sound, player.take.sampleRate);
+}
 function tapeDeck(take, tuning) {
   if (threaded !== take) { threaded = take; loopStart = null; }
   let scrub = null;
@@ -602,7 +626,8 @@ function tapeDeck(take, tuning) {
     play.setAttribute('aria-pressed', playing);
     loopButton.rename(player.loop ? 'Unloop' : loopStart === null ? 'Loop' : 'Set end');
     loopButton.press(!!player.loop || loopStart !== null);
-    spools.show(time, time / total, player.level, playing);
+    spools.show(time, time / total, player.level, playing, total);
+    practising?.();
     player.settling = spools.settling;
     if (!canvas.isConnected) return;
     const [c, w, hgt, css] = fit(canvas), x = t => t / total * w, parts = spans(take);
@@ -619,16 +644,57 @@ function tapeDeck(take, tuning) {
     c.fillRect(Math.min(x(time), w - 2), 0, 2, hgt);
     now.textContent = precise(time);
     canvas.setAttribute('aria-valuenow', Math.round(time));
-    hint.textContent = loopStart === null ? '' : `Loop starts at ${precise(loopStart)}. Press “Set end” where it should finish.`;
+    hint.textContent = loopStart === null ? (scrubbing ? 'Spin a reel with your finger to move through the tape.' : '') : `Loop starts at ${precise(loopStart)}. Press “Set end” where it should finish.`;
   }
   const timeAt = e => { const box = canvas.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)) * total; };
-  canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); scrub = timeAt(e); draw(); });
-  canvas.addEventListener('pointermove', e => { if (scrub !== null) { scrub = timeAt(e); draw(); } });
+  canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); scrub = timeAt(e); if (scrubbing?.hear) { player.audio.pause(); scrubbing.hear.wake(); threadScrub(); scrubbing.hear.start(scrub); } draw(); });
+  canvas.addEventListener('pointermove', e => { if (scrub !== null) { scrub = timeAt(e); scrubbing?.hear?.pull(scrub); draw(); } });
   canvas.addEventListener('pointerup', () => { if (scrub !== null) player.seek(scrub); scrub = null; draw(); });
   canvas.addEventListener('pointercancel', () => { scrub = null; draw(); });
   canvas.addEventListener('keydown', e => { const by = { ArrowRight: 5, ArrowLeft: -5 }[e.key]; if (by) player.seek(player.time + by); });
+  // The plate between the reels is the Scrub button. Once it is lit, a finger can turn either reel.
+  const scrubKey = h('button.scrub', { disabled: off, 'aria-pressed': String(!!scrubbing), 'aria-label': 'Scrub: turn the reels by hand', onclick: () => {
+    if (scrubbing) stopScrub(); else startScrub();
+    light();
+    draw();
+  } }, h('i'), 'Scrub');
+  const light = () => { scrubKey.setAttribute('aria-pressed', !!scrubbing); spools.classList.toggle('loose', !!scrubbing); };
+  light();
+  let grip = null;
+  spools.addEventListener('pointerdown', e => {
+    if (!scrubbing || off || grip) return;
+    const touch = spools.touched(e);
+    if (!touch) return;
+    spools.setPointerCapture(e.pointerId);
+    grip = { ...touch, id: e.pointerId, resume: !player.audio.paused };
+    scrub = player.time;
+    player.audio.pause();
+    scrubbing.hear?.wake();
+    threadScrub();
+    scrubbing.hear?.start(scrub);
+    draw();
+  });
+  spools.addEventListener('pointermove', e => {
+    if (!grip || e.pointerId !== grip.id) return;
+    const { angle } = spools.touched(e, grip.reel);
+    // The short way round, so passing the nine o'clock point isn't a whole turn. Tape plays as the reels turn anticlockwise.
+    const turn = ((angle - grip.angle + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    grip.angle = angle;
+    scrub = Math.min(total, Math.max(0, scrub - turn * spools.reach(grip.reel, scrub / total)));
+    scrubbing?.hear?.pull(scrub);
+    draw();
+  });
+  const letGo = e => {
+    if (!grip || e.pointerId !== grip.id) return;
+    player.seek(scrub);
+    if (grip.resume) player.audio.play().catch(() => {});
+    grip = scrub = null;
+    draw();
+  };
+  spools.addEventListener('pointerup', letGo);
+  spools.addEventListener('pointercancel', letGo);
   drawDeck = draw;
-  return { face: tuning ? strobing.face : spools, keys: h('div.deck', {}, rec, rewind, play, stop, loopButton),
+  return { face: tuning ? strobing.face : h('div.spools', {}, spools, scrubKey), keys: h('div.deck', {}, rec, rewind, play, stop, loopButton),
     wave: take ? h('div.wave', {}, canvas, h('div.row.soft.nums', {}, now, h('span.grow.name', {}, take.title), precise(total), h('button.deep', { onclick: () => deepEdit(take) }, icon(SCISSORS), 'Deep edit')), hint)
       : h('p.wave.soft', { style: 'text-align:center;padding:14px 0' }, 'Press Record and hum it, strum it or sing it.') };
 }
@@ -637,6 +703,7 @@ function tapeDeck(take, tuning) {
 async function deepEdit(take) {
   if (active) return;
   active = true;
+  stopScrub();
   player?.audio.pause();
   writer?.abandon();
   writer = null;
@@ -740,26 +807,57 @@ function takeSheet(take) {
 const needTake = what => h('div.empty', {}, h('b', {}, 'Record something first'), `Press Record, ${what}.`);
 const tracksPanel = (song, take) => take ? layerCard(take) : needTake('then stack harmonies and parts on it');
 
+// For learning a part: choose it, slow it down, and it goes round until you have it.
 function practicePanel(song, take) {
-  if (!take) return needTake('then slow it down, change its pitch or loop a part');
-  const sections = h('div');
-  function drawSections() {
-    sections.replaceChildren(h('div.card', {}, spans(take).map(s => h('div.row', {},
-      h('button.row.grow', { style: 'text-align:left', onclick: () => { player.setLoop(null); player.seek(s.start); } }, h('span.dot', { style: `background:${SECTIONS[s.kind][1]}` }), h('span.grow', {}, SECTIONS[s.kind][0]), h('span.soft.nums', {}, clock(s.start))),
-      h('button.accent', { 'aria-label': `Loop ${SECTIONS[s.kind][0]}`, onclick: () => { loopStart = null; player.setLoop([s.start, s.end]); } }, 'Loop'),
-      h('button.soft', { 'aria-label': `Remove ${SECTIONS[s.kind][0]}`, style: 'width:36px', onclick: () => { take.marks = take.marks.filter(m => m.id !== s.id); saveTake(take); drawSections(); drawDeck(); } }, '✕'))),
-    h('div', { style: 'padding:12px 0' }, h('p.soft', { style: 'margin-bottom:8px' }, 'Mark this spot as'), sectionChips(kind => {
-      take.marks.push({ id: crypto.randomUUID(), kind, time: player.time }); saveTake(take); drawSections(); drawDeck();
-    }))));
+  if (!take) return needTake('then come back here to slow it down and play along');
+  const whole = () => !player.loop || (player.loop[0] === 0 && player.loop[1] >= player.length - 0.01);
+  const parts = h('div.chips'), start = h('button.primary.file'), speeds = h('div.pitches'), marking = h('div');
+  // Two verses are Verse 1 and Verse 2. A name that comes once has no number.
+  const named = () => { const all = spans(take), seen = {}; return all.map(s => ({ ...s, name: SECTIONS[s.kind][0] + (all.filter(o => o.kind === s.kind).length > 1 ? ` ${seen[s.kind] = (seen[s.kind] || 0) + 1}` : '') })); };
+  const is = s => !!player.loop && Math.abs(player.loop[0] - s.start) < 0.01 && Math.abs(player.loop[1] - s.end) < 0.01;
+  const choose = range => { loopStart = null; player.setLoop(range); player.seek(range?.[0] ?? 0); };
+  function drawParts() {
+    const all = named(), own = !whole() && !all.some(is);
+    const chip = (name, on, range, color) => h('button', { 'aria-pressed': String(on), style: color && `--c:${color}`, onclick: () => choose(range) }, name);
+    parts.replaceChildren(chip('Whole song', whole(), null), ...all.map(s => chip(s.name, !whole() && is(s), [s.start, s.end], SECTIONS[s.kind][1])), ...(own ? [chip('My loop', true, player.loop)] : []));
   }
-  const setSpeed = v => { player.setSpeed(v); slider.value = v; speed.textContent = `${Math.round(v * 100)}%`; };
-  const speed = h('button.nums.accent', { style: 'width:56px;flex:none;text-align:right', 'aria-label': 'Back to normal speed', onclick: () => setSpeed(1) }, `${Math.round(player.speed * 100)}%`);
-  const slider = h('input', { type: 'range', min: 0.5, max: 1.5, step: 0.05, value: player.speed, 'aria-label': 'Speed', oninput: e => setSpeed(+e.target.value) });
+  function drawMarking() {
+    marking.replaceChildren(...named().map(s => h('div.row.line', {}, h('span.dot', { style: `background:${SECTIONS[s.kind][1]}` }), h('span.grow', {}, s.name), h('span.soft.nums', {}, clock(s.start)),
+      h('button.soft', { 'aria-label': `Remove ${s.name}`, style: 'width:44px', onclick: () => { take.marks = take.marks.filter(m => m.id !== s.id); saveTake(take); if (is(s)) player.setLoop(null); drawMarking(); drawDeck(); } }, '✕'))),
+    h('p.soft', { style: 'margin:10px 0' }, 'Play the song, and tap a name when that part begins.'), sectionChips(kind => {
+      take.marks.push({ id: crypto.randomUUID(), kind, time: player.time }); saveTake(take); drawMarking(); drawDeck();
+    }));
+  }
+  const slider = h('input', { type: 'range', min: 0.5, max: 1.5, step: 0.05, 'aria-label': 'Speed', oninput: e => { player.setSpeed(+e.target.value); sync(); } }), percent = h('span.nums.soft', { style: 'width:48px;flex:none;text-align:right' });
+  const faster = toggle('Get faster each time round', player.climb, on => { player.climb = on; if (on && player.speed >= 1) player.setSpeed(0.7); sync(); });
+  // Called as the tape runs, so it only touches the page when something is different.
+  let shown = '';
+  const sync = practising = () => {
+    const now = JSON.stringify([player.loop, player.speed, player.audio.paused, take.marks]);
+    if (now === shown) return;
+    shown = now;
+    drawParts();
+    const part = named().find(s => !whole() && is(s))?.name ?? (whole() ? 'the whole song' : 'my loop');
+    start.textContent = player.audio.paused ? `Practice ${part}` : 'Stop';
+    speeds.replaceChildren(...[[0.5, 'Slow'], [0.75, 'Easy'], [0.9, 'Nearly'], [1, 'Full speed']].map(([v, name]) => h('button', { 'aria-pressed': String(Math.abs(player.speed - v) < 0.01), onclick: () => { player.setSpeed(v); sync(); } }, h('b', {}, `${v * 100}%`), h('span', {}, name))));
+    slider.value = player.speed;
+    percent.textContent = `${Math.round(player.speed * 100)}%`;
+  };
+  start.addEventListener('click', () => {
+    if (!player.audio.paused) return player.audio.pause();
+    // The whole song goes round too, or there would be no next time to get faster.
+    if (!player.loop) player.setLoop([0, player.length]);
+    player.seek(player.loop[0]);
+    player.toggle();
+  });
   const pitch = h('div');
-  const drawPitch = n => pitch.replaceChildren(stepper('Pitch', n, -12, 12, 1, v => { player.setPitch(v); drawPitch(v); }, v => v ? `${v > 0 ? '+' : '−'}${Math.abs(v)}${take.key ? `, ${keyName(shiftKey(take.key, v))}` : ''}` : 'As recorded'));
+  const drawPitch = n => pitch.replaceChildren(stepper('Change key', n, -12, 12, 1, v => { player.setPitch(v); drawPitch(v); }, v => v ? `${v > 0 ? '+' : '−'}${Math.abs(v)}${take.key ? `, ${keyName(shiftKey(take.key, v))}` : ''}` : 'As recorded'));
   drawPitch(player.semitones);
-  drawSections();
-  return [h('div.card', {}, h('div.row.line', {}, 'Speed', slider, speed), pitch), h('h2', {}, 'Sections'), sections];
+  drawMarking();
+  sync();
+  return [h('div.intro', {}, h('b.serif', {}, 'Learn it by playing along'), h('p.soft', {}, 'Pick a part and slow it down. It repeats till you’ve got it.')),
+    h('h2', {}, 'Which part?'), parts, h('details.marking', { open: !take.marks.length }, h('summary', {}, take.marks.length ? 'Add or remove parts' : 'Mark the verse and chorus'), h('div.card.pad', {}, marking)),
+    h('h2', {}, 'How fast?'), speeds, h('div.card.speed', {}, h('div.row', {}, slider, percent), faster, pitch), start];
 }
 function layerCard(take) {
   const layers = layersOf(take);
@@ -795,6 +893,7 @@ const sectionChips = pick => h('div.chips', {}, Object.entries(SECTIONS).map(([k
 async function record(songId, over) {
   if (active) return;
   stopTuner();
+  stopScrub();
   if (state.tab === 'tuner') { state.tab = 'takes'; render(); }
   active = true;
   scrollTo(0, 0);

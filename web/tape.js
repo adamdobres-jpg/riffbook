@@ -166,13 +166,15 @@ function drawCounter(c, seconds) {
   });
 }
 
-// show(seconds, progress, level, lit): the reels are placed by the time on the tape, so winding back turns them back.
+const EMPTY = 22, FULL = 55, SPAN = FULL ** 2 - EMPTY ** 2, packed = amount => Math.sqrt(EMPTY ** 2 + amount * SPAN);
+// show(seconds, progress, level, lit, total): the reels are placed by the time on the tape, so winding back turns them back.
+// total is the length of a finished tape. A recording has none yet.
 export function machine(finish = 'cream') {
   const el = document.createElement('canvas'), still = document.createElement('canvas'), f = FINISHES[finish] || FINISHES.cream;
   el.className = 'reels';
   el.setAttribute('aria-hidden', 'true');
   let needle = 0, last = 0;
-  el.show = (seconds, progress, level = 0, lit = false) => {
+  el.show = (seconds, progress, level = 0, lit = false, total = 0) => {
     if (!el.clientWidth) return;
     const scale = el.clientWidth / W * Math.min(3, devicePixelRatio || 1), c = el.getContext('2d');
     if (el.width !== Math.round(W * scale)) {
@@ -183,17 +185,27 @@ export function machine(finish = 'cream') {
     const now = performance.now(), gap = Math.min(100, now - last); last = now;
     needle += (across(20 * Math.log10(Math.max(1e-5, level)) + 14) - needle) * (1 - Math.exp(-gap / 90));
     c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(still, 0, 0); c.setTransform(scale, 0, 0, scale, 0, 0);
-    const p = Math.min(1, Math.max(0, progress)), size = amount => Math.sqrt(22 ** 2 + amount * (55 ** 2 - 22 ** 2)), packs = [size(1 - p), size(p)];
+    const p = Math.min(1, Math.max(0, progress)), packs = [packed(1 - p), packed(p)];
     // Tape runs from one reel, past the posts and heads, to the other.
     const [l, r] = REELS;
     c.strokeStyle = '#4a2b1b'; c.lineWidth = 2.2; c.beginPath();
     c.moveTo(l.x - packs[0] * 0.3, l.y + packs[0] * 0.954); c.lineTo(128, 150.5); c.lineTo(232, 150.5); c.lineTo(r.x + packs[1] * 0.3, r.y + packs[1] * 0.954); c.stroke();
     // A fuller reel turns more slowly, as on the real thing.
-    REELS.forEach((reel, i) => drawReel(c, reel, packs[i], -seconds * 90 / packs[i] % TAU, f));
+    // With a known length, this is exactly how far each has turned to pass that much tape, so a finger can hold on to it.
+    const turned = i => total ? 2 * 90 * total / SPAN * (i ? packs[1] - EMPTY : FULL - packs[0]) : seconds * 90 / packs[i];
+    REELS.forEach((reel, i) => drawReel(c, reel, packs[i], -turned(i) % TAU, f));
     drawHeads(c, f);
     drawMeter(c, needle, lit);
     drawCounter(c, seconds);
   };
+  // Which reel is under a touch, and where round it: { reel, angle }, or null.
+  el.touched = (event, held) => {
+    const box = el.getBoundingClientRect(), x = (event.clientX - box.left) / box.width * W, y = (event.clientY - box.top) / box.height * H;
+    const reel = held ?? REELS.findIndex(r => Math.hypot(x - r.x, y - r.y) < R + 8);
+    return reel < 0 ? null : { reel, angle: Math.atan2(y - REELS[reel].y, x - REELS[reel].x) };
+  };
+  // Seconds of tape that pass for each radian a reel is turned.
+  el.reach = (reel, progress) => packed(reel ? progress : 1 - progress) / 90;
   // True while the needle is still falling, so it can be let down gently.
   el.settling = () => needle > 0.01;
   return el;
