@@ -263,7 +263,7 @@ function goHome({ step = true } = {}) {
   render();
   scrollTo(0, 0);
 }
-function homePage() {
+function homePage(all) {
   const spools = reels(), sessions = recent().filter(([s]) => !untouched(s)), loose = takesIn(null);
   drawDeck = () => spools.show(0, 0);
   const slot = (title, facts, go) => h('button.slot', { onclick: go }, icon(TAB_ICONS.record), h('span.grow', {}, h('b', {}, title), h('span.soft', {}, facts.filter(Boolean).join('  ·  '))), h('span.accent', { 'aria-hidden': 'true' }, '›'));
@@ -271,8 +271,8 @@ function homePage() {
   return [h('div.top', {}, menuButton()),
     h('main.home', {}, h('h1.brand', {}, 'Songreel'), h('div.machine', {}, spools),
       h('button.primary.start', { onclick: newSession }, 'New session'),
-      sessions.length > 0 && [h('h2', {}, 'Recent sessions'), h('div.slots', {}, sessions.slice(0, 5).map(([s, last]) => slot(s.title, [when(last), count(takesIn(s.id).length), s.key && keyName(s.key)], () => open(s.id))))],
-      sessions.length > 5 && h('button.accent.all', { onclick: menu }, 'All sessions'),
+      sessions.length > 0 && [h('h2', {}, all ? 'All sessions' : 'Recent sessions'), h('div.slots', {}, sessions.slice(0, all ? undefined : 5).map(([s, last]) => slot(s.title, [when(last), count(takesIn(s.id).length), s.key && keyName(s.key)], () => open(s.id))))],
+      !all && sessions.length > 5 && h('button.accent.all', { onclick: () => { app.replaceChildren(...homePage(true)); drawDeck(); } }, 'All sessions'),
       loose.length > 0 && [h('h2', {}, 'Not in a session'), h('div.slots', {}, slot('Ideas', [when(Math.max(...loose.map(t => t.created))), count(loose.length)], () => open(null)))])];
 }
 
@@ -281,8 +281,10 @@ function homePage() {
 // on top, and songs slide in from the left. The tracks page has no tab: it opens from the machine.
 
 let active = false, player = null, writer = null, drawDeck = () => {};
-const TABS = { record: 'Record', takes: 'Takes', lyrics: 'Lyrics', tuner: 'Tuner' };
+const TABS = { sessions: 'Sessions', record: 'Record', takes: 'Takes', lyrics: 'Lyrics', tuner: 'Tuner' };
 const TAB_ICONS = {
+  // A box of reels.
+  sessions: 'M2.5 13.5h19v7.5h-19zM5.4 13.5a5.6 5.6 0 1 1 7.2 0M9 7.7a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3M13.6 4.1a5.6 5.6 0 0 1 5 9.4M9.5 17.2h5',
   record: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4M12 3.5V10M4.6 16.2l5.7-3.2M19.4 16.2l-5.7-3.2', takes: 'M4 6h16M4 12h16M4 18h10',
   lyrics: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', tuner: 'M12 21v-7M12 14a5 5 0 0 1-5-5V3M12 14a5 5 0 0 0 5-5V3',
 };
@@ -325,7 +327,7 @@ function render() {
     tab === 'record' ? [h('div.machine.face', {}, deck.face, clickLamp(song)), h('div.machine.base', {}, deck.keys, take && soundDials(take)), deck.wave]
       : deck ? deck.slim : h('div.machine.strobes', {}, strobing.face),
     h('main.panel', {}, { record: recordPanel, takes: takesPanel, tracks: tracksPanel, lyrics: lyricsPanel, tuner: tunerPanel }[tab](song, take)),
-    h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': (tab === 'tracks' ? 'record' : tab) === id ? 'page' : false, onclick: () => { if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label)))].flat());
+    h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': (tab === 'tracks' ? 'record' : tab) === id ? 'page' : false, onclick: () => { if (id === 'sessions') goHome(); else if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label)))].flat());
   drawDeck();
 }
 const clickTempo = song => song?.bpm || prefs.bpm;
@@ -354,7 +356,7 @@ function menu() {
     const q = state.search.trim().toLowerCase(), has = (...t) => t.some(x => x.toLowerCase().includes(q));
     const songs = recent().map(([s]) => s).filter(s => q ? has(s.title, s.lyrics) : s.id === state.song || !untouched(s)), takes = q ? state.takes.filter(t => has(t.title, t.notes)) : [];
     list.replaceChildren(...[
-      !q && link('Opening screen', goHome, state.home), !q && link('+ New session', newSession), !q && link('Ideas', () => open(null), !state.home && !state.song, count(null)),
+      !q && link('+ New session', newSession), !q && link('Ideas', () => open(null), !state.home && !state.song, count(null)),
       songs.length && h('h2', {}, 'Sessions'), songs.map(s => link(s.title, () => open(s.id), state.song === s.id, count(s.id))),
       takes.length && h('h2', {}, 'Takes'), takes.map(t => link(t.title, () => open(t.songId, t.id, { tab: 'takes' }), false, findSong(t.songId)?.title || 'Ideas')),
       q && !songs.length && !takes.length && h('p.soft', { style: 'padding:14px 10px' }, 'Nothing found. Try another word.')].flat().filter(Boolean));
