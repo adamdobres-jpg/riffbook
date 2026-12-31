@@ -5,8 +5,8 @@ import { putAudio } from './db.js';
 const mic = natural => ({ audio: { echoCancellation: !natural, noiseSuppression: !natural, autoGainControl: !natural, channelCount: 1 } });
 
 export function micProblem(error) {
-  if (!navigator.mediaDevices) return 'This browser can’t use the microphone. Open Riffbook in Safari.';
-  if (error?.name === 'NotAllowedError') return 'Riffbook isn’t allowed to use the microphone. Allow it in Settings, Apps, Safari, Microphone, then try again.';
+  if (!navigator.mediaDevices) return 'This browser can’t use the microphone. Open Songreel in Safari.';
+  if (error?.name === 'NotAllowedError') return 'Songreel isn’t allowed to use the microphone. Allow it in Settings, Apps, Safari, Microphone, then try again.';
   if (error?.name === 'NotFoundError') return 'No microphone was found.';
   return 'The microphone couldn’t start. ' + (error?.message || '');
 }

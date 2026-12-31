@@ -1,4 +1,6 @@
-# Riffbook
+# Songreel
+
+Formerly Riffbook. The web version has the new name; the iPhone app, the web address and the browser storage still use the old one. Leave the storage names alone, or people lose their recordings.
 
 An iPhone voice recorder for songwriters. SwiftUI, iOS 17 or later, no third-party code, no account, no network use.
 

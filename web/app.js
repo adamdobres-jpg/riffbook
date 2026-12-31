@@ -237,12 +237,12 @@ async function shareText(title, text) {
 async function makeBackup() {
   const files = [], used = new Set(), text = new TextEncoder();
   const unique = (folder, name, ext) => { let path = `${folder}/${name}.${ext}`; for (let n = 2; used.has(path); n++) path = `${folder}/${name} ${n}.${ext}`; used.add(path); return path; };
-  for (const song of state.songs) files.push({ name: unique('Riffbook/Lyrics', fileName(song.title), 'txt'), data: text.encode(`${song.title}\n${song.key ? 'Key ' + keyName(song.key) : ''}\n\n${song.lyrics}`) });
+  for (const song of state.songs) files.push({ name: unique('Songreel/Lyrics', fileName(song.title), 'txt'), data: text.encode(`${song.title}\n${song.key ? 'Key ' + keyName(song.key) : ''}\n\n${song.lyrics}`) });
   for (const take of state.takes) {
-    const folder = `Riffbook/${take.songId ? fileName(findSong(take.songId)?.title || 'Song') : 'Ideas'}`;
+    const folder = `Songreel/${take.songId ? fileName(findSong(take.songId)?.title || 'Song') : 'Ideas'}`;
     files.push({ name: unique(folder, fileName(take.title), 'wav'), data: new Uint8Array(await (await wavOf(take)).arrayBuffer()) });
   }
-  return new File(zip(files), `Riffbook backup ${new Date().toLocaleDateString('en-CA')}.zip`, { type: 'application/zip' });
+  return new File(zip(files), `Songreel backup ${new Date().toLocaleDateString('en-CA')}.zip`, { type: 'application/zip' });
 }
 
 // ---- Pages ----
@@ -330,7 +330,7 @@ function menu() {
       q && !songs.length && !takes.length && h('p.soft', { style: 'padding:14px 10px' }, 'Nothing found. Try another word.')].flat().filter(Boolean));
   };
   const drawer = h('dialog.drawer', { 'aria-label': 'Menu' },
-    h('div.brand.serif', { tabIndex: -1, autofocus: true }, 'Riffbook'),
+    h('div.brand.serif', { tabIndex: -1, autofocus: true }, 'Songreel'),
     state.songs.length + state.takes.length > 3 && h('input', { type: 'search', placeholder: 'Titles, lyrics and notes', value: state.search, 'aria-label': 'Search', oninput: e => { state.search = e.target.value; draw(); } }),
     list, h('div.tools', {}, link('Import audio', () => pickFiles(state.song)), link('Click', () => clickSheet(state.song), false, prefs.click ? String(clickTempo(findSong(state.song))) : 'Off'), link('Settings', settings)));
   draw();
@@ -356,7 +356,7 @@ const pickFiles = songId => { const input = h('input', { type: 'file', accept: '
 const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 function installNote(dismiss) {
   if (installed || !/iPhone|iPad/.test(navigator.userAgent)) return null;
-  return h('div.note', {}, h('b', {}, 'Add Riffbook to your Home Screen'),
+  return h('div.note', {}, h('b', {}, 'Add Songreel to your Home Screen'),
     h('p.soft', {}, 'Tap Safari’s Share button, then Add to Home Screen, and open it from there. Recordings made here in Safari stay in Safari, and Safari may clear them.'),
     dismiss && h('button.accent', { onclick: dismiss }, 'Got it'));
 }
@@ -488,8 +488,8 @@ function lyricMic(song) {
           state.editing = true;
           render();
           document.querySelector('textarea.lyrics')?.focus();
-          ask('Use the microphone on your keyboard', { text: 'This browser doesn’t let Riffbook write down your singing. Tap the lyrics, then the small microphone on your phone’s keyboard, and sing or speak.', actions: [['OK', true]] });
-        } else if (problem === 'blocked') toast('Riffbook isn’t allowed to listen. Allow the microphone and speech recognition for this site in your phone’s Settings.');
+          ask('Use the microphone on your keyboard', { text: 'This browser doesn’t let Songreel write down your singing. Tap the lyrics, then the small microphone on your phone’s keyboard, and sing or speak.', actions: [['OK', true]] });
+        } else if (problem === 'blocked') toast('Songreel isn’t allowed to listen. Allow the microphone and speech recognition for this site in your phone’s Settings.');
         else if (problem === 'offline') toast('Writing down lyrics needs the internet. Try again when you’re connected.');
         else if (problem === 'quiet') toast('Didn’t catch that. Try singing a little clearer, or speak the line.');
         render();
@@ -874,7 +874,7 @@ async function record(songId, over) {
   // iPhones stop web recordings when the screen locks. Save what there is.
   function returned() {
     if (document.visibilityState === 'hidden') recording.write();
-    else if (recording.mic?.context.state !== 'running') finish('Recording stopped when you left Riffbook. Everything up to then is saved.');
+    else if (recording.mic?.context.state !== 'running') finish('Recording stopped when you left Songreel. Everything up to then is saved.');
   }
   async function discard() {
     if (ending) return;
@@ -1018,6 +1018,6 @@ try {
   render();
 } catch (error) {
   console.error(error);
-  app.replaceChildren(h('div.empty', {}, h('b', {}, 'Riffbook can’t open its storage'), 'If you’re in Private Browsing, switch it off and try again.'));
+  app.replaceChildren(h('div.empty', {}, h('b', {}, 'Songreel can’t open its storage'), 'If you’re in Private Browsing, switch it off and try again.'));
 }
 navigator.serviceWorker?.register('sw.js').catch(console.error);
