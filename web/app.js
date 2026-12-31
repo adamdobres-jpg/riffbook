@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import { Recording, micProblem, openMic } from './audio.js';
 import { FINISHES, goldRecord, key, machine, shareArt, studioMic } from './tape.js';
-import { A4_RANGE, Strobe, strobeFace } from './strobe.js';
+import { A4_RANGE, Strobe, strobeArt, strobeFace } from './strobe.js';
 import { chartPDF, chartText } from './chart.js';
 import { listenForLyrics } from './lyrics.js';
 import { loudest, renderEdit } from './edit.js';
@@ -274,15 +274,15 @@ async function makeBackup() {
 
 // ---- Pages ----
 // Record is the tape machine and little else. The other tabs have the page to themselves, with a slim player
-// on top. The tracks page has no tab: it opens from the machine. With no session open, the start page shows.
+// on top. The tracks and tuner pages have no tab: they open from the machine. With no session open, the start page shows.
 
 let active = false, player = null, writer = null, drawDeck = () => {};
-const TABS = { sessions: 'Sessions', record: 'Record', takes: 'Takes', lyrics: 'Lyrics', tuner: 'Tuner' };
+const TABS = { sessions: 'Sessions', record: 'Record', takes: 'Takes', lyrics: 'Lyrics' };
 const TAB_ICONS = {
   // A box of reels.
   sessions: 'M2.5 13.5h19v7.5h-19zM5.4 13.5a5.6 5.6 0 1 1 7.2 0M9 7.7a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3M13.6 4.1a5.6 5.6 0 0 1 5 9.4M9.5 17.2h5',
   record: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4M12 3.5V10M4.6 16.2l5.7-3.2M19.4 16.2l-5.7-3.2', takes: 'M4 6h16M4 12h16M4 18h10',
-  lyrics: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', tuner: 'M12 21v-7M12 14a5 5 0 0 1-5-5V3M12 14a5 5 0 0 0 5-5V3',
+  lyrics: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4',
 };
 const BIN = 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5';
 function icon(path) { const el = h('span.icon', { 'aria-hidden': 'true' }); el.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`; return el; }
@@ -321,12 +321,12 @@ function render() {
   const tab = state.tab, deck = tab === 'tuner' ? null : tapeDeck(take, tab !== 'record');
   if (!deck) drawDeck = () => {};
   app.replaceChildren(...[
-    h('div.top', {}, !song && h('button.accent.back', { onclick: () => open(null) }, '‹ Sessions'),
+    h('div.top', {}, tab === 'tuner' && h('button.accent.back', { onclick: () => song ? showTab('record') : open(null) }, song ? '‹ Reels' : '‹ Sessions'),
       song ? h('button.songname.serif', { 'aria-label': `${song.title}. Name and details`, onclick: () => songSheet(song) }, h('span', {}, song.title), h('i', {}, '▾')) : h('span.songname.serif', {}, 'Tuner')),
-    tab === 'record' ? [h('div.machine.face', {}, deck.face, clickLamp(song)), h('div.machine.base', {}, deck.keys, take && soundDials(take)), deck.wave]
+    tab === 'record' ? [h('div.machine.face', {}, deck.face, clickLamp(song)), h('div.machine.base', {}, deck.keys, soundDials(take)), deck.wave]
       : deck ? deck.slim : h('div.machine.strobes', {}, strobing.face),
     h('main.panel', {}, { record: recordPanel, takes: takesPanel, tracks: tracksPanel, lyrics: lyricsPanel, tuner: tunerPanel }[tab](song, take)),
-    song && h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': (tab === 'tracks' ? 'record' : tab) === id ? 'page' : false, onclick: () => { if (id === 'sessions') open(null); else if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label)))].flat().filter(Boolean));
+    song && h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': (['tracks', 'tuner'].includes(tab) ? 'record' : tab) === id ? 'page' : false, onclick: () => { if (id === 'sessions') open(null); else if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label)))].flat().filter(Boolean));
   drawDeck();
 }
 const clickTempo = song => song?.bpm || prefs.bpm;
@@ -490,13 +490,14 @@ function dial(label, value, { min, max, step, home, format, turn, settle }) {
   show();
   return h('div.dial', {}, knob, back);
 }
-// Pitch and speed, for the take on the machine.
+// Pitch and speed for the take on the machine, once there is one, and the way to the tuner.
 function soundDials(take) {
   const on = player;
   return h('div.dials', {},
-    dial('Pitch', on.semitones, { min: -12, max: 12, step: 1, home: 0, settle: v => on.setPitch(v),
+    take && dial('Pitch', on.semitones, { min: -12, max: 12, step: 1, home: 0, settle: v => on.setPitch(v),
       format: v => v ? `${v > 0 ? '+' : '−'}${Math.abs(v)}${take.key ? ` · ${keyName(shiftKey(take.key, v))}` : ''}` : 'Normal' }),
-    dial('Speed', on.speed, { min: 0.5, max: 1.5, step: 0.05, home: 1, turn: v => on.setSpeed(v), format: v => `${Math.round(v * 100)}%` }));
+    take && dial('Speed', on.speed, { min: 0.5, max: 1.5, step: 0.05, home: 1, turn: v => on.setSpeed(v), format: v => `${Math.round(v * 100)}%` }),
+    h('button.totuner', { onclick: () => showTab('tuner') }, strobeArt(), 'Tuner'));
 }
 
 // ---- Song ----

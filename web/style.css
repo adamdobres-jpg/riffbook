@@ -132,7 +132,7 @@ input.fader[type=range]::-moz-range-thumb { width: 24px; height: 38px; border-ra
 .behind { position: fixed; inset: 0; max-width: 640px; margin: auto; padding: 0 16px; filter: blur(3.5px); }
 .behind .top { background: none; }
 .behind .tabbar { position: absolute; }
-.shade { position: fixed; inset: 0; z-index: 5; display: grid; place-items: end center; padding: calc(env(safe-area-inset-top) + 16px) 20px calc(env(safe-area-inset-bottom) + 16px); background: #1a0f0840; }
+.shade { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: calc(env(safe-area-inset-top) + 16px) 20px calc(env(safe-area-inset-bottom) + 16px); background: #1a0f0840; }
 .popup { position: relative; width: 100%; max-width: 420px; max-height: 100%; overflow: auto; overscroll-behavior: contain; padding: 18px 18px 6px; border-radius: 20px; background: var(--bg); box-shadow: 0 18px 50px #0009, inset 0 1px 0 #fff3; }
 .arrive { animation: arrive .25s ease-out; }
 @keyframes arrive { from { opacity: 0; transform: translateY(14px) scale(.97); } }
@@ -196,10 +196,14 @@ input.fader[type=range]::-moz-range-thumb { width: 24px; height: 38px; border-ra
 .slim canvas { height: 34px; background: var(--card); border-radius: 6px; box-shadow: inset 0 1px 4px #3a240f40; }
 .slim .row { font-size: 13px; line-height: 1.2; margin-top: 4px; }
 .slim .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.totuner { flex: none; width: 74px; margin: -4px -6px -5px auto; border-left: 1px solid #0003; padding-left: 6px; font-size: 12px; font-weight: 600; line-height: 1.1; }
+.totuner:first-child { width: 100%; margin-right: 0; border: 0; padding: 0; }
+.minidisc svg { display: block; width: 42px; height: 42px; margin: 0 auto 2px; filter: drop-shadow(0 2px 2px #0007); transition: transform .1s; }
+.totuner:active svg { transform: scale(.94); }
 .dials { display: flex; padding: 7px 10px 9px; color: var(--capink); border-top: 1px solid var(--edge); box-shadow: inset 0 1px 0 #fff6; background: repeating-linear-gradient(0deg, #fff1 0 1px, #0000 1px 3px), linear-gradient(var(--metal), var(--shine)); }
 :root[data-finish=silver] .dials { color: #23282a; }
-.dial { flex: 1; display: flex; align-items: center; gap: 10px; padding-left: 8px; }
-.dial + .dial { border-left: 1px solid #0003; padding-left: 16px; }
+.dial { flex: 1; display: flex; align-items: center; gap: 7px; padding-left: 0; }
+.dial + .dial { border-left: 1px solid #0003; padding-left: 8px; }
 .knob { flex: none; width: 46px; height: 46px; padding: 4px; border-radius: 50%; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   background: repeating-conic-gradient(from -136deg, currentColor 0 2deg, #0000 2deg 27deg); position: relative; }
 .knob::before { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--metal); }
@@ -208,6 +212,7 @@ input.fader[type=range]::-moz-range-thumb { width: 24px; height: 38px; border-ra
 .reading { flex: 1; text-align: left; line-height: 1.15; }
 .reading span { display: block; font-size: 12px; font-weight: 600; letter-spacing: .04em; opacity: .75; }
 .reading b { font-size: 15px; font-weight: 600; white-space: nowrap; }
+@media (max-width: 374px) { .dial { gap: 5px; } .dial + .dial { padding-left: 5px; } .reading b { display: block; font-size: 13px; white-space: normal; } .totuner:not(:first-child) { width: 60px; } }
 .reading.on b { color: #a8380a; }
 :root[data-finish=black] .reading.on b { color: #ffa25c; }
 .loose { flex-wrap: wrap; column-gap: 20px; row-gap: 0; }
