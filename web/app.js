@@ -13,7 +13,7 @@ const SECTIONS = {
   bridge: ['Bridge', '#8d5b8a'], solo: ['Solo', '#c4503a'], outro: ['Outro', '#9b7b5a'], keeper: ['Keeper', '#64902f'],
 };
 const app = document.getElementById('app');
-const state = { songs: [], takes: [], listening: new Set(), song: null, take: null, tab: 'record', editing: false, search: '' };
+const state = { songs: [], takes: [], listening: new Set(), home: true, song: null, take: null, tab: 'record', editing: false, search: '' };
 const prefs = { click: false, bpm: 100, beats: 4, bars: 1, keepGoing: false, a4: 440, finish: 'cream', backing: 1.6, natural: true, ...JSON.parse(localStorage.getItem('prefs') || '{}') };
 const savePrefs = () => localStorage.setItem('prefs', JSON.stringify(prefs));
 const dress = () => { document.documentElement.dataset.finish = prefs.finish; };
@@ -76,9 +76,10 @@ function sheet(title, build, onClose) {
 
 const saveSong = song => { song.updated = Date.now(); return db.put('songs', song).catch(failed); };
 const saveTake = take => db.put('takes', take).catch(failed);
-const UNTITLED = /^Untitled Song( \d+)?$/;
+// What people see called a session is a song in the code and in storage.
+const UNTITLED = /^(Untitled Song|Session)( \d+)?$/;
 function blankSong(title) {
-  for (let n = 1; !title; n++) { const name = `Untitled Song${n > 1 ? ` ${n}` : ''}`; if (!state.songs.some(s => s.title === name)) title = name; }
+  for (let n = 1; !title; n++) { const name = `Session ${n}`; if (!state.songs.some(s => s.title === name)) title = name; }
   return { id: crypto.randomUUID(), title, created: Date.now(), lyrics: '', key: null, bpm: null, beats: 4, capo: 0 };
 }
 async function addSong(title) {
@@ -245,14 +246,44 @@ async function makeBackup() {
   return new File(zip(files), `Songreel backup ${new Date().toLocaleDateString('en-CA')}.zip`, { type: 'application/zip' });
 }
 
+// ---- Opening screen ----
+
+const recent = () => { const last = s => Math.max(s.updated || s.created, ...takesIn(s.id).map(t => t.created)); return state.songs.map(s => [s, last(s)]).sort((a, b) => b[1] - a[1]); };
+// One that was started and left with nothing in it.
+const untouched = s => UNTITLED.test(s.title) && !s.lyrics.trim() && !s.key && !s.bpm && !s.capo && !takesIn(s.id).length;
+function goHome({ step = true } = {}) {
+  if (active) return;
+  writer?.abandon();
+  writer = null;
+  stopTuner();
+  player?.close();
+  player = null;
+  if (step && !state.home) history.pushState({ home: true }, '');
+  Object.assign(state, { home: true, song: null, take: null, tab: 'record', editing: false });
+  render();
+  scrollTo(0, 0);
+}
+function homePage() {
+  const spools = reels(), sessions = recent().filter(([s]) => !untouched(s)), loose = takesIn(null);
+  drawDeck = () => spools.show(0, 0);
+  const slot = (title, facts, go) => h('button.slot', { onclick: go }, icon(TAB_ICONS.record), h('span.grow', {}, h('b', {}, title), h('span.soft', {}, facts.filter(Boolean).join('  ·  '))), h('span.accent', { 'aria-hidden': 'true' }, '›'));
+  const count = n => n && `${n} take${n > 1 ? 's' : ''}`;
+  return [h('div.top', {}, menuButton()),
+    h('main.home', {}, h('h1.brand', {}, 'Songreel'), h('div.machine', {}, spools),
+      h('button.primary.start', { onclick: newSession }, 'New session'),
+      sessions.length > 0 && [h('h2', {}, 'Recent sessions'), h('div.slots', {}, sessions.slice(0, 5).map(([s, last]) => slot(s.title, [when(last), count(takesIn(s.id).length), s.key && keyName(s.key)], () => open(s.id))))],
+      sessions.length > 5 && h('button.accent.all', { onclick: menu }, 'All sessions'),
+      loose.length > 0 && [h('h2', {}, 'Not in a session'), h('div.slots', {}, slot('Ideas', [when(Math.max(...loose.map(t => t.created))), count(loose.length)], () => open(null)))])];
+}
+
 // ---- Pages ----
 // Record is the tape machine and little else. The other tabs have the page to themselves, with a slim player
 // on top, and songs slide in from the left. The tracks page has no tab: it opens from the machine.
 
 let active = false, player = null, writer = null, drawDeck = () => {};
-const TABS = { record: 'Record', takes: 'Takes', pitch: 'Pitch/Speed', lyrics: 'Lyrics', tuner: 'Tuner' };
+const TABS = { record: 'Record', takes: 'Takes', lyrics: 'Lyrics', tuner: 'Tuner' };
 const TAB_ICONS = {
-  record: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4M12 3.5V10M4.6 16.2l5.7-3.2M19.4 16.2l-5.7-3.2', takes: 'M4 6h16M4 12h16M4 18h10', pitch: 'M6 3v18M12 3v18M18 3v18M3.5 8h5M9.5 15h5M15.5 6h5',
+  record: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4M12 3.5V10M4.6 16.2l5.7-3.2M19.4 16.2l-5.7-3.2', takes: 'M4 6h16M4 12h16M4 18h10',
   lyrics: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', tuner: 'M12 21v-7M12 14a5 5 0 0 1-5-5V3M12 14a5 5 0 0 0 5-5V3',
 };
 function icon(path) { const el = h('span.icon', { 'aria-hidden': 'true' }); el.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`; return el; }
@@ -262,10 +293,8 @@ function open(songId, takeId, { tab = ['tracks', 'tuner'].includes(state.tab) ? 
   writer?.abandon();
   writer = null;
   songId = findSong(songId) ? songId : null;
-  if (step && songId !== state.song) history.pushState({ song: songId }, '');
-  Object.assign(state, { song: songId, take: findTake(takeId)?.id ?? takesIn(songId)[0]?.id ?? null, editing: false });
-  prefs.last = songId;
-  savePrefs();
+  if (step && (state.home || songId !== state.song)) history.pushState({ song: songId }, '');
+  Object.assign(state, { home: false, song: songId, take: findTake(takeId)?.id ?? takesIn(songId)[0]?.id ?? null, editing: false });
   showTab(tab);
   scrollTo(0, 0);
 }
@@ -279,21 +308,23 @@ function showTab(tab) {
 }
 addEventListener('popstate', event => {
   document.querySelectorAll('dialog').forEach(d => d.close());
-  if (!active) open(event.state?.song ?? null, null, { step: false });
+  if (active) return;
+  if (event.state && !event.state.home) open(event.state.song, null, { step: false }); else goHome({ step: false });
 });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && state.tab === 'tuner') showTab('record'); });
 
 function render() {
+  if (state.home) { app.replaceChildren(...homePage()); return drawDeck(); }
   const song = findSong(state.song), take = findTake(state.take);
   if (player?.take !== take) { player?.close(); player = take ? new Player(take, () => drawDeck()) : null; }
   const tab = state.tab, deck = tab === 'tuner' ? null : tapeDeck(take, tab !== 'record');
   if (!deck) drawDeck = () => {};
   app.replaceChildren(...[
-    h('div.top', {}, menuButton(), h('button.songname.serif', { 'aria-label': `${song?.title || 'Ideas'}. Change song`, onclick: menu }, h('span', {}, song?.title || 'Ideas'), h('i', {}, '▾')),
-      h('button.accent.plus', { 'aria-label': 'New song', onclick: newSong }, '+')),
-    tab === 'record' ? [h('div.machine.face', {}, deck.face, clickLamp(song)), h('div.machine.base', {}, deck.keys), deck.wave]
+    h('div.top', {}, menuButton(), h('button.songname.serif', { 'aria-label': `${song?.title || 'Ideas'}. Change session`, onclick: menu }, h('span', {}, song?.title || 'Ideas'), h('i', {}, '▾')),
+      h('button.accent.plus', { 'aria-label': 'New session', onclick: newSession }, '+')),
+    tab === 'record' ? [h('div.machine.face', {}, deck.face, clickLamp(song)), h('div.machine.base', {}, deck.keys, take && soundDials(take)), deck.wave]
       : deck ? deck.slim : h('div.machine.strobes', {}, strobing.face),
-    h('main.panel', {}, { record: recordPanel, takes: takesPanel, tracks: tracksPanel, pitch: pitchPanel, lyrics: lyricsPanel, tuner: tunerPanel }[tab](song, take)),
+    h('main.panel', {}, { record: recordPanel, takes: takesPanel, tracks: tracksPanel, lyrics: lyricsPanel, tuner: tunerPanel }[tab](song, take)),
     h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': (tab === 'tracks' ? 'record' : tab) === id ? 'page' : false, onclick: () => { if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label)))].flat());
   drawDeck();
 }
@@ -321,11 +352,10 @@ function menu() {
   const list = h('nav'), count = id => String(takesIn(id).length || '');
   const draw = () => {
     const q = state.search.trim().toLowerCase(), has = (...t) => t.some(x => x.toLowerCase().includes(q));
-    const activity = s => Math.max(s.updated, ...state.takes.filter(t => t.songId === s.id).map(t => t.created));
-    const songs = state.songs.filter(s => !q || has(s.title, s.lyrics)).sort((a, b) => activity(b) - activity(a)), takes = q ? state.takes.filter(t => has(t.title, t.notes)) : [];
+    const songs = recent().map(([s]) => s).filter(s => q ? has(s.title, s.lyrics) : s.id === state.song || !untouched(s)), takes = q ? state.takes.filter(t => has(t.title, t.notes)) : [];
     list.replaceChildren(...[
-      !q && link('Ideas', () => open(null), !state.song, count(null)), !q && link('+ New song', newSong),
-      songs.length && h('h2', {}, 'Songs'), songs.map(s => link(s.title, () => open(s.id), state.song === s.id, count(s.id))),
+      !q && link('Opening screen', goHome, state.home), !q && link('+ New session', newSession), !q && link('Ideas', () => open(null), !state.home && !state.song, count(null)),
+      songs.length && h('h2', {}, 'Sessions'), songs.map(s => link(s.title, () => open(s.id), state.song === s.id, count(s.id))),
       takes.length && h('h2', {}, 'Takes'), takes.map(t => link(t.title, () => open(t.songId, t.id, { tab: 'takes' }), false, findSong(t.songId)?.title || 'Ideas')),
       q && !songs.length && !takes.length && h('p.soft', { style: 'padding:14px 10px' }, 'Nothing found. Try another word.')].flat().filter(Boolean));
   };
@@ -360,9 +390,9 @@ function installNote(dismiss) {
     h('p.soft', {}, 'Tap Safari’s Share button, then Add to Home Screen, and open it from there. Recordings made here in Safari stay in Safari, and Safari may clear them.'),
     dismiss && h('button.accent', { onclick: dismiss }, 'Got it'));
 }
-async function newSong() {
-  const title = await ask('New song', { text: 'Give it a title, or leave this empty and name it later.', field: '', actions: [['Create', true]] });
-  if (title !== null) open((await addSong(title)).id, null, { tab: 'lyrics' });
+// Starts straight away, with a number for a name. An untouched one is used again, so they don't pile up.
+async function newSession() {
+  open((state.songs.find(untouched) || await addSong()).id, null, { tab: 'record' });
 }
 function settings() {
   let backup = null, busy = false;
@@ -415,6 +445,53 @@ function clickSheet(songId) {
   }, render);
 }
 
+// A small dial. Drag it to turn it, or tap its left or right side for one step. Tap the reading to put it back.
+// turn(value) runs as it moves, and settle(value) once it has stopped.
+function dial(label, value, { min, max, step, home, format, turn, settle }) {
+  let drag = null, wait;
+  const knob = h('div.knob', { role: 'slider', tabIndex: 0, 'aria-label': label, 'aria-valuemin': min, 'aria-valuemax': max }, h('i'));
+  const reading = h('b.nums'), back = h('button.reading', { onclick: () => set(home) }, h('span', {}, label), reading);
+  const show = () => {
+    knob.firstChild.style.rotate = `${((value - min) / (max - min) - 0.5) * 270}deg`;
+    knob.setAttribute('aria-valuenow', value);
+    knob.setAttribute('aria-valuetext', reading.textContent = format(value));
+    back.setAttribute('aria-label', `${label}, ${format(value)}${value === home ? '' : '. Put back to normal'}`);
+    back.classList.toggle('on', value !== home);
+  };
+  const set = to => {
+    to = Math.min(max, Math.max(min, +(Math.round(to / step) * step).toFixed(4)));
+    if (to === value) return;
+    value = to;
+    show();
+    turn?.(value);
+    clearTimeout(wait);
+    if (settle) wait = setTimeout(() => settle(value), 250);
+  };
+  knob.addEventListener('pointerdown', e => { knob.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, from: value, moved: false }; });
+  knob.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const by = e.clientX - drag.x + drag.y - e.clientY;
+    if (Math.abs(by) > 5) drag.moved = true;
+    if (drag.moved) set(drag.from + by / 150 * (max - min));
+  });
+  knob.addEventListener('pointerup', e => {
+    if (drag && !drag.moved) { const box = knob.getBoundingClientRect(); set(value + (e.clientX < box.left + box.width / 2 ? -step : step)); }
+    drag = null;
+  });
+  knob.addEventListener('pointercancel', () => { drag = null; });
+  knob.addEventListener('keydown', e => { const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (by) { e.preventDefault(); set(value + by * step); } });
+  show();
+  return h('div.dial', {}, knob, back);
+}
+// Pitch and speed, for the take on the machine.
+function soundDials(take) {
+  const on = player;
+  return h('div.dials', {},
+    dial('Pitch', on.semitones, { min: -12, max: 12, step: 1, home: 0, settle: v => on.setPitch(v),
+      format: v => v ? `${v > 0 ? '+' : '−'}${Math.abs(v)}${take.key ? ` · ${keyName(shiftKey(take.key, v))}` : ''}` : 'Normal' }),
+    dial('Speed', on.speed, { min: 0.5, max: 1.5, step: 0.05, home: 1, turn: v => on.setSpeed(v), format: v => `${Math.round(v * 100)}%` }));
+}
+
 // ---- Song ----
 
 function lyricSheet(source) {
@@ -433,24 +510,23 @@ function saveLyrics(song) {
     draft = null;
     state.songs.push(song);
     // The take stays on the machine, so it can go on playing while the words are written.
-    state.song = prefs.last = song.id;
-    savePrefs();
+    state.song = song.id;
     history.pushState({ song: song.id }, '');
     document.querySelector('.songname span').textContent = song.title;
   }
   // Someone may have deleted it while the last words were still being saved.
   if (findSong(song.id)) saveSong(song);
 }
-// For a song that began as loose words: a way to name it, and to bring along the idea it was written to.
+// A way to name a session, and to bring along the idea its words were written to.
 function looseEnds(song, take) {
   return findSong(song.id) && [UNTITLED.test(song.title) && h('button.accent', { onclick: async () => {
-    const title = await ask('Name this song', { field: '', actions: [['Save', true]] });
+    const title = await ask('Name this session', { field: '', actions: [['Save', true]] });
     if (title) { song.title = title; saveSong(song); render(); }
-  } }, 'Name this song'),
+  } }, 'Name this session'),
   take && !take.songId && h('button.accent', { onclick: async () => { const { title } = take; await moveTake(take, song.id); render(); toast(`“${title}” is now in ${song.title}.`); } }, `Add “${take.title}” to it`)].filter(Boolean);
 }
 function lyricsPanel(song, take) {
-  // In Ideas there is a blank page ready. It becomes a song when the first words arrive.
+  // In Ideas there is a blank page ready. It becomes a session when the first words arrive.
   song ??= draft ??= blankSong();
   const flip = h('button.accent', { onclick: () => { if (state.editing) saveLyrics(song); state.editing = !state.editing; render(); } }, state.editing ? 'Done' : 'Edit');
   if (!state.editing) return [findSong(song.id) && h('div.row.loose', {}, songFacts(song), looseEnds(song, take)), lyricMic(song), song.lyrics.trim() ? [h('div.row.head', {}, h('h2.grow', {}, 'Lyrics'), shareButton(() => shareSheet(take, song)), flip), lyricSheet(song.lyrics)]
@@ -505,20 +581,20 @@ function lyricMic(song) {
 async function deleteSong(song) {
   const count = takesIn(song.id).length;
   const choice = await ask(`Delete “${song.title}”?`, count
-    ? { text: 'The lyrics will be deleted either way.', actions: [['Delete song, keep its takes in Ideas', 'keep'], ['Delete song and its takes', 'all', 'danger']] }
-    : { text: 'This can’t be undone.', actions: [['Delete song', 'all', 'danger']] });
+    ? { text: 'The lyrics will be deleted either way.', actions: [['Delete session, keep its takes in Ideas', 'keep'], ['Delete session and its takes', 'all', 'danger']] }
+    : { text: 'This can’t be undone.', actions: [['Delete session', 'all', 'danger']] });
   if (!choice) return;
   try {
     for (const take of takesIn(song.id).reverse()) await (choice === 'keep' ? moveTake(take, null) : removeTake(take));
     await db.deleteSong(song.id);
     state.songs = state.songs.filter(s => s !== song);
-    open(null, null, { tab: 'takes' });
+    goHome();
   } catch (error) { failed(error); }
 }
 function songSheet(song) {
-  sheet('Song details', draw => {
+  sheet('Session details', draw => {
     const set = change => { Object.assign(song, change); saveSong(song); draw(); };
-    return [h('input.title', { type: 'text', value: song.title, 'aria-label': 'Song title', onchange: e => { song.title = e.target.value.trim() || 'Untitled Song'; saveSong(song); } }),
+    return [h('input.title', { type: 'text', value: song.title, 'aria-label': 'Session title', onchange: e => { song.title = e.target.value.trim() || blankSong().title; saveSong(song); } }),
       keyPicker(song.key, key => set({ key })),
       stepper('Capo', song.capo, 0, 11, 1, capo => set({ capo }), v => v ? `Fret ${v}` : 'None'),
       song.capo > 0 && song.key && h('p.soft', {}, `Sounds in ${keyName(song.key)}. Play ${keyName(shiftKey(song.key, -song.capo))} shapes.`),
@@ -526,8 +602,8 @@ function songSheet(song) {
       stepper('Beats per bar', song.beats || 4, 2, 12, 1, beats => set({ beats })),
       h('div.row', {}, h('span.grow', {}, 'Transpose'), h('button.accent', { onclick: () => set(transposeSong(song, -1)) }, 'Down'), h('button.accent', { style: 'padding:0 12px', onclick: () => set(transposeSong(song, 1)) }, 'Up')),
       shareButton(e => { e.target.closest('dialog').close(); shareSheet(findTake(state.take), song); }), h('br'),
-      h('button.accent', { onclick: () => pickFiles(song.id) }, 'Import audio into this song'), h('br'),
-      h('button.danger', { onclick: e => { e.target.closest('dialog').close(); deleteSong(song); } }, 'Delete song')];
+      h('button.accent', { onclick: () => pickFiles(song.id) }, 'Import audio into this session'), h('br'),
+      h('button.danger', { onclick: e => { e.target.closest('dialog').close(); deleteSong(song); } }, 'Delete session')];
   }, () => { if (findSong(song.id)) render(); });
 }
 
@@ -720,8 +796,9 @@ async function saveEdit(take, edit, replace) {
 
 function takesPanel(song, take) {
   const takes = takesIn(song?.id);
-  if (!takes.length) return [songFacts(song), h('div.empty', {}, h('b', {}, song ? 'No takes yet' : 'Catch the first one'), song ? 'Press Record. Your lyrics stay on screen while you sing.' : 'Your recordings line up here. Sort them into songs later.')].filter(Boolean);
-  return [songFacts(song), h('div.card', {}, takes.map(t => {
+  const details = song && h('div.row.loose', {}, songFacts(song), looseEnds(song, take));
+  if (!takes.length) return [details, h('div.empty', {}, h('b', {}, song ? 'No takes yet' : 'Catch the first one'), song ? 'Press Record. Your lyrics stay on screen while you sing.' : 'Your recordings line up here. Sort them into sessions later.')].filter(Boolean);
+  return [details, h('div.card', {}, takes.map(t => {
     const here = t === take, facts = [when(t.created), state.listening.has(t.id) ? 'Listening…' : [t.key && keyName(t.key), t.bpm && `${t.bpm} BPM`, layersOf(t).length && `${layersOf(t).length + 1} layers`]].flat().filter(Boolean);
     return h(`div.take.row${here ? '.here' : ''}`, {},
       h('button.item.grow', { 'aria-current': String(here), onclick: () => { if (!here) { state.take = t.id; render(); } } },
@@ -747,18 +824,18 @@ function takeSheet(take) {
     const move = h('select', { onchange: async e => {
       let to = e.target.value || null;
       if (to === 'new') {
-        const title = await ask('Start a song', { field: '', actions: [['Create', true]] });
+        const title = await ask('Start a session', { text: 'Give it a name, or leave this empty and name it later.', field: '', actions: [['Create', true]] });
         if (title === null) return draw();
         to = (await addSong(title)).id;
       }
       await moveTake(take, to);
       open(to, take.id);
       draw();
-    } }, h('option', { value: '' }, 'Ideas'), state.songs.map(s => h('option', { value: s.id, selected: s.id === take.songId }, s.title)), h('option', { value: 'new' }, 'New song…'));
+    } }, h('option', { value: '' }, 'Ideas'), state.songs.map(s => h('option', { value: s.id, selected: s.id === take.songId }, s.title)), h('option', { value: 'new' }, 'New session…'));
     return [h('input.title', { type: 'text', value: take.title, 'aria-label': 'Take title', onchange: e => { take.title = e.target.value.trim() || 'Untitled'; saveTake(take); } }),
       state.listening.has(take.id) ? h('div.row.line.soft', {}, 'Listening for key and tempo…') : [keyPicker(take.key, key => { take.key = key; saveTake(take); }),
         take.bpm ? tempoControls(take.bpm, bpm => { take.bpm = bpm; saveTake(take); draw(); }) : h('button.accent', { onclick: () => { take.bpm = 100; saveTake(take); draw(); } }, 'Set tempo')],
-      h('label.row.line', {}, 'Song', move),
+      h('label.row.line', {}, 'Session', move),
       h('textarea', { rows: 3, value: take.notes, placeholder: 'Notes: tuning, voicing, what to fix', 'aria-label': 'Notes', oninput: e => { take.notes = e.target.value; saveTake(take); } })];
   }, () => { if (findTake(take.id)) render(); });
 }
@@ -766,16 +843,6 @@ const needTake = what => h('div.empty', {}, h('b', {}, 'No tape on the machine')
 const tracksPanel = (song, take) => [h('button.accent', { onclick: () => showTab('record') }, '‹ Tape machine'),
   take ? layerCard(take) : needTake('then stack harmonies and parts on it')];
 
-function pitchPanel(song, take) {
-  if (!take) return needTake('then change its pitch or slow it down');
-  const setSpeed = v => { player.setSpeed(v); slider.value = v; speed.textContent = `${Math.round(v * 100)}%`; };
-  const speed = h('button.nums.accent', { style: 'width:56px;flex:none;text-align:right', 'aria-label': 'Back to normal speed', onclick: () => setSpeed(1) }, `${Math.round(player.speed * 100)}%`);
-  const slider = h('input', { type: 'range', min: 0.5, max: 1.5, step: 0.05, value: player.speed, 'aria-label': 'Speed', oninput: e => setSpeed(+e.target.value) });
-  const pitch = h('div');
-  const drawPitch = n => pitch.replaceChildren(stepper('Pitch', n, -12, 12, 1, v => { player.setPitch(v); drawPitch(v); }, v => v ? `${v > 0 ? '+' : '−'}${Math.abs(v)}${take.key ? `, ${keyName(shiftKey(take.key, v))}` : ''}` : 'As recorded'));
-  drawPitch(player.semitones);
-  return [h('div.card.roomy', {}, pitch, h('div.row.line', {}, 'Speed', slider, speed))];
-}
 function layerCard(take) {
   const layers = layersOf(take);
   const changed = () => { saveTake(take); player.load(); };
@@ -996,9 +1063,7 @@ try {
   // The machine is lettered on a canvas, which can't wait for a font by itself.
   await Promise.race([Promise.all(['700 11px Jost', '20px Yellowtail'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 1500))]).catch(() => {});
   [state.songs, state.takes] = await Promise.all([db.all('songs'), db.all('takes')]);
-  state.song = findSong(prefs.last) ? prefs.last : null;
-  state.take = takesIn(state.song)[0]?.id ?? null;
-  history.replaceState({ song: state.song }, '');
+  history.replaceState({ home: true }, '');
   render();
   for (const take of state.takes) for (const layer of layersOf(take).filter(l => l.recording)) {
     layer.duration = (await int16Of(layer.id)).length / layer.sampleRate;
@@ -1010,10 +1075,8 @@ try {
     take.recording = false;
     if (take.duration < 0.5) { await removeTake(take); continue; }
     await saveTake(take);
-    state.song = take.songId || null;
-    state.take = take.id;
     listen(take);
-    toast(`${take.title} was cut off last time. It’s been recovered.`);
+    toast(`${take.title} was cut off last time. It’s been recovered, in ${findSong(take.songId)?.title || 'Ideas'}.`);
   }
   render();
 } catch (error) {
