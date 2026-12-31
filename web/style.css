@@ -127,20 +127,19 @@ input.fader[type=range]::-moz-range-thumb { width: 24px; height: 38px; border-ra
 .air .soft { margin: 8px 4px 0; font-size: 14px; }
 .partial { font-size: 20px; color: var(--soft); margin: 10px 4px 0; }
 .partial:empty { display: none; }
-/* The side menu */
-.menu { width: 44px; padding: 0 9px !important; display: flex; flex-direction: column; justify-content: center; gap: 5px; margin-left: -9px; }
-.menu i { height: 2.5px; border-radius: 2px; background: var(--accent); }
-.drawer { margin: 0; height: 100dvh; max-height: none; width: min(320px, 84vw); border-radius: 0 20px 20px 0; flex-direction: column; gap: 14px; padding: calc(env(safe-area-inset-top) + 18px) 14px calc(env(safe-area-inset-bottom) + 14px); }
-.drawer[open] { display: flex; animation: slide .2s ease-out; }
-@keyframes slide { from { transform: translateX(-100%); } }
-@media (prefers-reduced-motion: reduce) { .drawer[open] { animation: none; } }
-.drawer .brand { font: 400 40px/1.1 Yellowtail, cursive; color: var(--accent); padding: 0 10px; outline: 0; }
-.drawer .primary { background: var(--record); color: #fff; flex: none; }
-.drawer nav { flex: 1; overflow: auto; }
-.drawer h2 { font-size: 15px; color: var(--soft); margin: 14px 10px 4px; }
 .link { display: flex; align-items: center; width: 100%; text-align: left; padding: 0 10px; border-radius: 10px; min-height: 46px; gap: 10px; overflow-wrap: anywhere; }
-.link[aria-current=page] { background: color-mix(in srgb, var(--accent) 16%, var(--bg)); font-weight: 600; }
-.tools { border-top: 1px solid var(--line); padding-top: 8px; display: grid; grid-template-columns: 1fr 1fr; }
+/* The start page */
+.start { text-align: center; padding: calc(env(safe-area-inset-top) + 34px) 0 10px; }
+.brand { font: 400 58px/1.1 Yellowtail, cursive; color: var(--accent); margin: 0 0 26px; }
+.newsession { width: 100%; min-height: 76px; font-size: 23px; }
+.first { text-align: center; padding: 18px 12px; font-size: 17px; }
+.moresessions { width: 100%; min-height: 56px; font-weight: 600; }
+.tools { display: flex; justify-content: space-around; border-top: 1px solid var(--line); margin-top: 22px; padding-top: 8px; }
+.tools button { padding: 0 8px; font-weight: 500; }
+.go { font-size: 24px; }
+.back { font-weight: 500; white-space: nowrap; }
+.options { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
+.option { padding: 0 14px; font-size: 15px; font-weight: 500; color: var(--soft); border: 1px solid var(--line); border-radius: 22px; }
 .finishes { display: grid; gap: 4px; }
 .finishes button { display: flex; align-items: center; gap: 12px; padding: 4px 8px; border-radius: 10px; }
 .finishes i { width: 46px; height: 30px; border-radius: 5px; border: 1px solid #0006; }
@@ -156,7 +155,6 @@ input.fader[type=range]::-moz-range-thumb { width: 24px; height: 38px; border-ra
 .songname { flex: 1; display: flex; justify-content: center; align-items: center; gap: 6px; font-size: 21px; text-align: center; }
 .songname span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .songname i { font: 14px sans-serif; color: var(--accent); }
-.plus { width: 44px; font-size: 34px; font-weight: 300; line-height: 44px; text-align: right; }
 .machine.face { border-radius: 10px 10px 0 0; box-shadow: none; }
 .machine.base { border-radius: 0 0 10px 10px; }
 .machine.face, .machine.base { position: relative; margin-inline: -10px; }
@@ -187,7 +185,6 @@ input.fader[type=range]::-moz-range-thumb { width: 24px; height: 38px; border-ra
 .slim canvas { height: 34px; background: var(--card); border-radius: 6px; box-shadow: inset 0 1px 4px #3a240f40; }
 .slim .row { font-size: 13px; line-height: 1.2; margin-top: 4px; }
 .slim .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.roomy .line { min-height: 76px; font-size: 20px; }
 .loose { flex-wrap: wrap; column-gap: 20px; row-gap: 0; }
 .more { flex: none; width: 44px; text-align: right; letter-spacing: 1px; }
 .panel { display: block; min-height: 45vh; padding-top: 4px; }
@@ -231,7 +228,6 @@ textarea.lyrics { min-height: 40vh; }
 /* A faint grain, so the page reads as paper. */
 body { background-image: repeating-linear-gradient(0deg, #6b4a2208 0 1px, #0000 1px 4px); }
 .wave canvas { background: var(--card); border-radius: 8px; box-shadow: inset 0 1px 4px #3a240f40; }
-.link[aria-current=page] { border-radius: 6px; }
 input[type=text], input[type=search], textarea { border-radius: 8px; }
 .choice { display: block; width: 100%; text-align: left; padding: 11px 0; }
 .choice b, .choice span { display: block; line-height: 1.3; }
