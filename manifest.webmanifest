@@ -1,6 +1,6 @@
 {
-  "name": "Riffbook",
-  "short_name": "Riffbook",
+  "name": "Songreel",
+  "short_name": "Songreel",
   "description": "A voice recorder for songwriters.",
   "start_url": "./",
   "scope": "./",
