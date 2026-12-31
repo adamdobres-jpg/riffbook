@@ -194,7 +194,8 @@ input.fader[type=range]::-moz-range-thumb { width: 24px; height: 38px; border-ra
 .slim canvas { height: 34px; background: var(--card); border-radius: 6px; box-shadow: inset 0 1px 4px #3a240f40; }
 .slim .row { font-size: 13px; line-height: 1.2; margin-top: 4px; }
 .slim .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.line .key { flex: none; width: 76px; height: 54px; margin: 8px 0 14px; }
+.roomy .line { min-height: 76px; font-size: 20px; }
+.loose { flex-wrap: wrap; column-gap: 20px; row-gap: 0; }
 .more { flex: none; width: 44px; text-align: right; letter-spacing: 1px; }
 .panel { display: block; min-height: 45vh; padding-top: 4px; }
 .panel h2:first-child, .head h2 { margin-top: 4px; }
@@ -209,7 +210,7 @@ input.fader[type=range]::-moz-range-thumb { width: 24px; height: 38px; border-ra
 textarea.lyrics { min-height: 40vh; }
 .tabbar { position: fixed; inset: auto 0 0; z-index: 4; display: flex; justify-content: center; padding: 5px 6px calc(env(safe-area-inset-bottom) + 5px); border-top: 1px solid #1d0c04;
   background: linear-gradient(#fff3, #fff0 2px), repeating-linear-gradient(91.5deg, #2a120700 0 6px, #2a120755 7px 8px, #2a120700 11px 17px), repeating-linear-gradient(90.4deg, #0002 0 2px, #0000 3px 9px), linear-gradient(#7a4323, #562b13); box-shadow: 0 -4px 14px #0004; }
-.tabbar button { flex: 1; max-width: 120px; min-height: 54px; font-size: 13px; font-weight: 500; color: #ecd9b8; border-radius: 8px; text-shadow: 0 1px 1px #0008; }
+.tabbar button { flex: 1 0 auto; padding: 0 3px; max-width: 120px; min-height: 54px; font-size: 13px; font-weight: 500; color: #ecd9b8; border-radius: 8px; text-shadow: 0 1px 1px #0008; }
 .icon svg { display: block; width: 25px; height: 25px; margin: 0 auto 2px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .tabbar [aria-current=page] { color: #ffc66b; font-weight: 600; background: #0005; box-shadow: inset 0 1px 4px #0009; text-shadow: 0 0 10px #ff9a3dcc; }
 .tabbar [aria-current=page] svg { filter: drop-shadow(0 0 5px #ff9a3dcc); }
