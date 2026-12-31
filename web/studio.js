@@ -88,7 +88,7 @@ export function openStudio({ take, samples, sections, ui: { h, fit, ask, icon },
     redo.disabled = !future.length;
     let row;
     const mark = edit.marks.find(m => m.id === picked.mark), chips = pick => Object.entries(sections).map(([kind, [label, color]]) => h('button.tool.kind', { style: `--c:${color}`, onclick: () => pick(kind) }, label));
-    if (adding) row = [h('span.say', {}, 'Mark the playhead as'), chips(kind => {
+    if (adding) row = [h('span.say', {}, 'Mark this spot as'), chips(kind => {
       const made = { id: crypto.randomUUID(), kind, time: Math.min(now(), length() - SHORTEST) };
       adding = false;
       change({ ...edit, marks: [...edit.marks, made] }, { mark: made.id });

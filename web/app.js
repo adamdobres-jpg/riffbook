@@ -9,7 +9,7 @@ import { openStudio } from './studio.js';
 import { ALL_KEYS, commonChords, keyName, mix, nextTitle, parseLyrics, resample, shiftKey, spans, toInt16, transposeSong, wavHeader, zip } from './music.js';
 
 const SECTIONS = {
-  intro: ['Intro', '#8a8172'], verse: ['Verse', '#3d8096'], pre: ['Pre', '#6b9a69'], chorus: ['Chorus', '#dd8a1c'],
+  intro: ['Intro', '#8a8172'], verse: ['Verse', '#3d8096'], pre: ['Pre-chorus', '#6b9a69'], chorus: ['Chorus', '#dd8a1c'],
   bridge: ['Bridge', '#8d5b8a'], solo: ['Solo', '#c4503a'], outro: ['Outro', '#9b7b5a'], keeper: ['Keeper', '#64902f'],
 };
 const app = document.getElementById('app');
@@ -45,7 +45,7 @@ function toast(message) {
   document.querySelector('.toast')?.remove();
   const el = h('div.toast', { role: 'status' }, message);
   document.body.append(el);
-  setTimeout(() => el.remove(), 6000);
+  setTimeout(() => el.remove(), Math.max(3000, message.length * 70)); // Longer messages stay for longer.
 }
 const failed = error => { console.error(error); toast('That couldn’t be saved. Your phone may be out of storage.'); };
 
@@ -62,8 +62,9 @@ function ask(title, { text, field, actions }) {
     dialog.showModal();
   });
 }
-function sheet(title, build, onClose) {
-  const body = h('div'), dialog = h('dialog', {}, h('h2', {}, title), body, h('div.actions', {}, h('button.primary', { onclick: () => dialog.close() }, 'Done')));
+function sheet(title, build, onClose, leave = 'Done') {
+  // The heading takes the focus, so the keyboard doesn't jump up over a sheet that opens with a text box.
+  const body = h('div'), dialog = h('dialog', {}, h('h2', { tabIndex: -1, autofocus: true }, title), body, h('div.actions', {}, h('button.primary', { onclick: () => dialog.close() }, leave)));
   dialog.addEventListener('close', () => { dialog.remove(); onClose?.(); });
   const draw = () => body.replaceChildren(...[build(draw)].flat(3).filter(Boolean));
   document.body.append(dialog);
@@ -240,11 +241,13 @@ async function makeBackup() {
 // The tape machine stays put. The tabs change what is underneath it, and songs slide in from the left.
 
 let active = false, player = null, writer = null, drawDeck = () => {};
-const TABS = { takes: 'Takes', tracks: 'Tracks', practice: 'Practice', lyrics: 'Lyrics', tuner: 'Tuner' };
+const TABS = { takes: 'Recordings', tracks: 'Layers', practice: 'Practice', lyrics: 'Lyrics', tuner: 'Tuner' };
 const TAB_ICONS = {
-  takes: 'M4 6h16M4 12h16M4 18h10', tracks: 'M6 3v18M12 3v18M18 3v18M3.5 8h5M9.5 15h5M15.5 6h5', practice: 'M4 13V11a4 4 0 0 1 4-4h9M14 4l3 3-3 3M20 11v2a4 4 0 0 1-4 4H7M10 20l-3-3 3-3',
+  // Reels, a stack of sheets, a metronome, a pencil and a tuning fork.
+  takes: 'M6.5 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8M17.5 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8M6.5 16h11', tracks: 'M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5', practice: 'M9 3h6l4 18H5zM6.3 15h11.4M12 15l6-10',
   lyrics: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', tuner: 'M12 21v-7M12 14a5 5 0 0 1-5-5V3M12 14a5 5 0 0 0 5-5V3',
 };
+const SCISSORS = 'M6 3.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5M6 15.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5M8 7.5L20 18M8 16.5L20 6';
 function icon(path) { const el = h('span.icon', { 'aria-hidden': 'true' }); el.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`; return el; }
 
 // Puts a song on the machine (null is Ideas), with one of its takes threaded.
@@ -285,7 +288,7 @@ function render() {
     h('div.machine.face', {}, deck.face), h('div.machine.base', {}, deck.keys),
     ...(tuning ? [] : [deck.wave,
       h('div.row.facts', {}, song ? h('button.accent', { onclick: () => songSheet(song) }, facts.filter(Boolean).join('  ·  ') + '  ›') : h('span.soft', {}, facts.filter(Boolean).join('  ·  ')),
-        h('button.accent', { onclick: () => clickSheet(song?.id) }, prefs.click ? `Click ${click}` : 'Click off'))]),
+        h('button.accent', { onclick: () => clickSheet(song?.id) }, prefs.click ? `Metronome ${click}` : 'Metronome off'))]),
     h('main.panel', {}, { takes: takesPanel, tracks: tracksPanel, practice: practicePanel, lyrics: lyricsPanel, tuner: tunerPanel }[state.tab](song, take)),
     h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': state.tab === id ? 'page' : false, onclick: () => { if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label))));
   drawDeck();
@@ -381,14 +384,14 @@ const toggle = (label, on, change) => h('label.row.line', {}, h('span.grow', {},
 
 function clickSheet(songId) {
   const song = findSong(songId);
-  sheet('Click', draw => {
+  sheet('Metronome', draw => {
     const set = (k, v) => { prefs[k] = v; savePrefs(); draw(); };
     const setSong = (k, v) => { if (song) { song[k] = v; saveSong(song); draw(); } else set(k, v); };
-    return [toggle('Count me in with a click', prefs.click, v => set('click', v)),
+    return [toggle('Count me in before recording', prefs.click, v => set('click', v)),
       prefs.click && [tempoControls(song?.bpm || prefs.bpm, v => setSong('bpm', v)),
         stepper('Beats per bar', song?.beats || prefs.beats, 2, 12, 1, v => setSong('beats', v)),
         stepper('Count-in bars', prefs.bars, 1, 2, 1, v => set('bars', v)),
-        toggle('Keep clicking while I record', prefs.keepGoing, v => set('keepGoing', v)),
+        toggle('Keep it going while I record', prefs.keepGoing, v => set('keepGoing', v)),
         h('p.soft', {}, 'Only with headphones, or the click ends up in your take.')]];
   }, render);
 }
@@ -405,7 +408,7 @@ function lyricSheet(source) {
   }));
 }
 function lyricsPanel(song, take) {
-  if (!song) return h('div.empty', {}, h('b', {}, 'Lyrics live with a song'), h('p', {}, take ? 'Give this idea a title and start writing.' : 'Start a song to write its words.'), h('br'),
+  if (!song) return h('div.empty', {}, h('b', {}, 'Lyrics belong to a song'), h('p', {}, take ? 'Give this idea a title and start writing.' : 'Start a song to write its words.'), h('br'),
     h('button.primary', { onclick: async () => {
       const title = await ask('New song', { field: '', actions: [['Create', true]] });
       if (title === null) return;
@@ -427,7 +430,7 @@ function lyricsPanel(song, take) {
 }
 // Writes down what you sing or say, underneath what is already there.
 function lyricMic(song) {
-  const partial = h('p.partial.serif', { role: 'status' }), box = h('div.air');
+  const partial = h('p.partial.serif', { role: 'status' }), box = h(song.lyrics.trim() ? 'div.air.compact' : 'div.air');
   const mic = studioMic(() => {
     if (writer) return writer.stop();
     let count = 0;
@@ -597,7 +600,7 @@ function tapeDeck(take, tuning) {
     const time = scrub ?? player.time, playing = !player.audio.paused;
     play.press(playing);
     play.setAttribute('aria-pressed', playing);
-    loopButton.rename(player.loop ? 'Unloop' : loopStart === null ? 'Loop' : 'Loop to');
+    loopButton.rename(player.loop ? 'Unloop' : loopStart === null ? 'Loop' : 'Set end');
     loopButton.press(!!player.loop || loopStart !== null);
     spools.show(time, time / total, player.level, playing);
     player.settling = spools.settling;
@@ -616,7 +619,7 @@ function tapeDeck(take, tuning) {
     c.fillRect(Math.min(x(time), w - 2), 0, 2, hgt);
     now.textContent = precise(time);
     canvas.setAttribute('aria-valuenow', Math.round(time));
-    hint.textContent = loopStart === null ? '' : `Loop starts at ${precise(loopStart)}. Press “Loop to” where it should end.`;
+    hint.textContent = loopStart === null ? '' : `Loop starts at ${precise(loopStart)}. Press “Set end” where it should finish.`;
   }
   const timeAt = e => { const box = canvas.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)) * total; };
   canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); scrub = timeAt(e); draw(); });
@@ -626,7 +629,7 @@ function tapeDeck(take, tuning) {
   canvas.addEventListener('keydown', e => { const by = { ArrowRight: 5, ArrowLeft: -5 }[e.key]; if (by) player.seek(player.time + by); });
   drawDeck = draw;
   return { face: tuning ? strobing.face : spools, keys: h('div.deck', {}, rec, rewind, play, stop, loopButton),
-    wave: take ? h('div.wave', {}, canvas, h('div.row.soft.nums', {}, now, h('span.grow.name', {}, take.title), precise(total), h('button.deep', { onclick: () => deepEdit(take) }, 'Deep edit')), hint)
+    wave: take ? h('div.wave', {}, canvas, h('div.row.soft.nums', {}, now, h('span.grow.name', {}, take.title), precise(total), h('button.deep', { onclick: () => deepEdit(take) }, icon(SCISSORS), 'Deep edit')), hint)
       : h('p.wave.soft', { style: 'text-align:center;padding:14px 0' }, 'Press Record and hum it, strum it or sing it.') };
 }
 
@@ -688,15 +691,34 @@ function takesPanel(song, take) {
       here && h('div.row.acts', {},
         h('button.accent', { 'aria-label': t.favorite ? 'Remove favourite' : 'Favourite', style: 'font-size:22px;width:44px', onclick: () => { t.favorite = !t.favorite; saveTake(t); render(); } }, t.favorite ? '★' : '☆'),
         shareButton(() => shareSheet(t)), h('button.accent', { onclick: () => takeSheet(t) }, 'Details'),
-        h('button.danger', { 'aria-label': 'Delete take', onclick: () => deleteTake(t) }, 'Delete')));
+        h('button.danger', { 'aria-label': 'Delete recording', onclick: () => deleteTake(t) }, 'Delete')),
+      here && !t.songId && h('button.primary.file', { onclick: () => fileSheet(t) }, 'Add to a song'));
   })), h('br'), installNote()].filter(Boolean);
+}
+// Moves an idea into a song, or starts one with it.
+function fileSheet(take) {
+  if (!state.songs.length) return startSong(take);
+  let picked = null;
+  sheet('Add to a song', () => h('div.card', {},
+    [...state.songs].sort((a, b) => b.updated - a.updated).map(s => h('button.choice', { onclick: e => { picked = s.id; e.target.closest('dialog').close(); } }, h('b', {}, s.title))),
+    h('button.choice', { onclick: e => { picked = 'new'; e.target.closest('dialog').close(); } }, h('b.accent', {}, '+ New song'))),
+  () => { if (picked === 'new') startSong(take); else if (picked) putInSong(take, picked); }, 'Cancel');
+}
+async function startSong(take) {
+  const title = await ask('Name your song', { field: '', actions: [['Create', true]] });
+  if (title !== null) putInSong(take, (await addSong(title)).id);
+}
+async function putInSong(take, songId) {
+  await moveTake(take, songId);
+  open(songId, take.id);
+  toast(`Added to “${findSong(songId).title}”.`);
 }
 async function deleteTake(take) {
   if (!await ask(`Delete “${take.title}”?`, { text: 'This can’t be undone.', actions: [['Delete recording', true, 'danger']] })) return;
   try { await removeTake(take); open(state.song); } catch (error) { failed(error); }
 }
 function takeSheet(take) {
-  sheet('Take details', draw => {
+  sheet('Recording details', draw => {
     const move = h('select', { onchange: async e => {
       let to = e.target.value || null;
       if (to === 'new') {
@@ -715,7 +737,7 @@ function takeSheet(take) {
       h('textarea', { rows: 3, value: take.notes, placeholder: 'Notes: tuning, voicing, what to fix', 'aria-label': 'Notes', oninput: e => { take.notes = e.target.value; saveTake(take); } })];
   }, () => { if (findTake(take.id)) render(); });
 }
-const needTake = what => h('div.empty', {}, h('b', {}, 'No tape on the machine'), `Record something, or pick a take, ${what}.`);
+const needTake = what => h('div.empty', {}, h('b', {}, 'Record something first'), `Press Record, ${what}.`);
 const tracksPanel = (song, take) => take ? layerCard(take) : needTake('then stack harmonies and parts on it');
 
 function practicePanel(song, take) {
@@ -726,7 +748,7 @@ function practicePanel(song, take) {
       h('button.row.grow', { style: 'text-align:left', onclick: () => { player.setLoop(null); player.seek(s.start); } }, h('span.dot', { style: `background:${SECTIONS[s.kind][1]}` }), h('span.grow', {}, SECTIONS[s.kind][0]), h('span.soft.nums', {}, clock(s.start))),
       h('button.accent', { 'aria-label': `Loop ${SECTIONS[s.kind][0]}`, onclick: () => { loopStart = null; player.setLoop([s.start, s.end]); } }, 'Loop'),
       h('button.soft', { 'aria-label': `Remove ${SECTIONS[s.kind][0]}`, style: 'width:36px', onclick: () => { take.marks = take.marks.filter(m => m.id !== s.id); saveTake(take); drawSections(); drawDeck(); } }, '✕'))),
-    h('div', { style: 'padding:12px 0' }, h('p.soft', { style: 'margin-bottom:8px' }, 'Mark the playhead as'), sectionChips(kind => {
+    h('div', { style: 'padding:12px 0' }, h('p.soft', { style: 'margin-bottom:8px' }, 'Mark this spot as'), sectionChips(kind => {
       take.marks.push({ id: crypto.randomUUID(), kind, time: player.time }); saveTake(take); drawSections(); drawDeck();
     }))));
   }
@@ -762,8 +784,8 @@ function layerCard(take) {
           render();
         } }, 'Delete layer')]);
     }),
-    h('div.track', {}, h('button.primary', { onclick: () => record(take.songId, take) }, '+ Record a layer'),
-      h('p.soft', { style: 'margin-top:8px' }, layers.length ? 'If a layer sounds early or late, adjust its timing. Headphones with a wire keep time best.' : 'Sing a harmony or add a part while this take plays. Put headphones in first.')));
+    h('div.track', {}, h('button.primary', { onclick: () => record(take.songId, take) }, '+ Record a layer on top'),
+      h('p.soft', { style: 'margin-top:8px' }, layers.length ? 'If a layer sounds early or late, adjust its timing. Headphones with a wire keep time best.' : 'Sing a harmony or play another part while you hear this one. Put headphones in first.')));
 }
 const sectionChips = pick => h('div.chips', {}, Object.entries(SECTIONS).map(([kind, [label, color]]) => h('button', { style: `--c:${color}`, 'data-kind': kind, onclick: () => pick(kind) }, label)));
 
@@ -806,7 +828,7 @@ async function record(songId, over) {
   const screen = h('div.recorder', { role: 'dialog', 'aria-label': 'Recording' },
     h('div.top', {}, h('button.accent', { onclick: discard }, 'Discard'), h('span.songname.serif', {}, h('span', {}, over ? `Layer on ${over.title}` : song?.title || 'New idea')), h('span', { style: 'width:64px' })),
     h('div.machine.face', {}, spools), h('div.machine.base', {}, h('div.deck', {}, lamp, idle('rewind', 'Rewind'), idle('play', 'Play'), stop, idle('loop', 'Loop'))),
-    h('div.row.live', {}, time, wave), beats, warn, over ? backing : chips, song?.lyrics.trim() ? lyricSheet(song.lyrics) : h('div.gap'));
+    h('div.row.live', {}, time, wave), beats, warn, over ? backing : [h('p.soft.cue', {}, 'Tap each part as you reach it'), chips], song?.lyrics.trim() ? lyricSheet(song.lyrics) : h('div.gap'));
   document.body.append(screen);
 
   function draw() {
@@ -881,7 +903,7 @@ async function record(songId, over) {
     if (song && !song.bpm && click) { song.bpm = click.bpm; saveSong(song); }
     listen(take);
     open(songId, take.id, { tab: state.tab === 'lyrics' ? 'lyrics' : 'takes' });
-    if (reason) toast(reason);
+    toast(reason || `Got it! Saved as “${take.title}”.`);
     navigator.storage?.persist?.();
   }
 
