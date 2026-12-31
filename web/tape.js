@@ -34,6 +34,13 @@ export function key(icon, label, attributes = {}) {
   return el;
 }
 
+// The mark of a favourite: a gold record.
+export const goldRecord = () => draw('svg', { viewBox: '0 0 24 24', class: 'gold', 'aria-hidden': 'true' },
+  draw('circle', { cx: 12, cy: 12, r: 11, fill: '#e3ac2b', stroke: '#8a5f0c', 'stroke-width': 1 }),
+  draw('path', { d: 'M12 12L5.5 3.6A10.6 10.6 0 0 1 10 1.6zM12 12l6.5 8.4a10.6 10.6 0 0 1-4.5 2z', fill: '#fff0b0' }),
+  ...[8.6, 6.4].map(r => draw('circle', { cx: 12, cy: 12, r, fill: 'none', stroke: '#94680f', 'stroke-width': .8 })),
+  draw('circle', { cx: 12, cy: 12, r: 4, fill: '#b3261e' }), draw('circle', { cx: 12, cy: 12, r: 1.1, fill: '#fff6dc' }));
+
 // ---- The machine's face ----
 
 export const FINISHES = {
