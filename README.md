@@ -14,7 +14,7 @@ Use a real iPhone for anything to do with sound. The Simulator's audio timing is
 
 ## Web version
 
-`web/` is a free version for the iPhone's Home Screen: plain HTML, CSS and JavaScript with no build step. It has takes, layers, sections, a full-screen editor (zoom, movable markers, cuts and crossfades), looping, speed, lyrics and chords, the click, the tuner, key and tempo detection, import and backup. It leaves out pitch shift and recording with the screen locked.
+`web/` is a free version for the iPhone's Home Screen: plain HTML, CSS and JavaScript with no build step. The Record tab is just the tape machine with Edit and layers; takes, practice, lyrics and the tuner each have their own page. It has takes, layers, sections, a full-screen editor (zoom, movable markers, cuts and crossfades), looping, speed, lyrics and chords, the click, the tuner, key and tempo detection, import and backup. It leaves out pitch shift and recording with the screen locked.
 
 - Test: `node --test web/tests/music.test.mjs`
 - Publish: `git push origin $(git subtree split --prefix web main):gh-pages`, with GitHub Pages serving the `gh-pages` branch.

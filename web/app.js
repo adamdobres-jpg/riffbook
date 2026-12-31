@@ -13,7 +13,7 @@ const SECTIONS = {
   bridge: ['Bridge', '#8d5b8a'], solo: ['Solo', '#c4503a'], outro: ['Outro', '#9b7b5a'], keeper: ['Keeper', '#64902f'],
 };
 const app = document.getElementById('app');
-const state = { songs: [], takes: [], listening: new Set(), song: null, take: null, tab: 'takes', editing: false, search: '' };
+const state = { songs: [], takes: [], listening: new Set(), song: null, take: null, tab: 'record', editing: false, search: '' };
 const prefs = { click: false, bpm: 100, beats: 4, bars: 1, keepGoing: false, a4: 440, finish: 'cream', backing: 1.6, natural: true, ...JSON.parse(localStorage.getItem('prefs') || '{}') };
 const savePrefs = () => localStorage.setItem('prefs', JSON.stringify(prefs));
 const dress = () => { document.documentElement.dataset.finish = prefs.finish; };
@@ -150,6 +150,7 @@ async function measure(take) {
 const newTake = (songId, extra) => ({ id: crypto.randomUUID(), title: nextTitle(state.takes, songId), created: Date.now(), songId: songId || null, sampleRate: 48000, duration: 0, peaks: [], marks: [], key: null, bpm: null, beats: 4, favorite: false, notes: '', ...extra });
 
 async function importFiles(files, songId) {
+  let last = null;
   for (const file of files) {
     toast(`Importing ${file.name}…`);
     try {
@@ -165,6 +166,7 @@ async function importFiles(files, songId) {
       await measure(take);
       await db.put('takes', take);
       state.takes.push(take);
+      last = take;
       listen(take);
       toast(`Imported ${file.name}`);
     } catch (error) {
@@ -172,7 +174,9 @@ async function importFiles(files, songId) {
       toast(`${file.name} couldn’t be imported.`);
     }
   }
-  render();
+  // Nothing on screen may change underneath a recording.
+  if (active) return;
+  if (last) open(songId, last.id, { tab: 'takes' }); else render();
 }
 
 const fileName = text => text.replace(/[/\\:*?"<>|]/g, '-').slice(0, 80) || 'Untitled';
@@ -236,19 +240,20 @@ async function makeBackup() {
   return new File(zip(files), `Riffbook backup ${new Date().toLocaleDateString('en-CA')}.zip`, { type: 'application/zip' });
 }
 
-// ---- One screen ----
-// The tape machine stays put. The tabs change what is underneath it, and songs slide in from the left.
+// ---- Pages ----
+// Record is the tape machine and little else. The other tabs have the page to themselves, with a slim player
+// on top, and songs slide in from the left. The tracks page has no tab: it opens from the machine.
 
 let active = false, player = null, writer = null, drawDeck = () => {};
-const TABS = { takes: 'Takes', tracks: 'Tracks', practice: 'Practice', lyrics: 'Lyrics', tuner: 'Tuner' };
+const TABS = { record: 'Record', takes: 'Takes', practice: 'Practice', lyrics: 'Lyrics', tuner: 'Tuner' };
 const TAB_ICONS = {
-  takes: 'M4 6h16M4 12h16M4 18h10', tracks: 'M6 3v18M12 3v18M18 3v18M3.5 8h5M9.5 15h5M15.5 6h5', practice: 'M4 13V11a4 4 0 0 1 4-4h9M14 4l3 3-3 3M20 11v2a4 4 0 0 1-4 4H7M10 20l-3-3 3-3',
+  record: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4M12 3.5V10M4.6 16.2l5.7-3.2M19.4 16.2l-5.7-3.2', takes: 'M4 6h16M4 12h16M4 18h10', practice: 'M4 13V11a4 4 0 0 1 4-4h9M14 4l3 3-3 3M20 11v2a4 4 0 0 1-4 4H7M10 20l-3-3 3-3',
   lyrics: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', tuner: 'M12 21v-7M12 14a5 5 0 0 1-5-5V3M12 14a5 5 0 0 0 5-5V3',
 };
 function icon(path) { const el = h('span.icon', { 'aria-hidden': 'true' }); el.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`; return el; }
 
 // Puts a song on the machine (null is Ideas), with one of its takes threaded.
-function open(songId, takeId, { tab = state.tab, step = true } = {}) {
+function open(songId, takeId, { tab = ['tracks', 'tuner'].includes(state.tab) ? 'record' : state.tab, step = true } = {}) {
   writer?.abandon();
   writer = null;
   songId = findSong(songId) ? songId : null;
@@ -261,7 +266,7 @@ function open(songId, takeId, { tab = state.tab, step = true } = {}) {
 }
 function showTab(tab) {
   if (tab !== 'lyrics') writer?.stop();
-  if (tab !== state.tab) state.editing = false;
+  if (tab !== state.tab) { state.editing = false; scrollTo(0, 0); }
   if (tab !== 'tuner') stopTuner();
   state.tab = tab;
   if (tab === 'tuner') { player?.audio.pause(); startTuner(); }
@@ -271,24 +276,35 @@ addEventListener('popstate', event => {
   document.querySelectorAll('dialog').forEach(d => d.close());
   if (!active) open(event.state?.song ?? null, null, { step: false });
 });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && state.tab === 'tuner') showTab('takes'); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && state.tab === 'tuner') showTab('record'); });
 
 function render() {
   const song = findSong(state.song), take = findTake(state.take);
   if (player?.take !== take) { player?.close(); player = take ? new Player(take, () => drawDeck()) : null; }
-  const tuning = state.tab === 'tuner', click = song?.bpm || prefs.bpm;
-  const facts = song ? [song.key ? keyName(song.key) : 'Set key', song.bpm ? `${song.bpm} BPM` : 'Set tempo', song.capo && `Capo ${song.capo}`] : [take?.key && keyName(take.key), take?.bpm && `${take.bpm} BPM`];
-  const deck = tapeDeck(take, tuning);
-  app.replaceChildren(
+  const tab = state.tab, deck = tab === 'tuner' ? null : tapeDeck(take, tab !== 'record');
+  if (!deck) drawDeck = () => {};
+  app.replaceChildren(...[
     h('div.top', {}, menuButton(), h('button.songname.serif', { 'aria-label': `${song?.title || 'Ideas'}. Change song`, onclick: menu }, h('span', {}, song?.title || 'Ideas'), h('i', {}, '▾')),
       h('button.accent.plus', { 'aria-label': 'New song', onclick: newSong }, '+')),
-    h('div.machine.face', {}, deck.face), h('div.machine.base', {}, deck.keys),
-    ...(tuning ? [] : [deck.wave,
-      h('div.row.facts', {}, song ? h('button.accent', { onclick: () => songSheet(song) }, facts.filter(Boolean).join('  ·  ') + '  ›') : h('span.soft', {}, facts.filter(Boolean).join('  ·  ')),
-        h('button.accent', { onclick: () => clickSheet(song?.id) }, prefs.click ? `Click ${click}` : 'Click off'))]),
-    h('main.panel', {}, { takes: takesPanel, tracks: tracksPanel, practice: practicePanel, lyrics: lyricsPanel, tuner: tunerPanel }[state.tab](song, take)),
-    h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': state.tab === id ? 'page' : false, onclick: () => { if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label))));
+    tab === 'record' ? [h('div.machine.face', {}, deck.face, clickLamp(song)), h('div.machine.base', {}, deck.keys), deck.wave]
+      : deck ? deck.slim : h('div.machine.strobes', {}, strobing.face),
+    h('main.panel', {}, { record: recordPanel, takes: takesPanel, tracks: tracksPanel, practice: practicePanel, lyrics: lyricsPanel, tuner: tunerPanel }[tab](song, take, deck)),
+    h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': (tab === 'tracks' ? 'record' : tab) === id ? 'page' : false, onclick: () => { if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label)))].flat());
   drawDeck();
+}
+const clickTempo = song => song?.bpm || prefs.bpm;
+// A light on the machine, only when the click is on.
+const clickLamp = song => prefs.click && h('button.lamp', { 'aria-label': `Click on, ${clickTempo(song)} BPM`, onclick: () => clickSheet(song?.id) }, h('i'), 'CLICK');
+// Key, tempo and capo, which open the song's details.
+const songFacts = song => song && h('button.accent.facts', { onclick: () => songSheet(song) },
+  [song.key ? keyName(song.key) : 'Set key', song.bpm ? `${song.bpm} BPM` : 'Set tempo', song.capo && `Capo ${song.capo}`].filter(Boolean).join('  ·  ') + '  ›');
+
+function recordPanel(song, take) {
+  if (!take) return [];
+  const layers = layersOf(take).length;
+  return [h('div.row.next', {}, h('button.primary', { onclick: () => deepEdit(take) }, 'Edit'),
+    h('button.accent', { onclick: () => showTab('tracks') }, layers ? `Layers (${layers + 1})` : 'Add a layer')),
+  !prefs.noteRead && installNote(() => { prefs.noteRead = true; savePrefs(); render(); })].filter(Boolean);
 }
 
 // The side menu: every song and tool, one tap from anywhere.
@@ -311,7 +327,7 @@ function menu() {
   const drawer = h('dialog.drawer', { 'aria-label': 'Menu' },
     h('div.brand.serif', { tabIndex: -1, autofocus: true }, 'Riffbook'),
     state.songs.length + state.takes.length > 3 && h('input', { type: 'search', placeholder: 'Titles, lyrics and notes', value: state.search, 'aria-label': 'Search', oninput: e => { state.search = e.target.value; draw(); } }),
-    list, h('div.tools', {}, link('Import audio', () => pickFiles(state.song)), link('Settings', settings)));
+    list, h('div.tools', {}, link('Import audio', () => pickFiles(state.song)), link('Click', () => clickSheet(state.song), false, prefs.click ? String(clickTempo(findSong(state.song))) : 'Off'), link('Settings', settings)));
   draw();
   drawer.addEventListener('click', e => { if (e.target === drawer) close(); });
   drawer.addEventListener('close', () => { state.search = ''; drawer.remove(); });
@@ -323,7 +339,7 @@ function menu() {
 }
 // Swiping right from near the left edge opens it too. The very edge belongs to the phone's own back swipe.
 let swipe = null;
-addEventListener('touchstart', e => { const t = e.touches[0]; swipe = e.touches.length === 1 && t.clientX > 22 && t.clientX < 150 && !e.target.closest('canvas, input, textarea, select, dialog, .deck, .chips, .recorder') ? [t.clientX, t.clientY] : null; }, { passive: true });
+addEventListener('touchstart', e => { const t = e.touches[0]; swipe = e.touches.length === 1 && t.clientX > 22 && t.clientX < 150 && !e.target.closest('canvas, input, textarea, select, dialog, .deck, .slim, .chips, .recorder') ? [t.clientX, t.clientY] : null; }, { passive: true });
 addEventListener('touchmove', e => {
   if (!swipe) return;
   const t = e.touches[0], dx = t.clientX - swipe[0], dy = Math.abs(t.clientY - swipe[1]);
@@ -333,10 +349,11 @@ addEventListener('touchmove', e => {
 const pickFiles = songId => { const input = h('input', { type: 'file', accept: 'audio/*,.m4a,.mp3,.wav', multiple: true, onchange: () => importFiles([...input.files], songId) }); input.click(); };
 
 const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-function installNote() {
+function installNote(dismiss) {
   if (installed || !/iPhone|iPad/.test(navigator.userAgent)) return null;
-  return h('div.note', {}, h('b', {}, 'Add Riffbook to your Home Screen first'),
-    h('p.soft', {}, 'Tap Safari’s Share button, then Add to Home Screen, and open it from there. Recordings made here in Safari stay in Safari, and Safari may clear them.'));
+  return h('div.note', {}, h('b', {}, 'Add Riffbook to your Home Screen'),
+    h('p.soft', {}, 'Tap Safari’s Share button, then Add to Home Screen, and open it from there. Recordings made here in Safari stay in Safari, and Safari may clear them.'),
+    dismiss && h('button.accent', { onclick: dismiss }, 'Got it'));
 }
 async function newSong() {
   const title = await ask('New song', { field: '', actions: [['Create', true]] });
@@ -414,7 +431,7 @@ function lyricsPanel(song, take) {
       open(made.id, take?.id, { tab: 'lyrics' });
     } }, take ? 'Make this a song' : 'New song'));
   const flip = h('button.accent', { onclick: () => { state.editing = !state.editing; render(); } }, state.editing ? 'Done' : 'Edit');
-  if (!state.editing) return [lyricMic(song), song.lyrics.trim() ? [h('div.row.head', {}, h('h2.grow', {}, 'Lyrics'), shareButton(() => shareSheet(take, song)), flip), lyricSheet(song.lyrics)]
+  if (!state.editing) return [songFacts(song), lyricMic(song), song.lyrics.trim() ? [h('div.row.head', {}, h('h2.grow', {}, 'Lyrics'), shareButton(() => shareSheet(take, song)), flip), lyricSheet(song.lyrics)]
     : h('div.empty', {}, h('b', {}, 'No lyrics yet'), h('p', {}, 'Write words, and drop chords in as you go.'), h('br'), h('button.primary', { onclick: () => { state.editing = true; render(); document.querySelector('textarea.lyrics').focus(); } }, 'Start writing'))];
   let timer;
   const box = h('textarea.lyrics', { value: song.lyrics, placeholder: '[Verse]\n[Am]Words with [F]chords in brackets', 'aria-label': 'Lyrics', autocapitalize: 'sentences',
@@ -555,13 +572,14 @@ function fit(canvas) {
   c.clearRect(0, 0, w, hgt);
   return [c, w, hgt, getComputedStyle(canvas)];
 }
-// The machine itself: its face, its keys and the sound wave below them, for the take that is threaded.
+// The machine itself, for the take that is threaded: its face, its keys and the sound wave below them.
+// The slim one is a single strip, for the top of the other pages.
 let loopStart = null, threaded = null;
-function tapeDeck(take, tuning) {
+function tapeDeck(take, slim) {
   if (threaded !== take) { threaded = take; loopStart = null; }
   let scrub = null;
   const total = take ? fullLength(take) : 0, off = !take;
-  const canvas = h('canvas', { style: 'height:64px', role: 'slider', tabIndex: 0, 'aria-label': 'Playhead', 'aria-valuemin': 0, 'aria-valuemax': Math.round(total) });
+  const canvas = h('canvas', { role: 'slider', tabIndex: 0, 'aria-label': 'Playhead', 'aria-valuemin': 0, 'aria-valuemax': Math.round(total) });
   const now = h('span'), hint = h('p.soft'), spools = reels();
   const play = key('play', 'Play', { disabled: off, onclick: () => player.toggle() });
   const stop = key('stop', 'Stop', { disabled: off, onclick: () => player.audio.pause() });
@@ -596,7 +614,8 @@ function tapeDeck(take, tuning) {
     if (!take || !player) { spools.show(0, 0); return; }
     const time = scrub ?? player.time, playing = !player.audio.paused;
     play.press(playing);
-    play.setAttribute('aria-pressed', playing);
+    if (slim) { play.picture(playing ? 'pause' : 'play'); play.rename(playing ? 'Pause' : 'Play'); }
+    else play.setAttribute('aria-pressed', playing);
     loopButton.rename(player.loop ? 'Unloop' : loopStart === null ? 'Loop' : 'Loop to');
     loopButton.press(!!player.loop || loopStart !== null);
     spools.show(time, time / total, player.level, playing);
@@ -617,6 +636,7 @@ function tapeDeck(take, tuning) {
     now.textContent = precise(time);
     canvas.setAttribute('aria-valuenow', Math.round(time));
     hint.textContent = loopStart === null ? '' : `Loop starts at ${precise(loopStart)}. Press “Loop to” where it should end.`;
+    hint.hidden = !hint.textContent;
   }
   const timeAt = e => { const box = canvas.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)) * total; };
   canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); scrub = timeAt(e); draw(); });
@@ -625,9 +645,10 @@ function tapeDeck(take, tuning) {
   canvas.addEventListener('pointercancel', () => { scrub = null; draw(); });
   canvas.addEventListener('keydown', e => { const by = { ArrowRight: 5, ArrowLeft: -5 }[e.key]; if (by) player.seek(player.time + by); });
   drawDeck = draw;
-  return { face: tuning ? strobing.face : spools, keys: h('div.deck', {}, rec, rewind, play, stop, loopButton),
-    wave: take ? h('div.wave', {}, canvas, h('div.row.soft.nums', {}, now, h('span.grow.name', {}, take.title), precise(total), h('button.deep', { onclick: () => deepEdit(take) }, 'Deep edit')), hint)
-      : h('p.wave.soft', { style: 'text-align:center;padding:14px 0' }, 'Press Record and hum it, strum it or sing it.') };
+  if (slim) return { loop: loopButton, hint, slim: h('div.slim', {}, play, take ? h('div.grow', {}, canvas, h('div.row.soft.nums', {}, h('span.grow.name', {}, take.title), now)) : h('span.grow.soft', {}, 'No take on the machine'), rec) };
+  return { face: spools, keys: h('div.deck', {}, rec, rewind, play, stop, loopButton),
+    wave: take ? h('div.wave', {}, canvas, h('div.row.soft.nums', {}, now, h('span.grow.name', {}, take.title), precise(total)), hint)
+      : h('p.wave.soft.invite', {}, 'Press Record and hum it, strum it or sing it.') };
 }
 
 // Opens a take full screen, to zoom in, move markers, cut and crossfade.
@@ -677,23 +698,27 @@ async function saveEdit(take, edit, replace) {
 
 function takesPanel(song, take) {
   const takes = takesIn(song?.id);
-  if (!takes.length) return [h('div.empty', {}, h('b', {}, song ? 'No takes yet' : 'Catch the first one'), song ? 'Press Record. Your lyrics stay on screen while you sing.' : 'Your recordings line up here. Sort them into songs later.'), installNote()].filter(Boolean);
-  return [h('div.card', {}, takes.map(t => {
+  if (!takes.length) return [songFacts(song), h('div.empty', {}, h('b', {}, song ? 'No takes yet' : 'Catch the first one'), song ? 'Press Record. Your lyrics stay on screen while you sing.' : 'Your recordings line up here. Sort them into songs later.')].filter(Boolean);
+  return [songFacts(song), h('div.card', {}, takes.map(t => {
     const here = t === take, facts = [when(t.created), state.listening.has(t.id) ? 'Listening…' : [t.key && keyName(t.key), t.bpm && `${t.bpm} BPM`, layersOf(t).length && `${layersOf(t).length + 1} layers`]].flat().filter(Boolean);
-    return h(`div.take${here ? '.here' : ''}`, {},
-      h('button.item', { 'aria-current': String(here), onclick: () => { if (!here) { state.take = t.id; render(); } } },
+    return h(`div.take.row${here ? '.here' : ''}`, {},
+      h('button.item.grow', { 'aria-current': String(here), onclick: () => { if (!here) { state.take = t.id; render(); } } },
         h('span.row', {}, h('b.grow', {}, t.title + (t.favorite ? ' ★' : '')), h('span.soft.nums', {}, clock(fullLength(t)))),
         h('span.soft', {}, facts.join('  ·  ')),
         t.marks.length > 0 && h('span.strip', {}, spans(t).map(s => h('i', { style: `left:${s.start / t.duration * 100}%;width:${(s.end - s.start) / t.duration * 100}%;background:${SECTIONS[s.kind][1]}` })))),
-      here && h('div.row.acts', {},
-        h('button.accent', { 'aria-label': t.favorite ? 'Remove favourite' : 'Favourite', style: 'font-size:22px;width:44px', onclick: () => { t.favorite = !t.favorite; saveTake(t); render(); } }, t.favorite ? '★' : '☆'),
-        shareButton(() => shareSheet(t)), h('button.accent', { onclick: () => takeSheet(t) }, 'Details'),
-        h('button.danger', { 'aria-label': 'Delete take', onclick: () => deleteTake(t) }, 'Delete')));
+      h('button.accent.more', { 'aria-label': `More for ${t.title}`, onclick: () => takeMenu(t) }, '•••'));
   })), h('br'), installNote()].filter(Boolean);
+}
+function takeMenu(take) {
+  const choice = (label, act, style = '') => h(`button.link${style}`, { onclick: e => { e.target.closest('dialog').close(); act(); } }, label);
+  sheet(take.title, () => [
+    choice(take.favorite ? '★  Remove favourite' : '☆  Favourite', () => { take.favorite = !take.favorite; saveTake(take); render(); }),
+    choice([shareArt(), 'Share'], () => shareSheet(take)),
+    choice('Details', () => takeSheet(take)), choice('Delete', () => deleteTake(take), '.danger')]);
 }
 async function deleteTake(take) {
   if (!await ask(`Delete “${take.title}”?`, { text: 'This can’t be undone.', actions: [['Delete recording', true, 'danger']] })) return;
-  try { await removeTake(take); open(state.song); } catch (error) { failed(error); }
+  try { await removeTake(take); open(state.song, state.take); } catch (error) { failed(error); }
 }
 function takeSheet(take) {
   sheet('Take details', draw => {
@@ -716,9 +741,10 @@ function takeSheet(take) {
   }, () => { if (findTake(take.id)) render(); });
 }
 const needTake = what => h('div.empty', {}, h('b', {}, 'No tape on the machine'), `Record something, or pick a take, ${what}.`);
-const tracksPanel = (song, take) => take ? layerCard(take) : needTake('then stack harmonies and parts on it');
+const tracksPanel = (song, take) => [h('button.accent', { onclick: () => showTab('record') }, '‹ Tape machine'),
+  take ? layerCard(take) : needTake('then stack harmonies and parts on it')];
 
-function practicePanel(song, take) {
+function practicePanel(song, take, deck) {
   if (!take) return needTake('then slow it down, change its pitch or loop a part');
   const sections = h('div');
   function drawSections() {
@@ -737,7 +763,8 @@ function practicePanel(song, take) {
   const drawPitch = n => pitch.replaceChildren(stepper('Pitch', n, -12, 12, 1, v => { player.setPitch(v); drawPitch(v); }, v => v ? `${v > 0 ? '+' : '−'}${Math.abs(v)}${take.key ? `, ${keyName(shiftKey(take.key, v))}` : ''}` : 'As recorded'));
   drawPitch(player.semitones);
   drawSections();
-  return [h('div.card', {}, h('div.row.line', {}, 'Speed', slider, speed), pitch), h('h2', {}, 'Sections'), sections];
+  return [h('div.card', {}, h('div.row.line', {}, 'Speed', slider, speed), pitch,
+    h('div.row.line', {}, h('div.grow', {}, 'Loop a part', deck.hint), deck.loop)), h('h2', {}, 'Sections'), sections];
 }
 function layerCard(take) {
   const layers = layersOf(take);
@@ -773,7 +800,7 @@ const sectionChips = pick => h('div.chips', {}, Object.entries(SECTIONS).map(([k
 async function record(songId, over) {
   if (active) return;
   stopTuner();
-  if (state.tab === 'tuner') { state.tab = 'takes'; render(); }
+  if (state.tab === 'tuner') { state.tab = 'record'; render(); }
   active = true;
   scrollTo(0, 0);
   player?.audio.pause();
@@ -880,7 +907,7 @@ async function record(songId, over) {
     state.takes.push(take);
     if (song && !song.bpm && click) { song.bpm = click.bpm; saveSong(song); }
     listen(take);
-    open(songId, take.id, { tab: state.tab === 'lyrics' ? 'lyrics' : 'takes' });
+    open(songId, take.id, { tab: state.tab === 'lyrics' ? 'lyrics' : 'record' });
     if (reason) toast(reason);
     navigator.storage?.persist?.();
   }
@@ -911,7 +938,7 @@ async function record(songId, over) {
 
 // ---- Tuner ----
 
-// The strobe takes the place of the reels while its tab is open.
+// The strobe has the machine's place while its tab is open.
 let strobing = null;
 function stopTuner() { strobing?.stop(); strobing = null; }
 async function startTuner() {
