@@ -342,9 +342,7 @@ const songFacts = song => song && h('button.accent.facts', { onclick: () => song
 // The main button is on the sound wave, and the rest are on the machine.
 function recordPanel(song, take) {
   if (!take) return [];
-  const layers = layersOf(take).length;
-  return [h('div.options', {}, h('button.option', { onclick: () => showTab('tracks') }, layers ? `Layers (${layers + 1})` : 'Add a layer')),
-    !prefs.noteRead && installNote(() => { prefs.noteRead = true; savePrefs(); render(); })].filter(Boolean);
+  return [!prefs.noteRead && installNote(() => { prefs.noteRead = true; savePrefs(); render(); })].filter(Boolean);
 }
 
 // ---- The start page: a new session, or one of the last few ----
@@ -456,7 +454,7 @@ function clickSheet(songId) {
 }
 
 // A little metronome that turns the click on and off, and swings in time while it is on.
-// The strip beneath it, for the tempo, is only there while it is on.
+// The strip beneath it sets the tempo, whether it is on or not.
 function clickSwitch(song) {
   const name = h('span.reading', {}, 'Click'), metronome = h('button.metronome', { role: 'switch', 'aria-label': 'Click', onclick: flick }, metronomeArt(), name);
   const tempo = h('button.bpm.nums', { onclick: () => clickSheet(song.id) }), tap = h('button.tap', { onpointerdown: e => tapTempo(e, set), onclick: e => { if (!e.detail) tapTempo(e, set); } }, 'Tap');
@@ -465,7 +463,6 @@ function clickSwitch(song) {
     metronome.setAttribute('aria-checked', String(prefs.click));
     metronome.style.setProperty('--beat', `${60 / clickTempo(song)}s`);
     name.classList.toggle('on', prefs.click);
-    strip.hidden = !prefs.click;
     tempo.textContent = `${clickTempo(song)} BPM`;
     tempo.setAttribute('aria-label', `${clickTempo(song)} BPM. Click settings`);
   };
@@ -775,7 +772,7 @@ function tapeDeck(take, slim) {
   drawDeck = draw;
   if (slim) return { slim: h('div.slim', {}, play, take ? h('div.grow', {}, canvas, h('div.row.soft.nums', {}, h('span.grow', {}, takesButton(take)), now)) : h('span.grow.soft', {}, 'No take on the machine'), rec) };
   return { face: spools, keys: h('div.deck', {}, rec, rewind, play, stop, loopButton),
-    wave: take ? h('div.wave', {}, h('div.clip', {}, canvas, h('button.primary.editwave', { onclick: () => deepEdit(take) }, icon(SCISSORS), 'Edit waveform')), h('div.row.soft.nums', {}, now, takesButton(take), precise(total)), hint)
+    wave: take ? h('div.wave', {}, h('div.clip', {}, canvas, h('button.primary.editwave', { onclick: () => deepEdit(take) }, icon(SCISSORS), 'Edit waveform')), h('div.row.soft.nums', {}, h('span', {}, now, h('span.total', {}, ` / ${precise(total)}`)), takesButton(take), layersButton(take)), hint)
       : h('p.wave.soft.invite', {}, 'Press Record and hum it, strum it or sing it.') };
 }
 
@@ -825,6 +822,7 @@ async function saveEdit(take, edit, replace) {
 }
 
 let redrawTakes = null;
+const layersButton = take => h('button.option', { onclick: () => showTab('tracks') }, layersOf(take).length ? `Layers (${layersOf(take).length + 1})` : 'Add a layer');
 const takesButton = take => h('button.takename', { 'aria-label': `${take.title}. Choose a take`, onclick: takesMenu }, h('span', {}, take.title), take.favorite && goldRecord(), h('i', {}, '▾'));
 function takesMenu() {
   const close = () => document.querySelector('.takelist')?.closest('dialog').close();
