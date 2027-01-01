@@ -74,7 +74,7 @@ async function painter({ title, finish, peaks, made, look }) {
 }
 
 // Opens the page where a video is made. wav: a promise of the finished sound. part: where to begin, in seconds.
-export function openVideo({ take, title, lines, wav, finish, looks = ['walnut'], part = 0, ui: { h, ask, clock, share, fileName } }) {
+export function openVideo({ take, title, lines, wav, finish, looks = ['walnut'], locked = () => false, unlock, part = 0, ui: { h, ask, clock, share, fileName } }) {
   let canvas = null, sound = null, context = null, peaks = [], levels = [], run = null, from = part, length = 30, words = lines.length > 0, first = 0, turned = 0, line = 0, url = null, closed = false, look = looks[0];
   const stage = h('div.frame'), bar = h('div.controls'), note = h('p.soft', { role: 'status' });
   const dialog = h('dialog.cinema', { 'aria-label': 'Make a video', oncancel: e => { e.preventDefault(); leave(); } }, h('div.top', {}, h('button.accent', { onclick: () => leave() }, 'Close'), h('b', {}, 'Share a video')), stage, note, bar);
@@ -103,7 +103,7 @@ export function openVideo({ take, title, lines, wav, finish, looks = ['walnut'],
     note.textContent = '';
     still();
     bar.replaceChildren(...[
-      looks.length > 1 && h('div.chips', { role: 'group', 'aria-label': 'Look' }, looks.map(id => pick(LOOKS[id].label, id === look, async () => { look = id; await paint(); if (!closed && !run) choose(); }))),
+      looks.length > 1 && h('div.chips', { role: 'group', 'aria-label': 'Look' }, looks.map(id => { const use = async () => { look = id; await paint(); if (!closed && !run) choose(); }, el = pick(LOOKS[id].label, id === look, () => locked(id) ? unlock(use) : use()); if (locked(id)) { el.classList.add('locked'); el.append(h('em.pro', {}, 'Pro')); } return el; })),
       sound.duration > LENGTHS[0] && h('div.chips', { role: 'group', 'aria-label': 'How long' }, LENGTHS.filter(s => s < sound.duration).map(s => pick(`${s} sec`, length === s, () => { length = s; choose(); })), pick('Whole song', length >= sound.duration, () => { length = Infinity; choose(); })),
       latest() > 0 && h('label.row', {}, h('span.soft', {}, 'Part'), slide, at),
       lines.length > 0 && h('label.row', {}, h('span.grow', {}, 'Show the lyrics'), h('input', { type: 'checkbox', checked: words, onchange: e => { words = e.target.checked; choose(); } })),

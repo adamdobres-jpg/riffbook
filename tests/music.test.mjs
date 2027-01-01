@@ -254,3 +254,16 @@ test('a session survives the trip, and only what is new is added', async () => {
   const found = news(mine, [c('a', 1), c('new', 2), c('redo', 2, ['m']), c('old', 4)], new Set(['old']));
   assert.deepEqual([found.layers.map(l => [l.id, l.track, l.name]), found.takes.map(t => [t.channel.id, t.track, t.channel.number]), found.gone], [[['new', 3, 'Track 3']], [['redo', 2, 3]], 1]);
 });
+
+test('the piano and bass are in tune and die away', async () => {
+  globalThis.window ??= {};
+  const { strike } = await import('../keys.js'), { findPitch } = await import('../tuner.js');
+  const loud = a => Math.sqrt(a.reduce((n, v) => n + v * v, 0) / a.length);
+  for (const [kind, midi] of [['piano', 36], ['piano', 60], ['piano', 79], ['bass', 28], ['bass', 43]]) {
+    const sound = strike(kind, midi, 48000), cents = 1200 * Math.log2(findPitch(sound.subarray(4800, 4800 + 8192), 48000) / (440 * 2 ** ((midi - 69) / 12)));
+    assert.ok(Math.abs(cents) < 8, `${kind} ${midi} is ${cents} cents out`);
+    assert.ok(sound.every(v => Math.abs(v) <= 0.9001));
+    assert.ok(loud(sound.subarray(48000, 52800)) < loud(sound.subarray(0, 4800)) * 0.75);
+    assert.ok(Math.abs(sound.at(-1)) < 1e-3);
+  }
+});

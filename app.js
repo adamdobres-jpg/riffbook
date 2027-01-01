@@ -1,7 +1,8 @@
 import * as db from './db.js';
 import { logo } from './logo.js';
-import { Recording, isWanted, micName, micProblem, micsSeen, openMic, useMic } from './audio.js';
+import { Recording, isWanted, micName, micProblem, micsSeen, openMic, openPlayer, useMic } from './audio.js';
 import { FINISHES, goldRecord, key, machine, metronomeArt, shareArt, studioMic } from './tape.js';
+import { Instrument, SOUNDS, keybed } from './keys.js';
 import { ENDING, isSession, news, pack, unpack } from './trade.js';
 import { A4_RANGE, IN_TUNE, SIGNS, TUNINGS, Tuner, tunerFace } from './tuner.js';
 import { chartPDF, chartText } from './chart.js';
@@ -443,7 +444,7 @@ function shareSheet(take, song = findSong(take?.songId)) {
     e.target.closest('dialog').close();
     player?.audio.pause();
     const named = song && !UNTITLED.test(song.title);
-    openVideo({ take, title: named ? song.title : take.title, lines: sungLines(song?.lyrics), wav: async () => wav ?? await wavOf(take), finish: prefs.finish, looks: prefs.plus ? Object.keys(LOOKS) : ['walnut'],
+    openVideo({ take, title: named ? song.title : take.title, lines: sungLines(song?.lyrics), wav: async () => wav ?? await wavOf(take), finish: prefs.finish, looks: Object.keys(LOOKS), locked: id => !prefs.plus && id !== 'walnut', unlock: then => proSheet('More video looks', then),
       part: take.marks.find(m => m.kind === 'chorus')?.time || 0, ui: { h, ask, clock, share, fileName } });
   };
   sheet('Share', draw => [
@@ -487,11 +488,13 @@ async function makeBackup() {
 // Takes are in a menu, under the name of the one that is playing. With no session open, the start page shows.
 
 let active = false, player = null, writer = null, drawDeck = () => {}, drawMeters = () => {};
-const TABS = { sessions: 'Sessions', record: 'Record', mix: 'Mix', lyrics: 'Lyrics', tuner: 'Tuner' };
+const TABS = { sessions: 'Sessions', record: 'Record', keys: 'Keys', mix: 'Mix', lyrics: 'Lyrics', tuner: 'Tuner' };
 const TAB_ICONS = {
   // A box of reels.
   sessions: 'M2.5 13.5h19v7.5h-19zM5.4 13.5a5.6 5.6 0 1 1 7.2 0M9 7.7a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3M13.6 4.1a5.6 5.6 0 0 1 5 9.4M9.5 17.2h5',
   record: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4M12 3.5V10M4.6 16.2l5.7-3.2M19.4 16.2l-5.7-3.2',
+  // Piano keys.
+  keys: 'M3.5 5h17v14.5h-17zM9.2 13v6.5M14.8 13v6.5M7.4 5h3.4v8H7.4zM13.2 5h3.4v8h-3.4z',
   // Three faders.
   mix: 'M5.5 3.5v17M12 3.5v17M18.5 3.5v17M3 14.5h5v3.4h-5zM9.5 6.2h5v3.4h-5zM16 11.5h5v3.4h-5z',
   lyrics: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4',
@@ -499,12 +502,13 @@ const TAB_ICONS = {
   tuner: 'M8 3v7a4 4 0 0 0 8 0V3M12 14v7',
 };
 const SCISSORS = 'M6 3.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M6 15.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M8.1 7.4L20 17M8.1 16.6L20 7';
+const PENCIL = 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4';
 const AROUND = 'M4.5 12a7.5 7.5 0 1 0 2.6-5.7M7.5 2.5v4.3h4.3';
 const BIN = 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5';
 function icon(path) { const el = h('span.icon', { 'aria-hidden': 'true' }); el.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`; return el; }
 
 // Opens a session, with one of its takes threaded. Null goes to the start page.
-function open(songId, takeId, { tab = ['mix', 'tuner'].includes(state.tab) ? 'record' : state.tab, step = true } = {}) {
+function open(songId, takeId, { tab = ['mix', 'tuner', 'keys'].includes(state.tab) ? 'record' : state.tab, step = true } = {}) {
   writer?.abandon();
   writer = null;
   songId = findSong(songId) ? songId : null;
@@ -529,6 +533,7 @@ function showTab(tab) {
   if (tab === 'mix' && before !== 'mix') player?.load();
   else if (tab !== 'mix' && player?.solo.size) { player.solo.clear(); player.load(); }
   if (tab === 'tuner') { player?.audio.pause(); startTuner(); }
+  if (tab === 'keys') openKeys();
   render();
 }
 addEventListener('popstate', event => {
@@ -540,6 +545,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 function render() {
   const song = findSong(state.song), take = findTake(state.take);
   if (player?.take !== take) { player?.close(); player = take ? new Player(take, () => { drawDeck(); drawMeters(); }) : null; }
+  if (keys && !active && (!song || state.tab !== 'keys')) closeKeys();
+  keys?.refresh();
   if (!song && state.tab !== 'tuner') { drawDeck = () => {}; app.replaceChildren(...startPage()); drawDeck(); return; }
   drawMeters = () => {};
   const tab = state.tab, deck = tab === 'tuner' ? null : tapeDeck(take, tab !== 'record');
@@ -549,7 +556,7 @@ function render() {
       song ? h('button.songname.serif', { 'aria-label': `${song.title}. Name and details`, onclick: () => songSheet(song) }, h('span', {}, song.title), h('i', {}, '▾')) : h('span.songname.serif', {}, 'Tuner'), song && undoKeys()),
     tab === 'record' ? [h('div.machine.face', {}, deck.face, clickLamp()), h('div.machine.base', {}, deck.keys, clickSwitch(song)), deck.wave]
       : deck ? deck.slim : h('div.machine.tuners', {}, tuning.face),
-    h('main.panel', {}, { record: recordPanel, mix: mixPanel, lyrics: lyricsPanel, tuner: tunerPanel }[tab](song, take)),
+    h('main.panel', {}, { record: recordPanel, mix: mixPanel, lyrics: lyricsPanel, tuner: tunerPanel, keys: () => [] }[tab](song, take)),
     song && h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': tab === id ? 'page' : false, onclick: () => { if (id === 'sessions') open(null); else if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label)))].flat().filter(Boolean));
   drawDeck();
   redrawTakes?.();
@@ -647,9 +654,20 @@ function settings() {
     h('button.accent', { onclick: e => { e.target.closest('dialog').close(); pickMic(); } }, `Microphone: ${prefs.mic || 'Automatic'}`),
     h('button.accent', { onclick: e => { e.target.closest('dialog').close(); soundCheck(); } }, 'Line up layers with your headphones'),
     h('h2', {}, 'Tuner'), stepper('A4', prefs.a4, ...A4_RANGE, 1, v => { prefs.a4 = v; savePrefs(); draw(); }, v => `${v} Hz`),
-    h('h2', {}, 'Songreel Plus'), toggle('Preview Plus', prefs.plus, v => { prefs.plus = v; savePrefs(); draw(); }),
-    h('p.soft', {}, prefs.plus ? 'Unlocked. In Mix, tap Finish on the master for smart mastering and tape sounds. When you share a video, there are three more looks.' : 'An early look at the extras we’re working on. Free while it’s a preview.'),
+    h('h2', {}, 'Songreel Pro'), toggle('Try Pro', prefs.plus, v => { prefs.plus = v; savePrefs(); draw(); }),
+    h('p.soft', {}, prefs.plus ? 'Unlocked. The keyboard has a bass and an organ. In Mix, tap Finish on the master for smart mastering and tape sounds. When you share a video, there are three more looks.' : 'Bass and organ, smart mastering, tape sounds and more video looks. Free while Songreel is being finished.'),
   ], () => render());
+}
+// What Pro adds. Each one shows greyed out where it is used, and a tap on it comes here. Nothing is sold yet, so Pro can be tried free.
+const PRO = [['Bass and organ', 'Two more instruments on the keyboard'], ['Smart mastering', 'Your song as loud and even as a release'], ['Tape sounds', 'The warmth of old machines on the whole song'], ['Three more video looks', 'For sharing your song']];
+const proTag = () => h('em.pro', {}, 'Pro');
+function proSheet(wanted, then) {
+  sheet('Songreel Pro', () => [
+    h('p.soft', {}, `${wanted} ${/s$/.test(wanted) || / and /.test(wanted) ? 'are' : 'is'} part of Pro. So is the rest of this:`),
+    h('div.card', {}, PRO.map(([name, about]) => h('div.row.line.perk', {}, h('span.grow', {}, h('b', {}, name), h('span.soft', {}, about))))),
+    h('button.primary.tryit', { onclick: e => { prefs.plus = true; savePrefs(); e.target.closest('dialog').close(); toast('Pro is on. You can turn it off in Settings.'); then ? then() : render(); } }, 'Try Pro free'),
+    h('p.soft', {}, 'It is free while Songreel is being finished. Nothing is charged.'),
+  ]);
 }
 
 // ---- Shared controls ----
@@ -1052,11 +1070,14 @@ function trackLanes(take, total, scrub, drop) {
   const pick = n => { state.track = n; for (const row of rows) row.mark(); };
   for (let n = 1; n <= size; n++) {
     const channel = on.get(n), name = channel ? channelName(take, channel) : '', words = h('span.waiting'), canvas = channel && h('canvas', { 'aria-hidden': 'true' });
-    const number = h('button.number', { 'aria-label': channel ? `Track ${n}, ${name}` : `Track ${n}, empty`, onclick: () => pick(n) }, h('i'), h('b', {}, String(n)), channel && (name !== `Track ${n}` || friendOf(channel)) && h('span', {}, name !== `Track ${n}` ? name : friendOf(channel)));
+    const planned = !channel && song?.names?.[n], title = channel ? name !== `Track ${n}` ? name : friendOf(channel) : planned;
+    const number = h('button.number', { 'aria-label': channel ? `Track ${n}, ${name}` : `Track ${n}, ${planned ? `${planned}, ` : ''}empty`, onclick: () => pick(n) }, h('i'), h('b', {}, String(n)), title && h('span', {}, title));
+    const pencil = song && h('button.pencil', { 'aria-label': `Name track ${n}`, 'aria-haspopup': 'menu', onclick: () => { pick(n); nameDrop(pencil, song, take, n); } }, icon(PENCIL));
     const mute = channel && h('button.hush', { 'aria-label': `Mute ${name}`, 'aria-pressed': String(!!channel.muted), onclick: () => { channel.muted = !channel.muted; mute.setAttribute('aria-pressed', String(channel.muted)); row.classList.toggle('silent', channel.muted); mixChanged(take); } }, 'M');
     const edit = channel && h('button.cut', { 'aria-label': `Edit ${name}`, onclick: () => { pick(n); editFrom(edit, take, channel); } }, icon(SCISSORS));
     const all = channel && channelTakes(channel), takes = channel && h(`button.which${all.length > 1 ? '.many' : ''}`, { 'aria-label': `${name}, ${takeName(channel)}, ${all.length} in all. Takes`, 'aria-haspopup': 'menu', onclick: () => { pick(n); takesDrop(takes, take, channel); } }, h('small', {}, 'Take'), h('span', {}, String(channel.number || 1), h('i', {}, '▾')));
-    const row = h(`div.lane${channel?.muted ? '.silent' : ''}`, { role: 'group', 'aria-label': `Track ${n}`, style: `--ink2:${TRACK_INKS[(n - 1) % 4]}` }, number, takes, channel ? h('div.tape', {}, canvas, channel.called && h('span.called', {}, channel.called)) : h('button.tape.blank', { tabIndex: -1, 'aria-hidden': 'true', onclick: () => pick(n) }, words), edit, mute);
+    const row = h(`div.lane${channel?.muted ? '.silent' : ''}`, { role: 'group', 'aria-label': `Track ${n}`, style: `--ink2:${TRACK_INKS[(n - 1) % 4]}` }, h('div.who', {}, number, pencil), takes, channel ? h('div.tape', {}, canvas, channel.called && h('span.called', {}, channel.called)) : h('button.tape.blank', { tabIndex: -1, 'aria-hidden': 'true', onclick: () => pick(n) }, words), edit, mute,
+      !channel && song && h('button.tokeys', { 'aria-label': `Play keys on track ${n}`, onclick: () => { pick(n); showTab('keys'); } }, icon(TAB_ICONS.keys), 'Keys'));
     row.mark = () => {
       const picked = state.track === n;
       row.classList.toggle('on', picked);
@@ -1386,7 +1407,7 @@ function mixer(take) {
   return h('div', {}, h('div.console', {},
     h('div.lanes', {}, [...tracksOf(take).values()].map(strip),
       h('button.channel.add', { 'aria-label': 'Record a layer', onclick: () => record(take.songId, take) }, h('b', {}, '+'), h('span', {}, 'Record a layer'), !layers.length && h('small', {}, 'Sing a harmony or add a part while this plays. Headphones in first.'))),
-    h('div.channel.master', { role: 'group', 'aria-label': 'Master' }, (prefs.plus || finishing(take.finish)) && h(`button.send.finishing${finishing(take.finish) ? '.lit' : ''}`, { 'aria-label': `Finish the song, ${finishing(take.finish) ? 'on' : 'off'}`, onclick: () => { state.channel = 'master'; render(); scrollTo(0, 0); } }, h('i'), 'Finish'), column('Master volume', take.master ?? 1, v => { take.master = v; mixChanged(take); }, () => player.level), h('span.plate', {}, 'Master'))), status);
+    h('div.channel.master', { role: 'group', 'aria-label': 'Master' }, h(`button.send.finishing${finishing(take.finish) ? '.lit' : prefs.plus ? '' : '.locked'}`, { 'aria-label': prefs.plus || finishing(take.finish) ? `Finish the song, ${finishing(take.finish) ? 'on' : 'off'}` : 'Finish the song, in Pro', onclick: () => { if (!prefs.plus && !finishing(take.finish)) return proSheet('Smart mastering', () => { state.channel = 'master'; render(); scrollTo(0, 0); }); state.channel = 'master'; render(); scrollTo(0, 0); } }, prefs.plus || finishing(take.finish) ? h('i') : proTag(), 'Finish'), column('Master volume', take.master ?? 1, v => { take.master = v; mixChanged(take); }, () => player.level), h('span.plate', {}, 'Master'))), status);
 }
 // The way back from one channel's effects. It stays above the tabs however far down the page is.
 const toMixer = () => h('button.tomixer', { onclick: () => { state.channel = null; render(); scrollTo(0, 0); } }, icon(TAB_ICONS.mix), 'Back to mixer');
@@ -1432,6 +1453,81 @@ function channelPage(take, channel) {
     h('input.tapename.grow', { type: 'text', value: channelName(take, channel), 'aria-label': 'Channel name', onchange: e => { const name = e.target.value.trim(); if (layer) channel.name = name || 'Layer'; else channel.channelName = name; saveTake(take); } })),
     rack({ h, fit, dial }, channel, state, () => mixChanged(take), more)), toMixer());
 }
+// ---- The keyboard ----
+// It has a tab of its own. Record takes down what is played on it there, straight from the instrument and not through the microphone.
+let keys = null;
+function partName(take, track, name) {
+  const others = new Set([...tracksOf(take)].filter(([n]) => n !== track).map(([, c]) => channelName(take, c)));
+  let free = name;
+  for (let i = 2; others.has(free); i++) free = `${name} ${i}`;
+  return free;
+}
+function openKeys() {
+  if (keys || active) return;
+  const context = openPlayer(), instrument = new Instrument(context), bed = keybed({ h, instrument }), upper = keybed({ h, instrument });
+  // A part of its own, not another go at the singing or at a different instrument.
+  const fresh = () => { const take = findTake(state.take), on = tracksOf(take); if (take && on.has(state.track)) aimAt(freeTrack(on)); };
+  const aimAt = n => {
+    const song = findSong(state.song);
+    if (n > 24) return;
+    // More tracks than the machine has: it gets a bigger one.
+    if (n > machineSize(song, tracksOf(findTake(state.take)))) { song.tracks = SIZES.find(size => size >= n); saveSong(song); }
+    state.track = n;
+  };
+  fresh();
+  const pitch = h('button.pitch', { 'aria-haspopup': 'menu', onclick: () => dropDown(pitch, [...new Set([415, 432, 435, 440, 442, 444, prefs.a4])].sort((a, b) => a - b).map(v => [v, `A = ${v} Hz`, { 415: 'Baroque, a half step low', 432: 'A little lower and warmer', 435: 'Old French pitch', 440: 'The usual', 442: 'Many orchestras', 444: 'A little brighter' }[v] || 'What the tuner is set to']), prefs.a4, v => { prefs.a4 = v; savePrefs(); draw(); }) });
+  const extra = h('button.extra'), down = h('button.octave', { 'aria-label': 'Octave down' }, '◀'), up = h('button.octave', { 'aria-label': 'Octave up' }, '▶'), where = h('button.onto', { 'aria-haspopup': 'menu', onclick: () => {
+    const take = findTake(state.take), on = tracksOf(take), size = machineSize(findSong(state.song), on);
+    dropDown(where, Array.from({ length: size }, (_, i) => [i + 1, `Track ${i + 1}`, on.has(i + 1) ? `${channelName(take, on.get(i + 1))}. Adds a take` : findSong(state.song)?.names?.[i + 1] || 'Empty']), state.track, n => { state.track = n; render(); });
+  } });
+  // The one above is an octave higher.
+  const show = from => { bed.show(from); upper.show(from + 12); };
+  const kinds = h('div.kinds', { role: 'group', 'aria-label': 'Instrument' });
+  const firsts = {}, locked = kind => kind !== 'piano' && !prefs.plus;
+  const draw = () => {
+    const { kind } = instrument, { low, high, extra: word } = SOUNDS[kind], lit = kind === 'organ' ? instrument.spin : instrument.sustain;
+    kinds.replaceChildren(...Object.entries(SOUNDS).map(([id, s]) => h(`button${locked(id) ? '.locked' : ''}`, { 'aria-pressed': String(id === kind), onclick: () => locked(id) ? proSheet('Bass and organ', () => choose(id)) : choose(id) }, s.label, locked(id) && proTag())));
+    instrument.a4 = prefs.a4; pitch.textContent = `A ${prefs.a4} ▾`; pitch.setAttribute('aria-label', `Tuned to A ${prefs.a4}. Change`);
+    extra.hidden = !word; extra.textContent = word || ''; extra.setAttribute('aria-pressed', String(lit));
+    down.disabled = bed.first <= low; up.disabled = bed.first + 12 > high;
+  };
+  const choose = kind => { if (kind === instrument.kind) return; if (!active) fresh(); firsts[instrument.kind] = bed.first; instrument.quiet(); instrument.kind = prefs.keys = kind; savePrefs(); show(firsts[kind] ?? SOUNDS[kind].from); draw(); if (!active) render(); };
+  extra.onclick = () => { if (instrument.kind === 'organ') instrument.setSpin(!instrument.spin); else instrument.setSustain(!instrument.sustain); draw(); };
+  down.onclick = () => { show(bed.first - 12); draw(); };
+  up.onclick = () => { show(bed.first + 12); draw(); };
+  const panel = h('section.keys', { 'aria-label': 'Keyboard' }, h('div.keybar', {}, h('div.row.keytop', {}, kinds, where),
+    h('div.row.keytools', {}, down, up, pitch, extra)), h('div.upper', {}, upper.el), bed.el);
+  keys = { context, out: instrument.out, panel, instrument, get name() { return SOUNDS[instrument.kind].name; },
+    refresh() { where.textContent = `Track ${state.track} ▾`; },
+    close() { bed.close(); upper.close(); context.close(); panel.remove(); document.body.classList.remove('haskeys'); } };
+  document.body.append(panel);
+  document.body.classList.add('haskeys');
+  instrument.kind = SOUNDS[prefs.keys] && !locked(prefs.keys) ? prefs.keys : 'piano';
+  show(SOUNDS[instrument.kind].from);
+  draw();
+}
+function closeKeys() { const was = keys; keys = null; was.close(); }
+// Names a track: type one, or tap one of the usual ones. An empty track can be named before anything is on it (song.names).
+const PARTS = ['Voice', 'Harmony', 'Guitar', 'Bass', 'Piano', 'Organ', 'Drums', 'Shaker', 'Claps'];
+function nameDrop(button, song, take, n) {
+  const on = tracksOf(take), channel = on.get(n), now = channel ? channelName(take, channel) : song.names?.[n] || '', plain = now === `Track ${n}` ? '' : now;
+  const others = new Set([...Object.entries(song.names || {}).filter(([k]) => !on.has(+k) && +k !== n).map(([, name]) => name), ...[...on].filter(([k]) => k !== n).map(([, c]) => channelName(take, c))].map(x => x.toLowerCase()));
+  // A second guitar is Guitar 2.
+  const free = part => { let name = part; for (let i = 2; others.has(name.toLowerCase()); i++) name = `${part} ${i}`; return name; };
+  let done = false;
+  const set = name => {
+    if (done) return;
+    done = true;
+    if (name === plain) return;
+    if (channel === take && take) take.channelName = name; else if (channel) channel.name = name || `Track ${n}`;
+    if (channel) { saveTake(take); remember(take, 'the name of a track'); }
+    song.names = { ...song.names, [n]: name };
+    if (!name) delete song.names[n];
+    saveSong(song);
+  };
+  const field = h('input', { type: 'text', value: plain, maxLength: 30, placeholder: `Name track ${n}`, enterKeyHint: 'done', 'aria-label': `Name for track ${n}`, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); dialog.close(); } } });
+  const dialog = dropFrom(button, h('div.naming', {}, field, h('div.parts', {}, PARTS.map(free).map(name => h('button', { onclick: () => { set(name); dialog.close(); } }, name)))), () => { set(field.value.trim()); if (!active) render(); });
+}
 // Every take recorded on a channel, in a menu under its button. Tapping one plays it instead, and the pencil names it.
 function takesDrop(button, take, channel) {
   let naming = null, named = false;
@@ -1463,7 +1559,7 @@ function takesDrop(button, take, channel) {
   };
   const draw = () => list.replaceChildren(...channelTakes(channel).map(t => h('div.row', {},
     naming?.t.id === t.id ? naming.field : h('button.grow', { 'aria-pressed': String(!!t.chosen), onclick: () => { if (!t.chosen) { chooseTake(take, channel, t.id); mixChanged(take); named = true; } dialog.close(); } }, h('i', {}, t.chosen ? '✓' : ''), h('b', {}, takeName(t), friendOf(t) && h('small', {}, ` ${friendOf(t)}`))),
-    h('button.rename', { 'aria-label': `Rename ${takeName(t)}`, onclick: () => { if (naming?.t.id === t.id) naming.field.blur(); else rename(t); } }, icon('M4 20l1-5L16 4l4 4L9 19zM14 6l4 4')),
+    h('button.rename', { 'aria-label': `Rename ${takeName(t)}`, onclick: () => { if (naming?.t.id === t.id) naming.field.blur(); else rename(t); } }, icon(PENCIL)),
     t.chosen ? h('span.nobin') : h('button.danger', { 'aria-label': `Delete ${takeName(t)}`, onclick: () => remove(t) }, icon(BIN)))));
   draw();
   const dialog = dropFrom(button, list, () => { keep(); if (named && !active) render(); });
@@ -1505,7 +1601,8 @@ async function askMic() {
 // again: a channel of that take to record once more, in place of a new layer.
 async function record(songId, over, again, track = over && !again ? freeTrack(tracksOf(over)) : null) {
   if (active) return;
-  if (over && !(again && !layersOf(over).length) && prefs.lag === undefined && !prefs.lagAsked) {
+  const played = keys;
+  if (!played && over && !(again && !layersOf(over).length) && prefs.lag === undefined && !prefs.lagAsked) {
     const how = await ask('Line up your layers first?', { text: 'Headphones play a little late. A 6 second sound check makes your layers land right on time.', actions: [['Do the sound check', 'check', 'primary'], ['Record now', 'go']] });
     if (!how) return;
     prefs.lagAsked = true; savePrefs();
@@ -1518,14 +1615,14 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
   player?.audio.pause();
   writer?.abandon();
   writer = null;
-  const song = findSong(songId), home = state.tab === 'record' ? 'record' : 'mix';
+  const song = findSong(songId), home = ['record', 'keys'].includes(state.tab) ? state.tab : 'mix';
   // Every other channel plays while one is recorded again. With no others there is the click, if it is on.
   const alone = again && !layersOf(over).length, click = prefs.click && (!over || alone) ? { bpm: song?.bpm || prefs.bpm, beats: song?.beats || prefs.beats, bars: prefs.bars, keepGoing: prefs.keepGoing } : null;
   const take = newTake(songId, click ? { bpm: click.bpm, beats: click.beats } : {});
   const number = again && Math.max(...channelTakes(again).map(t => t.number)) + 1;
-  const layer = again ? { id: take.id, number, made: Date.now(), offset: 0, duration: 0, sampleRate: 48000, recording: true } : over && { id: take.id, name: `Track ${track}`, track, offset: 0, volume: 1, duration: 0, sampleRate: 48000, recording: true };
+  const layer = again ? { id: take.id, number, made: Date.now(), offset: 0, duration: 0, sampleRate: 48000, recording: true } : over && { id: take.id, name: findSong(songId)?.names?.[track] || (played ? partName(over, track, played.name) : `Track ${track}`), track, offset: 0, volume: 1, duration: 0, sampleRate: 48000, recording: true };
   const behind = alone ? null : again ? await wavOf(over, { without: again }).catch(() => player?.blob) : over && player?.blob;
-  const recording = new Recording(take.id, click, reason => finish(reason), behind, { volume: prefs.backing, natural: prefs.natural, lag: prefs.lag });
+  const recording = new Recording(take.id, click, reason => finish(reason), behind, { played, volume: played ? 1 : prefs.backing, natural: prefs.natural, lag: prefs.lag });
   let lock = null, frame = 0, ending = false;
 
   const time = h('div.time.nums', {}, '0:00.0'), wave = h('canvas.grow', { style: 'height:56px;width:0' }), warn = h('p.soft.warn', { style: 'text-align:center' }), using = h('p.soft.using'), sign = h('div.sign', { 'aria-hidden': 'true' }, 'Recording');
@@ -1543,13 +1640,13 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
   const stop = key('stop', 'Stop', { 'aria-label': 'Stop and save', disabled: true, onclick: () => finish() });
   const top = h('button.fromtop', { disabled: true, 'aria-label': 'From the top. Erases this go and starts again', onclick: () => fromTheTop() }, icon(AROUND), h('span', {}, h('b', {}, 'From the top'), h('small', {}, 'Erase and start again')));
   const idle = (icon, label) => key(icon, label, { disabled: true, 'aria-hidden': 'true' });
-  const backing = behind && h('div.card.pad', {}, h('p.phones', {}, h('b', {}, 'Headphones in?'), ' Without them, the first take leaks into this one.'),
+  const backing = behind && !played && h('div.card.pad', {}, h('p.phones', {}, h('b', {}, 'Headphones in?'), ' Without them, the first take leaks into this one.'),
     h('label.row', {}, 'Backing volume', h('input', { type: 'range', min: 0, max: 3, step: 0.1, value: prefs.backing, oninput: e => { prefs.backing = +e.target.value; recording.setBacking(prefs.backing); savePrefs(); } })));
   // Laid over the main screen with the machine in exactly the same place, so nothing seems to move.
-  const screen = h('div.recorder', { role: 'dialog', 'aria-label': 'Recording' },
+  const screen = h(`div.recorder${played ? '.keyed' : ''}`, { role: 'dialog', 'aria-label': 'Recording' },
     h('div.top', {}, h('button.accent', { onclick: discard }, 'Discard'), h('span.songname.serif', {}, h('span', {}, again ? `${channelName(over, again)}, take ${number}` : over ? `Track ${track}` : song?.title || 'New take')), h('span', { style: 'width:64px' })),
-    h('div.machine.face', {}, spools), h('div.machine.base', {}, h('div.deck', {}, lamp, idle('rewind', 'Rewind'), idle('play', 'Play'), stop, idle('loop', 'Loop'))),
-    sign, h('div.row.live', {}, time, wave), using, beats, warn, over ? backing || '' : chips, song?.lyrics.trim() ? lyricSheet(song.lyrics) : h('div.gap'), top);
+    h('div.machine.face', {}, spools), h('div.machine.base', {}, h('div.deck', {}, lamp, idle('rewind', 'Rewind'), idle('play', 'Play'), !played && stop, idle('loop', 'Loop'))),
+    sign, played && h('div.stopper', {}, stop), h('div.row.live', {}, time, wave), using, beats, warn, over ? backing || '' : chips, song?.lyrics.trim() ? lyricSheet(song.lyrics) : h('div.gap'), top);
   document.body.append(screen);
 
   function draw() {
@@ -1568,7 +1665,7 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
       c.fillStyle = mark ? SECTIONS[mark.kind][1] : css.color;
       c.fillRect(w - (shown.length - i) * 4, (hgt - size) / 2, 2.5, size);
     });
-    const mic = recording.mic?.stream, name = mic ? micName(mic) + (isWanted(mic) ? '' : ' (your phone chose this one)') : '';
+    const mic = recording.mic?.stream, name = played ? '' : mic ? micName(mic) + (isWanted(mic) ? '' : ' (your phone chose this one)') : '';
     if (using.textContent !== name) using.textContent = name;
     warn.textContent = recording.level > 0.98 ? 'Too loud. Move the phone back a little.' : '';
     frame = requestAnimationFrame(draw);
@@ -1637,7 +1734,7 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
       player?.load();
       showTab(home);
       if (reason) toast(reason);
-      else if (again && home === 'record') toast(`Recorded as take ${number}. The others are kept.`);
+      else if (again && home !== 'mix') toast(`Recorded as take ${number}. The others are kept.`);
       return;
     }
     Object.assign(take, { duration: recording.seconds, peaks: resample(recording.peaks, Math.min(400, recording.peaks.length)), recording: false });
@@ -1645,11 +1742,13 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
     await saveTake(take);
     await raise(take, take).catch(console.error);
     state.takes.push(take);
+    const title = song?.names?.[1] || played?.name;
+    if (title) { take.channelName = title; await saveTake(take); }
     steps.push({ added: take, was: state.take, what: take.title });
     undone = [];
     if (song && !song.bpm && click) { song.bpm = click.bpm; saveSong(song); }
     listen(take);
-    open(songId, take.id, { tab: state.tab === 'lyrics' ? 'lyrics' : 'record' });
+    open(songId, take.id, { tab: ['lyrics', 'keys'].includes(state.tab) ? state.tab : 'record' });
     if (reason) toast(reason);
     navigator.storage?.persist?.();
   }
