@@ -433,7 +433,7 @@ dialog summary { min-height: 44px; display: flex; align-items: center; color: va
 .multi { margin: 0 -8px; padding-top: 6px; }
 .multi > .row { justify-content: space-between; gap: 8px; padding: 0 8px 6px; }
 .multi .clock { flex: none; } .multi .sizes { flex: none; min-height: 36px; white-space: nowrap; } .multi .sizes i { font: 11px sans-serif; color: var(--accent); margin-left: 5px; }
-.lanes24 { --name: 78px; --side: 76px; position: relative; border-radius: 12px; overflow: hidden; background: linear-gradient(#35281f, #261b14); box-shadow: 0 2px 8px #3a240f66, inset 0 1px 0 #fff2; }
+.lanes24 { --name: 66px; --which: 36px; --side: 74px; position: relative; border-radius: 12px; overflow: hidden; background: linear-gradient(#35281f, #261b14); box-shadow: 0 2px 8px #3a240f66, inset 0 1px 0 #fff2; }
 .lane { display: flex; align-items: center; height: 46px; }
 .lane + .lane { border-top: 1px solid #0007; box-shadow: inset 0 1px 0 #ffffff12; }
 .lane.on { background: #ffffff17; }
@@ -445,10 +445,10 @@ dialog summary { min-height: 44px; display: flex; align-items: center; color: va
 .lane .tape canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; cursor: pointer; }
 .lane .blank { min-height: 0; margin-right: 8px; padding: 0 10px; background: #0003; box-shadow: inset 0 0 0 1px #ffffff14; font-size: 13.5px; color: #ffcf8f; text-align: left; line-height: 1.15; }
 .lane.silent .tape { opacity: .35; }
-.cut, .hush { flex: none; width: 38px; height: 100%; min-height: 0; padding: 0; display: grid; place-items: center; color: #f0dcb4; font-weight: 700; font-size: 14px; }
+.cut, .hush { flex: none; width: 37px; height: 100%; min-height: 0; padding: 0; display: grid; place-items: center; color: #f0dcb4; font-weight: 700; font-size: 14px; }
 .cut .icon svg { width: 20px; height: 20px; margin: 0; }
 .hush[aria-pressed=true] { color: #ff8a5c; text-shadow: 0 0 8px #ff6a3a; }
-.over { position: absolute; inset: 0 var(--side) 0 var(--name); pointer-events: none; }
+.over { position: absolute; inset: 0 var(--side) 0 calc(var(--name) + var(--which)); pointer-events: none; }
 .head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ff4a2a; box-shadow: 0 0 5px #ff4a2a99; }
 .looped { position: absolute; top: 0; bottom: 0; background: #ffb54a33; box-shadow: inset 2px 0 #ffb54a, inset -2px 0 #ffb54a; }
 
@@ -463,3 +463,14 @@ dialog summary { min-height: 44px; display: flex; align-items: center; color: va
 .fromtop b, .fromtop small { display: block; text-align: left; line-height: 1.15; } .fromtop b { font-size: 20px; } .fromtop small { font-size: 13px; opacity: .75; }
 .fromtop .icon svg { width: 30px; height: 30px; margin: 0; color: #c21f1f; }
 @media (max-height: 600px) { .recorder .live { margin-block: 4px 2px; } .fromtop { min-height: 50px; margin-top: 4px; } .fromtop small { display: none; } .recorder .beats { margin-bottom: 4px; } .recorder .gap { min-height: 0; } }
+
+/* The takes on a track */
+.which { flex: none; width: calc(var(--which) - 4px); height: 34px; min-height: 0; margin-right: 4px; padding: 0; display: flex; align-items: center; justify-content: center; gap: 2px; border-radius: 6px; color: #d9c6a0; background: #120d0a; box-shadow: inset 0 1px 4px #000, 0 1px 0 #fff2; font-size: 15px; font-weight: 700; }
+.which i { font: 9px sans-serif; opacity: .8; } .which.many { color: #ffb54a; }
+.lane .blank { margin-left: var(--which); }
+@media (max-width: 350px) { .lanes24 { --name: 58px; --which: 34px; --side: 64px; } .cut, .hush { width: 32px; } }
+/* Back to the mixer, always in reach */
+.tomixer { position: fixed; inset: auto 16px calc(env(safe-area-inset-bottom) + 62px); z-index: 3; margin: auto; max-width: 440px; min-height: 52px; display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: 12px; font-size: 18px; font-weight: 600; color: var(--capink); background: linear-gradient(var(--cap1), var(--cap2) 78%, var(--cap3)); border: 1px solid var(--capline); box-shadow: 0 4px 0 var(--capside), 0 10px 22px #000a; touch-action: manipulation; }
+.tomixer:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--capside); }
+.tomixer .icon svg { width: 24px; height: 24px; margin: 0; }
+.desk:has(.tomixer) { margin-bottom: 64px; }
