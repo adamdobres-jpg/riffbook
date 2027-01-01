@@ -212,10 +212,23 @@ input.fader[type=range]::-moz-range-thumb { width: 24px; height: 38px; border-ra
 .metronome .reading { display: grid; place-items: center; }
 .tempo { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 3px 10px 8px; color: var(--capink); background: linear-gradient(var(--shine), var(--metal)); border-top: 1px solid #0003; }
 .tempo button { color: var(--capink); touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.tempo .bpm { min-width: 92px; font-size: 18px; font-weight: 600; }
+.tempo .bpm { min-width: 84px; font-size: 18px; font-weight: 600; white-space: nowrap; }
+.tempo .arrow { width: 38px; min-height: 40px; }
+.arrow svg { margin: 0 auto; transition: transform .15s; }
+.arrow[aria-expanded=true] svg { transform: rotate(180deg); }
+.clickmore { display: grid; gap: 10px; padding: 4px 14px 14px; color: var(--capink); font-size: 15px; font-weight: 600; background: linear-gradient(var(--metal), var(--shine)); }
+.clickmore[hidden] { display: none; }
+.clickmore .nudge { color: var(--capink); }
+.clickmore b { min-width: 24px; text-align: center; font-size: 18px; }
+.clickmore p { font-size: 13px; font-weight: 500; }
+:root[data-finish=silver] .clickmore, :root[data-finish=silver] .arrow { color: #23282a !important; }
+.choices { display: flex; border-radius: 8px; overflow: hidden; border: 1px solid var(--capline); box-shadow: 0 2px 0 var(--capside); }
+.choices button { flex: 1 1 auto; min-height: 40px; padding: 0 12px; color: var(--capink); font-weight: 600; white-space: nowrap; background: linear-gradient(var(--cap1), var(--cap2)); }
+.choices button + button { border-left: 1px solid var(--capline); }
+.choices [aria-pressed=true] { color: #fff8ea; background: linear-gradient(#9c3a09, #c4551a); box-shadow: inset 0 2px 4px #0006; }
 .nudge, .tap { min-height: 40px; border-radius: 7px; font-weight: 600; background: linear-gradient(var(--cap1), var(--cap2) 78%, var(--cap3)); border: 1px solid var(--capline); box-shadow: 0 3px 0 var(--capside); }
-.nudge { width: 50px; font-size: 24px; line-height: 1; }
-.tap { width: 84px; margin-left: 10px; font-size: 17px; }
+.nudge { width: 46px; font-size: 24px; line-height: 1; }
+.tap { width: 68px; margin-left: 4px; font-size: 17px; }
 .nudge:active, .tap:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--capside); }
 .metronome svg { display: block; width: 46px; height: 46px; margin: 0 auto; overflow: visible; filter: drop-shadow(0 2px 2px #0007); }
 .pendulum { transform-origin: 24px 36px; transition: transform .2s; }
@@ -320,3 +333,4 @@ input[type=text], input[type=search], textarea { border-radius: 8px; }
 @media (orientation: portrait) and (pointer: coarse) { .turn { display: flex; } }
 @media (max-width: 600px) { .studiotop { flex-wrap: wrap; } .studiotop .leave { order: 1; } .studiotop .undos { order: 2; } .studiotop .finish { order: 3; } .studiotop .transport { order: 4; } .studiotop .zooms { order: 5; } }
 .takelist { max-height: 56vh; overflow: auto; overscroll-behavior: contain; }
+@media (max-width: 374px) { .tempo { gap: 5px; padding-inline: 6px; } .tempo .nudge { width: 40px; } .tempo .bpm { min-width: 76px; font-size: 16px; } .tempo .tap { width: 54px; } .tempo .arrow { width: 32px; } .choices button { padding: 0 9px; } }

@@ -325,7 +325,7 @@ function render() {
   app.replaceChildren(...[
     h('div.top', {}, tab === 'tuner' && h('button.accent.back', { onclick: () => song ? showTab('record') : open(null) }, song ? '‹ Reels' : '‹ Sessions'),
       song ? h('button.songname.serif', { 'aria-label': `${song.title}. Name and details`, onclick: () => songSheet(song) }, h('span', {}, song.title), h('i', {}, '▾')) : h('span.songname.serif', {}, 'Tuner')),
-    tab === 'record' ? [h('div.machine.face', {}, deck.face, clickLamp(song)), h('div.machine.base', {}, deck.keys, soundDials(song, take)), deck.wave]
+    tab === 'record' ? [h('div.machine.face', {}, deck.face, clickLamp()), h('div.machine.base', {}, deck.keys, soundDials(song, take)), deck.wave]
       : deck ? deck.slim : h('div.machine.strobes', {}, strobing.face),
     h('main.panel', {}, { record: recordPanel, tracks: tracksPanel, lyrics: lyricsPanel, tuner: tunerPanel }[tab](song, take)),
     song && h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': (['tracks', 'tuner'].includes(tab) ? 'record' : tab) === id ? 'page' : false, onclick: () => { if (id === 'sessions') open(null); else if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label)))].flat().filter(Boolean));
@@ -334,7 +334,7 @@ function render() {
 }
 const clickTempo = song => song?.bpm || prefs.bpm;
 // A light on the machine, only when the click is on.
-const clickLamp = song => prefs.click && h('button.lamp', { 'aria-label': `Click on, ${clickTempo(song)} BPM`, onclick: () => clickSheet(song?.id) }, h('i'), 'CLICK');
+const clickLamp = () => prefs.click && h('span.lamp', { 'aria-hidden': 'true' }, h('i'), 'CLICK');
 // Key, tempo and capo, which open the song's details.
 const songFacts = song => song && h('button.accent.facts', { onclick: () => songSheet(song) },
   [song.key ? keyName(song.key) : 'Set key', song.bpm ? `${song.bpm} BPM` : 'Set tempo', song.capo && `Capo ${song.capo}`].filter(Boolean).join('  ·  ') + '  ›');
@@ -439,32 +439,32 @@ const keyPicker = (key, change) => h('label.row.line', {}, 'Key', h('select', { 
   h('option', { value: '' }, 'Not set'), ALL_KEYS.map((k, i) => h('option', { value: i, selected: !!key && k.tonic === key.tonic && k.minor === key.minor }, keyName(k)))));
 const toggle = (label, on, change) => h('label.row.line', {}, h('span.grow', {}, label), h('input', { type: 'checkbox', checked: on, onchange: e => change(e.target.checked) }));
 
-function clickSheet(songId) {
-  const song = findSong(songId);
-  sheet('Click', draw => {
-    const set = (k, v) => { prefs[k] = v; savePrefs(); draw(); };
-    const setSong = (k, v) => { if (song) { song[k] = v; saveSong(song); draw(); } else set(k, v); };
-    return [toggle('Count me in with a click', prefs.click, v => set('click', v)),
-      prefs.click && [tempoControls(song?.bpm || prefs.bpm, v => setSong('bpm', v)),
-        stepper('Beats per bar', song?.beats || prefs.beats, 2, 12, 1, v => setSong('beats', v)),
-        stepper('Count-in bars', prefs.bars, 1, 2, 1, v => set('bars', v)),
-        toggle('Keep clicking while I record', prefs.keepGoing, v => set('keepGoing', v)),
-        h('p.soft', {}, 'Only with headphones, or the click ends up in your take.')]];
-  }, render);
-}
-
 // A little metronome that turns the click on and off, and swings in time while it is on.
-// The strip beneath it sets the tempo, whether it is on or not.
+// The strip beneath it sets the tempo, whether it is on or not, and its arrow opens the rest.
 function clickSwitch(song) {
   const name = h('span.reading', {}, 'Click'), metronome = h('button.metronome', { role: 'switch', 'aria-label': 'Click', onclick: flick }, metronomeArt(), name);
-  const tempo = h('button.bpm.nums', { onclick: () => clickSheet(song.id) }), tap = h('button.tap', { onpointerdown: e => tapTempo(e, set), onclick: e => { if (!e.detail) tapTempo(e, set); } }, 'Tap');
+  const tempo = h('button.bpm.nums', { onclick: unfold }), tap = h('button.tap', { onpointerdown: e => tapTempo(e, set), onclick: e => { if (!e.detail) tapTempo(e, set); } }, 'Tap');
+  const arrow = h('button.arrow', { 'aria-label': 'Click options', onclick: unfold }, icon('M6 9.5l6 6 6-6'));
+  const choices = (label, options, now, pick) => h('div.choices', { role: 'group', 'aria-label': label }, options.map(([value, text]) => h('button', { 'aria-pressed': String(value === now), onclick: () => pick(value) }, text)));
   let saving;
+  // When it clicks: never, only to count you in, or right through the take.
+  const drawMore = () => {
+    const beats = song.beats || prefs.beats, setBeats = by => { song.beats = Math.min(12, Math.max(2, beats + by)); saveSong(song); drawMore(); };
+    more.hidden = !state.clickOpen;
+    arrow.setAttribute('aria-expanded', String(!!state.clickOpen));
+    more.replaceChildren(
+      choices('When to click', [['off', 'Off'], ['in', 'Count-off only'], ['all', 'Whole take']], !prefs.click ? 'off' : prefs.keepGoing ? 'all' : 'in', when => { if (when !== 'off') prefs.keepGoing = when === 'all'; turn(when !== 'off'); }),
+      h('div.row', {}, h('span.grow', {}, 'Count-off'), choices('Count-off', [[1, '1 bar'], [2, '2 bars']], prefs.bars, bars => { prefs.bars = bars; savePrefs(); drawMore(); })),
+      h('div.row', {}, h('span.grow', {}, 'Beats in a bar'), h('button.nudge', { 'aria-label': 'Fewer beats', onclick: () => setBeats(-1) }, '−'), h('b.nums', {}, String(beats)), h('button.nudge', { 'aria-label': 'More beats', onclick: () => setBeats(1) }, '+')),
+      ...(prefs.click && prefs.keepGoing ? [h('p', {}, 'Wear headphones, or the click ends up in your take.')] : []));
+  };
+  function unfold() { state.clickOpen = !state.clickOpen; drawMore(); }
   const show = () => {
     metronome.setAttribute('aria-checked', String(prefs.click));
     metronome.style.setProperty('--beat', `${60 / clickTempo(song)}s`);
     name.classList.toggle('on', prefs.click);
     tempo.textContent = `${clickTempo(song)} BPM`;
-    tempo.setAttribute('aria-label', `${clickTempo(song)} BPM. Click settings`);
+    tempo.setAttribute('aria-label', `${clickTempo(song)} BPM. Click options`);
   };
   function set(bpm) {
     song.bpm = Math.min(240, Math.max(40, Math.round(bpm)));
@@ -479,16 +479,19 @@ function clickSwitch(song) {
     return h('button.nudge', { 'aria-label': label, onclick: e => { if (!e.detail) go(); }, oncontextmenu: e => e.preventDefault(),
       onpointerdown: e => { e.target.setPointerCapture(e.pointerId); go(); wait = setTimeout(() => { run = setInterval(go, 70); }, 400); }, onpointerup: stop, onpointercancel: stop }, sign);
   };
-  const strip = h('div.tempo', { role: 'group', 'aria-label': 'Tempo' }, nudge(-1, 'Slower', '−'), tempo, nudge(1, 'Faster', '+'), tap);
-  function flick() {
-    prefs.click = !prefs.click;
+  const strip = h('div.tempo', { role: 'group', 'aria-label': 'Tempo' }, nudge(-1, 'Slower', '−'), tempo, nudge(1, 'Faster', '+'), tap, arrow), more = h('div.clickmore');
+  function flick() { turn(!prefs.click); }
+  function turn(on) {
+    prefs.click = on;
     savePrefs();
     show();
+    drawMore();
     document.querySelector('.lamp')?.remove();
-    if (prefs.click) document.querySelector('.machine.face').append(clickLamp(song));
+    if (prefs.click) document.querySelector('.machine.face').append(clickLamp());
   }
   show();
-  return [h('div.dial', {}, metronome), strip];
+  drawMore();
+  return [h('div.dial', {}, metronome), [strip, more]];
 }
 // A small dial. Drag it to turn it, or tap its left or right side for one step. Its name gives way to the setting once it is turned, and tapping that puts it back.
 // turn(value) runs as it moves, and settle(value) once it has stopped.
@@ -988,7 +991,7 @@ async function record(songId, over) {
 
   function draw() {
     const counting = (click || over) && recording.now < recording.downbeat;
-    time.textContent = counting ? (over ? 'Get ready' : 'Count-in') : precise(recording.seconds);
+    time.textContent = counting ? (over ? 'Get ready' : 'Count-off') : precise(recording.seconds);
     if (beats && recording.downbeat) {
       const beat = Math.floor((recording.now - recording.downbeat) * click.bpm / 60), on = ((beat % click.beats) + click.beats) % click.beats;
       [...beats.children].forEach((dot, i) => { dot.style.background = i === on ? (i ? 'var(--accent)' : 'var(--record)') : ''; });
