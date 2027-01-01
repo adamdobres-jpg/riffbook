@@ -393,3 +393,17 @@ input[type=text], input[type=search], textarea { border-radius: 8px; }
 @media (max-width: 600px) { .studiotop { flex-wrap: wrap; } .studiotop .leave { order: 1; } .studiotop .undos { order: 2; } .studiotop .finish { order: 3; } .studiotop .transport { order: 4; } .studiotop .zooms { order: 5; } }
 .takelist { max-height: 56vh; overflow: auto; overscroll-behavior: contain; }
 @media (max-width: 374px) { .tempo { gap: 5px; padding-inline: 6px; } .tempo .nudge { width: 40px; } .tempo .bpm { min-width: 76px; font-size: 16px; } .tempo .tap { width: 54px; } }
+
+/* Making a video */
+.cinema { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; border-radius: 0; padding: env(safe-area-inset-top) 16px calc(env(safe-area-inset-bottom) + 12px); }
+.cinema[open] { display: flex; flex-direction: column; align-items: center; }
+.cinema > * { width: 100%; max-width: 460px; }
+.cinema .top { position: static; flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 48px; margin: 0 auto; padding: 0; background: none; }
+.frame { flex: 1; min-height: 120px; display: flex; align-items: center; justify-content: center; }
+.frame canvas, .frame video { display: block; max-width: 100%; max-height: 100%; height: 100%; aspect-ratio: 9 / 16; width: auto; object-fit: contain; border-radius: 14px; background: #1a0f09; box-shadow: 0 6px 20px #0006; touch-action: manipulation; }
+.cinema > p { flex: none; min-height: 24px; margin: 8px 0 4px; text-align: center; font-size: 15.5px; line-height: 1.3; }
+.controls { flex: none; display: flex; flex-direction: column; gap: 6px; }
+.controls .chips { justify-content: center; gap: 6px; } .controls .chips button { padding: 0 13px; font-size: 16px; }
+.controls .row { min-height: 44px; } .controls input[type=range], .controls select { flex: 1; min-width: 0; }
+.controls .pair > * { flex: 1; } .controls progress { width: 100%; accent-color: var(--accent); }
+.controls .chips .on { color: light-dark(#fff8ea, #2a1608); background: var(--accent); } .controls .primary { padding: 0 10px; white-space: nowrap; } .controls .pair .primary { flex: 1.5; }

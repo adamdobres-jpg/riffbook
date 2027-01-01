@@ -8,6 +8,7 @@ import { listenForLyrics } from './lyrics.js';
 import { loudest, renderEdit } from './edit.js';
 import { applyEffects, working } from './effects.js';
 import { fader, meter, rack } from './rack.js';
+import { LOOKS, canMakeVideo, openVideo, sungLines } from './video.js';
 import { openStudio } from './studio.js';
 import { ALL_KEYS, commonChords, keyName, mix, nextTitle, parseLyrics, resample, shiftKey, spans, toInt16, transposeSong, wavHeader, zip } from './music.js';
 
@@ -17,7 +18,7 @@ const SECTIONS = {
 };
 const app = document.getElementById('app');
 const state = { songs: [], takes: [], listening: new Set(), song: null, take: null, tab: 'record', editing: false, search: '' };
-const prefs = { click: false, bpm: 100, beats: 4, bars: 1, keepGoing: false, a4: 440, finish: 'cream', backing: 1.6, natural: true, ...JSON.parse(localStorage.getItem('prefs') || '{}') };
+const prefs = { click: false, bpm: 100, beats: 4, bars: 1, keepGoing: false, a4: 440, finish: 'cream', backing: 1.6, natural: true, plus: false, ...JSON.parse(localStorage.getItem('prefs') || '{}') };
 // The tuner once had buttons for other pitches. Anyone left on one starts again from 440.
 if (!prefs.standardPitch) { prefs.a4 = 440; prefs.standardPitch = true; }
 const savePrefs = () => localStorage.setItem('prefs', JSON.stringify(prefs));
@@ -244,7 +245,7 @@ async function importFiles(files, songId) {
       const context = new (window.AudioContext || window.webkitAudioContext)(), audio = await context.decodeAudioData(await file.arrayBuffer());
       context.close();
       songId ??= (await addSong(file.name.replace(/\.[^.]+$/, ''))).id;
-      const take = newTake(songId, { title: file.name.replace(/\.[^.]+$/, ''), sampleRate: audio.sampleRate });
+      const take = newTake(songId, { title: file.name.replace(/\.[^.]+$/, ''), sampleRate: audio.sampleRate, imported: true });
       const left = audio.getChannelData(0), right = audio.numberOfChannels > 1 ? audio.getChannelData(1) : left;
       for (let at = 0, n = 0; at < left.length; at += audio.sampleRate, n++) {
         const piece = left.slice(at, at + audio.sampleRate);
@@ -301,8 +302,16 @@ function shareSheet(take, song = findSong(take?.songId)) {
   };
   const size = blob => `${(blob.size / 1e6).toFixed(1)} MB`, name = song && fileName(song.title);
   const choice = (label, about, onclick, ready) => h(`button.choice${ready ? '.ready' : ''}`, { disabled: !!busy, onclick }, h('b', {}, label), h('span.soft', {}, about));
+  const film = e => {
+    e.target.closest('dialog').close();
+    player?.audio.pause();
+    const named = song && !UNTITLED.test(song.title);
+    openVideo({ take, title: named ? song.title : take.title, lines: sungLines(song?.lyrics), wav: async () => wav ?? await wavOf(take), finish: prefs.finish, looks: prefs.plus ? Object.keys(LOOKS) : ['walnut'],
+      part: take.marks.find(m => m.kind === 'chorus')?.time || 0, ui: { h, ask, clock, share, fileName } });
+  };
   sheet('Share', draw => [
     take && [h('h2.pictured', {}, shareArt('record'), take.title), h('div.card', {},
+      canMakeVideo() && choice('Video', 'Your tape machine and lyrics, for Instagram or TikTok', film),
       mp3 ? choice('Share the MP3', `Ready, ${size(mp3)}`, () => share(new File([mp3], fileName(take.title) + '.mp3', { type: 'audio/mpeg' })), true)
         : choice('Recording, MP3', busy === 'mp3' ? 'Making it…' : 'Small. Best for texts and email', () => make('mp3', draw)),
       wav && !busy ? choice('Share the WAV', `Ready, ${size(wav)}`, () => share(new File([wav], fileName(take.title) + '.wav', { type: 'audio/wav' })), true)
@@ -491,6 +500,8 @@ function settings() {
     h('h2', {}, 'Recording'), toggle('Natural dynamics', prefs.natural, v => { prefs.natural = v; savePrefs(); draw(); }),
     h('p.soft', {}, prefs.natural ? 'Quiet stays quiet and loud stays loud. Best for music.' : 'Your phone evens out the volume and cuts noise. Best for speech.'),
     h('h2', {}, 'Tuner'), stepper('A4', prefs.a4, ...A4_RANGE, 1, v => { prefs.a4 = v; savePrefs(); draw(); }, v => `${v} Hz`),
+    h('h2', {}, 'Songreel Plus'), toggle('Preview Plus', prefs.plus, v => { prefs.plus = v; savePrefs(); draw(); }),
+    h('p.soft', {}, prefs.plus ? 'Unlocked. So far: three more looks when you share a video.' : 'An early look at the extras we’re working on. Free while it’s a preview.'),
   ], () => render());
 }
 
