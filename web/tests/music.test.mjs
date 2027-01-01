@@ -65,19 +65,24 @@ test('mixing layers', () => {
   assert(Math.max(...m.mix([{ ...base, volume: 20 }], 100)) < 32768);
 });
 
-test('the strobe stands still on a true note and measures a small error exactly', async () => {
+test('the tuner reads a small error exactly', async () => {
   globalThis.window ??= {};
-  const { Strobe } = await import('../strobe.js');
-  const play = (frequency, a4, seconds = 1.5) => {
-    const strobe = new Strobe(a4, 48000);
-    for (let at = 0; at < 48000 * seconds; at += 2048) strobe.hear(Float32Array.from({ length: 2048 }, (_, i) => [1, 2, 3].reduce((n, k) => n + 0.2 / k * Math.sin(2 * Math.PI * frequency * k * (at + i) / 48000), 0)), at);
-    return strobe;
+  const { Tuner } = await import('../tuner.js');
+  const play = (frequency, a4, strings = null, seconds = 1.5) => {
+    const tuner = new Tuner(a4, 48000);
+    tuner.aim(strings);
+    for (let at = 0; at < 48000 * seconds; at += 2048) tuner.hear(Float32Array.from({ length: 2048 }, (_, i) => [1, 2, 3].reduce((n, k) => n + 0.2 / k * Math.sin(2 * Math.PI * frequency * k * (at + i) / 48000), 0)), at);
+    return tuner;
   };
   for (const [frequency, a4, name, cents] of [[440, 440, 'A', 0], [432, 432, 'A', 0], [528, 528, 'A', 0], [528, 444, 'C', 0], [440 * 2 ** (3.3 / 1200), 440, 'A', 3.3], [82.4069 * 2 ** (-12 / 1200), 440, 'E', -12], [41.2034, 440, 'E', 0], [659.255 * 2 ** (30 / 1200), 440, 'E', 30]]) {
     const { target, cents: got } = play(frequency, a4);
     assert.equal(target.name, name);
     assert.ok(Math.abs(got - cents) < 0.2, `${frequency} Hz read ${got} cents, not ${cents}`);
   }
+  // A string nearer to another note still goes to the one this tuning wants.
+  const { target, cents } = play(440 * 2 ** ((40.3 - 69) / 12), 440, [38, 45, 50, 55, 57, 62]);
+  assert.equal(target.midi, 38);
+  assert.ok(Math.abs(cents - 230) < 3, `${cents}`);
 });
 
 const kinds = edit => edit.marks.map(m => [m.kind, +m.time.toFixed(3)]);

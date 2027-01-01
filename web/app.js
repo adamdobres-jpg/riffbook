@@ -2,7 +2,7 @@ import * as db from './db.js';
 import { logo } from './logo.js';
 import { Recording, isWanted, micName, micProblem, micsSeen, openMic, useMic } from './audio.js';
 import { FINISHES, goldRecord, key, machine, metronomeArt, shareArt, studioMic } from './tape.js';
-import { A4_RANGE, Strobe, strobeFace } from './strobe.js';
+import { A4_RANGE, IN_TUNE, SIGNS, TUNINGS, Tuner, tunerFace } from './tuner.js';
 import { chartPDF, chartText } from './chart.js';
 import { listenForLyrics } from './lyrics.js';
 import { loudest, renderEdit, renderHeld } from './edit.js';
@@ -13,7 +13,7 @@ import { finishUnits } from './finish.js';
 import { lineUp } from './lineup.js';
 import { LOOKS, canMakeVideo, openVideo, sungLines } from './video.js';
 import { openStudio } from './studio.js';
-import { ALL_KEYS, commonChords, keyName, louder, mix, nextTitle, parseLyrics, resample, shiftKey, spans, stereoMix, toInt16, toMono, transposeSong, unweave, wavHeader, zip } from './music.js';
+import { ALL_KEYS, commonChords, keyName, louder, mix, nextTitle, noteName, parseLyrics, resample, shiftKey, spans, stereoMix, toInt16, toMono, transposeSong, unweave, wavHeader, zip } from './music.js';
 
 const SECTIONS = {
   intro: ['Intro', '#8a8172'], verse: ['Verse', '#3d8096'], pre: ['Pre', '#6b9a69'], chorus: ['Chorus', '#dd8a1c'],
@@ -441,7 +441,7 @@ function render() {
     h('div.top', {}, !song && h('button.accent.back', { onclick: () => open(null) }, '‹ Sessions'),
       song ? h('button.songname.serif', { 'aria-label': `${song.title}. Name and details`, onclick: () => songSheet(song) }, h('span', {}, song.title), h('i', {}, '▾')) : h('span.songname.serif', {}, 'Tuner'), song && undoKeys()),
     tab === 'record' ? [h('div.machine.face', {}, deck.face, clickLamp()), h('div.machine.base', {}, deck.keys, clickSwitch(song)), deck.wave]
-      : deck ? deck.slim : h('div.machine.strobes', {}, strobing.face),
+      : deck ? deck.slim : h('div.machine.tuners', {}, tuning.face),
     h('main.panel', {}, { record: recordPanel, mix: mixPanel, lyrics: lyricsPanel, tuner: tunerPanel }[tab](song, take)),
     song && h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': tab === id ? 'page' : false, onclick: () => { if (id === 'sessions') open(null); else if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label)))].flat().filter(Boolean));
   drawDeck();
@@ -1573,20 +1573,42 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
 
 // ---- Tuner ----
 
-// The strobe has the machine's place while its tab is open.
-let strobing = null;
-function stopTuner() { strobing?.stop(); strobing = null; }
+// The tuner has the machine's place while its tab is open.
+let tuning = null;
+function stopTuner() { tuning?.stop(); tuning = null; }
 async function startTuner() {
   stopTuner();
-  let mic = null, node = null, closed = false, frame = 0, spoken = '';
-  const strobe = new Strobe(prefs.a4), face = strobeFace(prefs.finish), advice = h('p.advice', { role: 'status' }, 'Play one string');
-  strobing = { face, advice, strobe, stop() { closed = true; cancelAnimationFrame(frame); node?.disconnect(); mic?.close(); } };
+  let mic = null, node = null, closed = false, frame = 0, spoken = '', since = null;
+  const tuner = new Tuner(prefs.a4), face = tunerFace(prefs.finish), advice = h('p.advice', { role: 'status' }, 'Listening…');
+  // The strings of the tuning that was picked. Each is ticked once it has been right for a moment.
+  const strings = h('div.strings'), song = findSong(state.song);
+  let pegs = [], right = 0, wrong = 0, last = null;
+  const setUp = () => {
+    const notes = TUNINGS[prefs.tuning]?.[2]?.map(n => n + tuning.capo) || null;
+    const flats = prefs.tuning === 'half';
+    tuner.aim(notes, flats);
+    pegs = (notes || []).map(midi => ({ midi, el: h('div.peg', { role: 'img' }, noteName(midi, flats).replace(/[#b]$/, s => SIGNS[s])) }));
+    strings.hidden = !notes;
+    strings.replaceChildren(...pegs.map(p => p.el));
+  };
+  tuning = { face, advice, tuner, strings, setUp, capo: song?.capo || 0, stop() { closed = true; cancelAnimationFrame(frame); node?.disconnect(); mic?.close(); } };
+  setUp();
   const draw = () => {
-    const reading = strobe.now();
+    const reading = tuner.now(), off = Math.abs(reading.cents);
     face.show(reading);
-    const off = reading.note && Math.abs(reading.cents);
-    const text = !reading.note ? 'Play one string' : off < 2 ? 'In tune' : `${off.toFixed(off < 10 ? 1 : 0)} cents ${reading.cents < 0 ? 'flat, tune up' : 'sharp, tune down'}`;
+    const text = !reading.note ? 'Listening…' : off < IN_TUNE ? 'In tune' : `${off < 12 ? 'Nearly there. ' : ''}${reading.cents < 0 ? 'Tune up' : 'Tune down'}`;
     if (text !== spoken) { spoken = advice.textContent = text; advice.classList.toggle('intune', text === 'In tune'); }
+    const good = reading.note && off < IN_TUNE, now = performance.now();
+    if (!good) right = 0; else right ||= now;
+    // A tick goes only when its string has been out for a while, not for the wobble as it is plucked.
+    if (!reading.note || off < 8 || reading.note !== last) wrong = now;
+    last = reading.note;
+    for (const p of pegs) {
+      const here = p.midi === reading.note?.midi;
+      if (here) p.done = p.done ? now - wrong < 900 : good && now - right > 500;
+      const look = `peg${here ? ' here' : ''}${p.done ? ' done' : ''}`;
+      if (p.el.className !== look) { p.el.className = look; p.el.setAttribute('aria-label', `${p.el.textContent} string${p.done ? ', in tune' : ''}`); }
+    }
     frame = requestAnimationFrame(draw);
   };
   frame = requestAnimationFrame(draw);
@@ -1595,22 +1617,41 @@ async function startTuner() {
     await mic.context.audioWorklet.addModule('capture-worklet.js');
   } catch (error) {
     mic?.close();
-    if (!closed) { cancelAnimationFrame(frame); face.show(strobe.now()); advice.textContent = micProblem(error); }
+    if (!closed) { cancelAnimationFrame(frame); face.show(tuner.now()); advice.textContent = micProblem(error); }
     return;
   }
   if (closed) return mic.close();
-  strobe.sampleRate = mic.context.sampleRate;
+  tuner.sampleRate = mic.context.sampleRate;
   node = new AudioWorkletNode(mic.context, 'capture', { channelCount: 1, channelCountMode: 'explicit' });
-  node.port.onmessage = ({ data }) => data.samples && strobe.hear(data.samples, data.frame);
+  node.port.onmessage = ({ data }) => {
+    if (!data.samples) return;
+    tuner.hear(data.samples, data.frame);
+    // If the phone changes its audio speed without saying so, every note reads wrong by the same amount. A clock shows it up.
+    const time = performance.now() / 1000;
+    since ||= { time, frame: data.frame };
+    if (time - since.time < 5) return;
+    const speed = (data.frame - since.frame) / (time - since.time), real = [16000, 24000, 32000, 44100, 48000].find(r => Math.abs(speed / r - 1) < 0.01);
+    if (real && Math.abs(real / tuner.sampleRate - 1) > 0.03) tuner.sampleRate = real;
+    since = null;
+  };
   const silence = mic.context.createGain();
   silence.gain.value = 0;
   mic.source.connect(node).connect(silence).connect(mic.context.destination);
 }
 function tunerPanel() {
-  const pitch = h('div'), setA4 = v => { prefs.a4 = strobing.strobe.a4 = v; savePrefs(); draw(); };
-  const draw = () => pitch.replaceChildren(stepper('A is tuned to', prefs.a4, ...A4_RANGE, 1, setA4, v => `${v} Hz`));
+  const pitch = h('div'), setA4 = v => { prefs.a4 = tuning.tuner.a4 = v; savePrefs(); draw(); };
+  const draw = () => pitch.replaceChildren(stepper('A is tuned to', prefs.a4, ...A4_RANGE, 1, setA4, v => `${v} Hz`), prefs.a4 === 440 ? '' : h('button.accent.usual', { onclick: () => setA4(440) }, 'Back to 440, the usual'));
   draw();
-  return [strobing.advice, pitch];
+  const kind = h('button.option.tunings'), capo = h('div');
+  const show = () => {
+    const key = TUNINGS[prefs.tuning] ? prefs.tuning : 'any';
+    kind.replaceChildren(h('span', {}, TUNINGS[key][0]), h('i', {}, '▾'));
+    kind.setAttribute('aria-label', `Tuning: ${TUNINGS[key][0]}. Change`);
+    capo.replaceChildren(key === 'any' ? '' : stepper('Capo', tuning.capo, 0, 11, 1, v => { tuning.capo = v; tuning.setUp(); show(); }, v => v ? `Fret ${v}` : 'None'));
+  };
+  kind.onclick = () => dropDown(kind, Object.entries(TUNINGS).map(([id, [label, about]]) => [id, label, about]), TUNINGS[prefs.tuning] ? prefs.tuning : 'any', id => { prefs.tuning = id; savePrefs(); tuning.setUp(); show(); });
+  show();
+  return [tuning.advice, tuning.strings, h('div.row.line', {}, h('span.grow', {}, 'Tuning'), kind), capo, pitch];
 }
 
 // ---- Start ----
