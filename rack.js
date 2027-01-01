@@ -1,0 +1,100 @@
+// The effects under a channel of the mixer: three lit buttons, each opening its controls just below.
+import { BANDS, HIGHEST, LOWEST, PRESETS, START, hertz, response } from './effects.js';
+
+const KINDS = { eq: ['EQ', 'Equalizer'], comp: ['Comp', 'Compressor'], reverb: ['Reverb', 'Reverb'] };
+const COLORS = ['#ff8a5c', '#ffc94f', '#7fd6a8', '#8fbcff'], RANGE = 15;
+const signed = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)} dB`;
+const named = pitch => { const f = hertz(pitch); return f < 1000 ? `${Math.round(f)} Hz` : `${(f / 1000).toFixed(1)} kHz`; };
+const COMP = [['Threshold', 'threshold', -60, 0, 1, v => `${v} dB`.replace('-', '−')], ['Ratio', 'ratio', 1, 20, 0.5, v => `${v}:1`], ['Attack', 'attack', 1, 100, 1, v => `${v} ms`], ['Release', 'release', 20, 800, 10, v => `${v} ms`], ['Make-up', 'makeup', 0, 20, 0.5, signed]];
+const REVERB = [['Amount', 'amount', 0, 100, 1, v => `${v}%`], ['Size', 'size', 0, 100, 1, v => `${v}%`], ['Brightness', 'tone', 0, 100, 1, v => `${v}%`]];
+const ABOUT = { comp: 'Evens out loud and quiet. Lower the threshold for more.', reverb: 'Puts it in a room. A little goes a long way.' };
+
+// track: what the effects are kept on, as track.fx. changed() runs once a setting has settled. state.rack is which one is open.
+export function rack({ h, fit, dial }, track, state, changed, more) {
+  const el = h('div.rack');
+  const fx = kind => track.fx?.[kind] || START[kind];
+  const put = (kind, change) => { track.fx = { ...track.fx, [kind]: { ...structuredClone(fx(kind)), ...change } }; };
+  const isOpen = kind => state.rack === `${track.id} ${kind}`;
+  const buttons = () => h('div.sends', {}, Object.entries(KINDS).map(([kind, [short, long]]) => h(`button.send${fx(kind).on ? '.lit' : ''}`, { 'aria-expanded': String(isOpen(kind)), 'aria-label': `${long}, ${fx(kind).on ? 'on' : 'off'}`, onclick: () => show(kind) }, h('i'), short)),
+    more && h('button.send.etc', { 'aria-expanded': String(isOpen('more')), 'aria-label': 'Timing and more', onclick: () => show('more') }, '•••'));
+  function show(kind) { state.rack = isOpen(kind) ? null : `${track.id} ${kind}`; document.querySelectorAll('.rack').forEach(other => other.redraw()); if (state.rack) el.lastChild.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  function draw() {
+    const kind = Object.keys(KINDS).find(isOpen);
+    el.replaceChildren(buttons(), ...(kind ? [panel(kind)] : more && isOpen('more') ? [h('div.unit', {}, more())] : []));
+  }
+  // Using a control switches its effect on.
+  const settle = (kind, change) => { put(kind, { ...change, on: true }); light(kind); changed(); };
+  const light = kind => { const at = Object.keys(KINDS).indexOf(kind), on = fx(kind).on; el.querySelectorAll('.send')[at].classList.toggle('lit', on); if (!isOpen(kind)) return; const power = el.querySelector('.power'); power.setAttribute('aria-pressed', String(on)); power.textContent = on ? 'On' : 'Off'; el.querySelectorAll('.presets button').forEach(b => b.classList.toggle('on', on && suits(kind, b.textContent))); };
+  const suits = (kind, name) => Object.entries(PRESETS[kind][name]).every(([k, v]) => JSON.stringify(fx(kind)[k]) === JSON.stringify(v));
+  function panel(kind) {
+    const on = fx(kind).on;
+    return h('div.unit', { role: 'group', 'aria-label': KINDS[kind][1] },
+      h('div.row', {}, h('b.grow', {}, KINDS[kind][1]), h('button.power', { 'aria-pressed': String(on), 'aria-label': `${KINDS[kind][1]} on`, onclick: () => { put(kind, { on: !fx(kind).on }); light(kind); changed(); } }, on ? 'On' : 'Off')),
+      h('div.presets', {}, Object.keys(PRESETS[kind]).map(name => h(`button${on && suits(kind, name) ? '.on' : ''}`, { onclick: () => { settle(kind, structuredClone(PRESETS[kind][name])); draw(); } }, name))),
+      kind === 'eq' ? equalizer() : [h('div.knobs', {}, (kind === 'comp' ? COMP : REVERB).map(([label, name, min, max, step, format]) => knob(label, fx(kind)[name], { min, max, step, home: START[kind][name], format, settle: v => settle(kind, { [name]: v }) }))),
+        h('p.soft', {}, ABOUT[kind])]);
+  }
+  const knob = (label, value, options) => h('div.slot', {}, h('small', { 'aria-hidden': 'true' }, label), dial(label, value, { ...options, always: true }));
+
+  // The graph shows what the four bands do together. Each has a point to drag: across for its frequency, up and down for its gain.
+  function equalizer() {
+    let band = state.band ?? 2, drag = null;
+    const live = structuredClone(fx('eq').bands), canvas = h('canvas.curve', { 'aria-hidden': 'true' }), dials = h('div.knobs'), picks = h('div.bands', { role: 'group', 'aria-label': 'Band' });
+    const save = () => { settle('eq', { bands: structuredClone(live) }); };
+    const pitchAt = (x, w) => LOWEST - 0.3 + x / w * (HIGHEST - LOWEST + 0.6), xOf = (pitch, w) => (pitch - LOWEST + 0.3) / (HIGHEST - LOWEST + 0.6) * w, yOf = (gain, hgt) => hgt / 2 - gain / (RANGE + 3) * hgt / 2;
+    function curve() {
+      if (!canvas.isConnected) return;
+      const [c, w, hgt] = fit(canvas);
+      c.font = '600 10px Jost, sans-serif';
+      c.textAlign = 'center';
+      for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) { const x = xOf(Math.log2(f), w); c.fillStyle = '#ffffff18'; c.fillRect(x, 0, 1, hgt); if (![50, 200, 2000].includes(f)) { c.fillStyle = '#ffffff80'; c.fillText(f < 1000 ? f : `${f / 1000}k`, x, hgt - 5); } }
+      for (const g of [-12, 0, 12]) { c.fillStyle = g ? '#ffffff14' : '#ffffff45'; c.fillRect(0, yOf(g, hgt), w, 1); }
+      const gains = response({ bands: live }, Array.from({ length: Math.ceil(w / 2) + 1 }, (_, i) => hertz(pitchAt(i * 2, w))));
+      c.beginPath();
+      gains.forEach((g, i) => c.lineTo(i * 2, yOf(g, hgt)));
+      c.strokeStyle = '#ffb65c'; c.lineWidth = 2.5; c.lineJoin = 'round'; c.stroke();
+      c.lineTo(w, yOf(0, hgt)); c.lineTo(0, yOf(0, hgt)); c.fillStyle = '#ffb65c2e'; c.fill();
+      live.forEach((b, i) => {
+        c.beginPath(); c.arc(xOf(b.pitch, w), yOf(b.gain, hgt), i === band ? 11 : 8.5, 0, 7);
+        c.fillStyle = COLORS[i]; c.fill();
+        c.lineWidth = i === band ? 2.5 : 1.5; c.strokeStyle = i === band ? '#fff' : '#0009'; c.stroke();
+        c.fillStyle = '#1d140d'; c.font = '700 11px Jost, sans-serif'; c.fillText(i + 1, xOf(b.pitch, w), yOf(b.gain, hgt) + 4);
+      });
+    }
+    function controls() {
+      const b = live[band], home = BANDS[band];
+      picks.replaceChildren(...BANDS.map(({ name }, i) => h('button', { style: `--c:${COLORS[i]}`, 'aria-pressed': String(i === band), onclick: () => choose(i) }, name)));
+      dials.replaceChildren(
+        knob('Frequency', b.pitch, { min: LOWEST, max: HIGHEST, step: 1 / 12, home: home.pitch, format: named, turn: v => { b.pitch = v; curve(); }, settle: save }),
+        knob('Gain', b.gain, { min: -RANGE, max: RANGE, step: 0.5, home: 0, format: signed, turn: v => { b.gain = v; curve(); }, settle: save }),
+        ...(home.type === 'peak' ? [knob('Width', +(Math.log2(1 / b.q)).toFixed(4), { min: -3, max: 2, step: 0.25, home: 0, format: v => v === 0 ? 'Normal' : v < 0 ? `Narrow ${-v * 4}` : `Wide ${v * 4}`, turn: v => { b.q = 2 ** -v; curve(); }, settle: save })] : []));
+    }
+    function choose(i) { band = state.band = i; controls(); curve(); }
+    canvas.addEventListener('pointerdown', e => {
+      const box = canvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top, far = b => Math.hypot(xOf(b.pitch, box.width) - x, yOf(b.gain, box.height) - y);
+      const near = live.reduce((best, b, i) => far(b) < far(live[best]) ? i : best, 0);
+      if (far(live[near]) > 44) return;
+      canvas.setPointerCapture(e.pointerId);
+      drag = { x, y, pitch: live[near].pitch, gain: live[near].gain, moved: false };
+      choose(near);
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (!drag) return;
+      const box = canvas.getBoundingClientRect(), x = e.clientX - box.left - drag.x, y = e.clientY - box.top - drag.y, b = live[band];
+      if (!drag.moved && Math.hypot(x, y) < 4) return;
+      drag.moved = true;
+      b.pitch = +(Math.round(Math.min(HIGHEST, Math.max(LOWEST, drag.pitch + x / box.width * (HIGHEST - LOWEST + 0.6))) * 12) / 12).toFixed(4);
+      b.gain = Math.round(Math.min(RANGE, Math.max(-RANGE, drag.gain - y / (box.height / 2) * (RANGE + 3))) * 2) / 2;
+      controls(); curve();
+    });
+    const drop = () => { if (drag?.moved) save(); drag = null; };
+    canvas.addEventListener('pointerup', drop);
+    canvas.addEventListener('pointercancel', drop);
+    new ResizeObserver(curve).observe(canvas);
+    controls();
+    return [canvas, picks, dials];
+  }
+  el.redraw = draw;
+  draw();
+  return el;
+}
