@@ -129,9 +129,6 @@ input[type=text].tapename { background: linear-gradient(#f3e9c9, #e6d9b1); borde
 .level i { display: block; height: 100%; background: linear-gradient(#ff4a36 8%, #ffc12e 20%, #7fd65f 42%, #3f9d4a); transition: clip-path .09s linear; }
 .decibels { flex: none; text-align: center; font-size: 12.5px; line-height: 1.2; color: #d8cbb4; }
 .channel .tapename { flex: none; width: 100%; min-height: 36px; padding: 5px 4px; font-size: 15.5px; line-height: 1.1; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.channel.add { max-width: none; align-items: center; justify-content: center; color: #d8cbb4; font-size: 13.5px; line-height: 1.25; text-align: center; border: 0; }
-.channel.add b { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; font-size: 27px; font-weight: 500; line-height: 1; color: #fff8ea; background: linear-gradient(#c4551a, #9c3a09); box-shadow: 0 2px 0 #6d2806; }
-.channel.add small { max-width: 190px; margin-top: 6px; font-size: 13px; color: #b5a78f; }
 .channel.master { flex: none; width: 66px; border: 0; border-left: 2px solid #0a0b0b; background: #0000002e; }
 .channel.master .plate { flex: none; min-height: 36px; display: grid; place-items: center; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #ffc56a; }
 .dropdown .choosetake { position: relative; margin: 0; padding: 0; border-radius: 14px; overflow: hidden auto; max-height: min(330px, 60vh); box-shadow: none; }
