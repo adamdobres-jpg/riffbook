@@ -6,6 +6,8 @@ import { A4_RANGE, Strobe, strobeArt, strobeFace } from './strobe.js';
 import { chartPDF, chartText } from './chart.js';
 import { listenForLyrics } from './lyrics.js';
 import { loudest, renderEdit } from './edit.js';
+import { applyEffects, working } from './effects.js';
+import { rack } from './rack.js';
 import { openStudio } from './studio.js';
 import { ALL_KEYS, commonChords, keyName, mix, nextTitle, parseLyrics, resample, shiftKey, spans, toInt16, transposeSong, wavHeader, zip } from './music.js';
 
@@ -140,12 +142,36 @@ async function samplesOf(take, limit = Infinity) {
   for (const part of parts) for (let i = 0; i < part.length && at < total; i++) out[at++] = part[i] / 32768;
   return out;
 }
-// The take as it should sound, with its layers mixed in.
-async function wavOf(take) {
-  if (layersOf(take).length) {
-    const tracks = [{ id: take.id, sampleRate: take.sampleRate, offset: 0, volume: take.volume ?? 1, muted: take.muted }, ...layersOf(take)];
-    const heard = await Promise.all(tracks.map(async t => ({ sampleRate: t.sampleRate, offset: t.offset, volume: t.muted ? 0 : t.volume, samples: await int16Of(t.id) })));
-    const mixed = mix(heard, take.sampleRate);
+// Runs a track through its effects, out of the way of the screen.
+let effectsWorker = null, jobs = 0;
+const waiting = new Map();
+function withEffects(samples, rate, fx) {
+  if (!effectsWorker) {
+    effectsWorker = new Worker('effects-worker.js', { type: 'module' });
+    effectsWorker.onmessage = ({ data }) => { const job = waiting.get(data.job); waiting.delete(data.job); if (data.sound) job?.resolve(data.sound); else job?.reject(new Error(data.error)); };
+    effectsWorker.onerror = () => { for (const job of waiting.values()) job.reject(new Error('The effects could not start')); waiting.clear(); effectsWorker = null; };
+  }
+  const job = ++jobs;
+  return new Promise((resolve, reject) => { waiting.set(job, { resolve, reject }); effectsWorker.postMessage({ samples, rate, fx, job }); })
+    .catch(error => { console.error(error); return applyEffects(samples, rate, fx); });
+}
+// The take as it should sound: each channel through its effects, then mixed together.
+// kept: a Map that holds on to finished channels, so that only the one that changed is worked out again.
+async function wavOf(take, kept = new Map()) {
+  const layers = layersOf(take), volume = take.volume ?? 1;
+  if (layers.length || working(take.fx) || volume !== 1) {
+    const tracks = [{ id: take.id, sampleRate: take.sampleRate, offset: 0, duration: take.duration, volume, muted: take.muted && layers.length > 0, fx: take.fx }, ...layers], used = new Set();
+    const heard = [];
+    for (const t of tracks) {
+      if (t.muted || !t.volume) continue;
+      const on = working(t.fx), name = on && `${t.id} ${t.duration} ${JSON.stringify(t.fx)}`;
+      let samples = on && kept.get(name);
+      if (!samples) { samples = await int16Of(t.id); if (on) kept.set(name, samples = await withEffects(samples, t.sampleRate, t.fx)); }
+      used.add(name);
+      heard.push({ sampleRate: t.sampleRate, offset: t.offset, volume: t.volume, samples });
+    }
+    for (const name of kept.keys()) if (!used.has(name)) kept.delete(name);
+    const mixed = mix(heard, take.sampleRate, fullLength(take));
     return new Blob([wavHeader(mixed.byteLength, take.sampleRate), mixed], { type: 'audio/wav' });
   }
   const parts = await db.getAudio(take.id);
@@ -275,15 +301,17 @@ async function makeBackup() {
 
 // ---- Pages ----
 // Record is the tape machine and little else. The other tabs have the page to themselves, with a slim player
-// on top. The tracks and tuner pages have no tab: they open from the machine.
+// on top. The tuner has no tab: it opens from the machine.
 // Takes are in a menu, under the name of the one that is playing. With no session open, the start page shows.
 
 let active = false, player = null, writer = null, drawDeck = () => {};
-const TABS = { sessions: 'Sessions', record: 'Record', lyrics: 'Lyrics' };
+const TABS = { sessions: 'Sessions', record: 'Record', mix: 'Mix', lyrics: 'Lyrics' };
 const TAB_ICONS = {
   // A box of reels.
   sessions: 'M2.5 13.5h19v7.5h-19zM5.4 13.5a5.6 5.6 0 1 1 7.2 0M9 7.7a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3M13.6 4.1a5.6 5.6 0 0 1 5 9.4M9.5 17.2h5',
   record: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4M12 3.5V10M4.6 16.2l5.7-3.2M19.4 16.2l-5.7-3.2',
+  // Three faders.
+  mix: 'M5.5 3.5v17M12 3.5v17M18.5 3.5v17M3 14.5h5v3.4h-5zM9.5 6.2h5v3.4h-5zM16 11.5h5v3.4h-5z',
   lyrics: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4',
 };
 const SCISSORS = 'M6 3.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M6 15.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M8.1 7.4L20 17M8.1 16.6L20 7';
@@ -291,7 +319,7 @@ const BIN = 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5';
 function icon(path) { const el = h('span.icon', { 'aria-hidden': 'true' }); el.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`; return el; }
 
 // Opens a session, with one of its takes threaded. Null goes to the start page.
-function open(songId, takeId, { tab = ['tracks', 'tuner'].includes(state.tab) ? 'record' : state.tab, step = true } = {}) {
+function open(songId, takeId, { tab = ['mix', 'tuner'].includes(state.tab) ? 'record' : state.tab, step = true } = {}) {
   writer?.abandon();
   writer = null;
   songId = findSong(songId) ? songId : null;
@@ -328,8 +356,8 @@ function render() {
       song ? h('button.songname.serif', { 'aria-label': `${song.title}. Name and details`, onclick: () => songSheet(song) }, h('span', {}, song.title), h('i', {}, '▾')) : h('span.songname.serif', {}, 'Tuner')),
     tab === 'record' ? [h('div.machine.face', {}, deck.face, clickLamp()), h('div.machine.base', {}, deck.keys, soundDials(song, take)), deck.wave]
       : deck ? deck.slim : h('div.machine.strobes', {}, strobing.face),
-    h('main.panel', {}, { record: recordPanel, tracks: tracksPanel, lyrics: lyricsPanel, tuner: tunerPanel }[tab](song, take)),
-    song && h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': (['tracks', 'tuner'].includes(tab) ? 'record' : tab) === id ? 'page' : false, onclick: () => { if (id === 'sessions') open(null); else if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label)))].flat().filter(Boolean));
+    h('main.panel', {}, { record: recordPanel, mix: mixPanel, lyrics: lyricsPanel, tuner: tunerPanel }[tab](song, take)),
+    song && h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': (tab === 'tuner' ? 'record' : tab) === id ? 'page' : false, onclick: () => { if (id === 'sessions') open(null); else if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label)))].flat().filter(Boolean));
   drawDeck();
   redrawTakes?.();
 }
@@ -514,7 +542,7 @@ function clickSwitch(song) {
 }
 // A small dial. Drag it to turn it, or tap its left or right side for one step. Its name gives way to the setting once it is turned, and tapping that puts it back.
 // turn(value) runs as it moves, and settle(value) once it has stopped.
-function dial(label, value, { min, max, step, home, format, turn, settle }) {
+function dial(label, value, { min, max, step, home, format, turn, settle, always }) {
   let drag = null, wait;
   const knob = h('div.knob', { role: 'slider', tabIndex: 0, 'aria-label': label, 'aria-valuemin': min, 'aria-valuemax': max }, h('i'));
   const back = h('button.reading.nums', { onclick: () => set(home) });
@@ -522,7 +550,7 @@ function dial(label, value, { min, max, step, home, format, turn, settle }) {
     knob.firstChild.style.rotate = `${((value - min) / (max - min) - 0.5) * 270}deg`;
     knob.setAttribute('aria-valuenow', value);
     knob.setAttribute('aria-valuetext', format(value));
-    back.textContent = value === home ? label : format(value);
+    back.textContent = value === home && !always ? label : format(value);
     back.setAttribute('aria-label', `${label}, ${format(value)}${value === home ? '' : '. Put back to normal'}`);
     back.classList.toggle('on', value !== home);
   };
@@ -660,16 +688,24 @@ function songSheet(song) {
 
 class Player {
   constructor(take, draw) {
-    this.take = take; this.draw = draw; this.loop = null; this.speed = 1; this.semitones = 0; this.levels = []; this.audio = new Audio(); this.audio.preload = 'auto';
+    this.take = take; this.draw = draw; this.loop = null; this.speed = 1; this.semitones = 0; this.levels = []; this.kept = new Map(); this.audio = new Audio(); this.audio.preload = 'auto';
     this.audio.preservesPitch = this.audio.webkitPreservesPitch = true;
     this.length = fullLength(take);
     this.load();
     for (const type of ['play', 'pause', 'seeked', 'ended']) this.audio.addEventListener(type, () => { this.tick(); draw(); });
   }
   // Mixes the take again, after a layer changes, and carries on from the same place.
-  async load() {
-    const turn = this.turn = (this.turn || 0) + 1, blob = await wavOf(this.take);
-    if (turn !== this.turn || this.closed) return;
+  // Asking again while it is busy makes it start over once, when it is done.
+  load() {
+    this.stale = true;
+    return this.loading ||= (async () => {
+      this.busy?.(true);
+      try { while (this.stale && !this.closed) { this.stale = false; await this.make(); } } finally { this.loading = null; this.busy?.(false); }
+    })();
+  }
+  async make() {
+    const blob = await wavOf(this.take, this.kept);
+    if (this.stale || this.closed) return;
     const at = this.time, playing = this.blob && !this.audio.paused;
     URL.revokeObjectURL(this.url);
     this.blob = blob;
@@ -710,7 +746,7 @@ class Player {
   }
   seek(t) { this.audio.currentTime = Math.min(Math.max(0, t), this.length) / (this.bend || 1); }
   setLoop(range) { this.loop = range && range[1] - range[0] >= 0.2 ? range : null; if (this.loop && (this.time < this.loop[0] || this.time > this.loop[1])) this.seek(this.loop[0]); this.draw(); }
-  close() { this.closed = true; cancelAnimationFrame(this.frame); this.audio.pause(); URL.revokeObjectURL(this.url); this.draw = () => {}; }
+  close() { this.closed = true; this.kept.clear(); cancelAnimationFrame(this.frame); this.audio.pause(); URL.revokeObjectURL(this.url); this.draw = () => {}; }
 }
 function fit(canvas) {
   const scale = devicePixelRatio || 1, w = canvas.clientWidth, hgt = canvas.clientHeight, c = canvas.getContext('2d');
@@ -844,7 +880,7 @@ async function saveEdit(take, edit, replace) {
 }
 
 let redrawTakes = null;
-const layersButton = take => h('button.option', { onclick: () => showTab('tracks') }, layersOf(take).length ? `Layers (${layersOf(take).length + 1})` : 'Add a layer');
+const layersButton = take => h('button.option', { onclick: () => showTab('mix') }, layersOf(take).length ? `Layers (${layersOf(take).length + 1})` : 'Add a layer');
 const takesButton = take => h('button.takename', { 'aria-label': `${take.title}. Choose a take`, onclick: takesMenu }, h('span', {}, take.title), take.favorite && goldRecord(), h('i', {}, '▾'));
 function takesMenu() {
   const close = () => document.querySelector('.takelist')?.closest('dialog').close();
@@ -935,34 +971,35 @@ function takeSheet(take) {
   }, () => { if (findTake(take.id)) render(); });
 }
 const needTake = what => h('div.empty', {}, h('b', {}, 'No tape on the machine'), `Record something, or pick a take, ${what}.`);
-const tracksPanel = (song, take) => [h('button.accent', { onclick: () => showTab('record') }, '‹ Tape machine'),
-  take ? layerCard(take) : needTake('then stack harmonies and parts on it')];
+const mixPanel = (song, take) => [take ? mixer(take) : needTake('then balance it and stack harmonies on it')];
 
-function layerCard(take) {
-  const layers = layersOf(take);
+// A small desk, with a channel for the take and one for each layer on it.
+function mixer(take) {
+  const layers = layersOf(take), status = h('p.mixing', { role: 'status' });
   const changed = () => { saveTake(take); player.load(); };
-  // One strip of the desk: a name on masking tape, a mute key and a fader.
-  const strip = (track, name, extra) => {
-    const mute = h('button.mute', { 'aria-pressed': String(!!track.muted), onclick: () => { track.muted = !track.muted; mute.setAttribute('aria-pressed', track.muted); changed(); } }, 'Mute');
+  player.busy = on => { clearTimeout(player.slow); if (on) player.slow = setTimeout(() => { status.textContent = 'Mixing…'; }, 250); else status.textContent = ''; };
+  // One channel: a name on masking tape, a mute key, a fader and its effects.
+  const strip = (track, name, more) => {
+    const mute = layers.length > 0 && h('button.mute', { 'aria-pressed': String(!!track.muted), onclick: () => { track.muted = !track.muted; mute.setAttribute('aria-pressed', track.muted); changed(); } }, 'Mute');
     return h('div.track', {}, h('div.row', {}, name, mute),
-      h('label.row', {}, h('span.soft', {}, 'Volume'), h('input.fader', { type: 'range', min: 0, max: 1.5, step: 0.05, value: track.volume ?? 1, onchange: e => { track.volume = +e.target.value; changed(); } })), extra);
+      h('label.row', {}, h('span.soft', {}, 'Volume'), h('input.fader', { type: 'range', min: 0, max: 1.5, step: 0.05, value: track.volume ?? 1, onchange: e => { track.volume = +e.target.value; changed(); } })),
+      rack({ h, fit, dial }, track, state, changed, more));
   };
   return h('div.desk', {},
-    layers.length > 0 && strip(take, h('span.tapename.grow', {}, 'Original')),
-    layers.map(layer => {
+    strip(take, h('span.tapename.grow', {}, layers.length ? 'Original' : take.title)),
+    layers.map(layer => strip(layer, h('input.tapename.grow', { type: 'text', value: layer.name, 'aria-label': 'Layer name', onchange: e => { layer.name = e.target.value.trim() || 'Layer'; saveTake(take); } }), () => {
       const box = h('div.row'), draw = () => box.replaceChildren(h('div.grow', {}, stepper('Timing', Math.round(layer.offset * 1000), -500, 500, 10, v => { layer.offset = v / 1000; draw(); changed(); }, v => `${v} ms`)));
       draw();
-      return strip(layer, h('input.tapename.grow', { type: 'text', value: layer.name, 'aria-label': 'Layer name', onchange: e => { layer.name = e.target.value.trim() || 'Layer'; saveTake(take); } }), [box,
-        h('button.danger', { 'aria-label': `Delete ${layer.name}`, onclick: async () => {
-          if (!await ask(`Delete “${layer.name}”?`, { text: 'The rest of the take is kept.', actions: [['Delete layer', true, 'danger']] })) return;
-          take.layers = layersOf(take).filter(l => l !== layer);
-          try { await db.put('takes', take); await db.deleteAudio(layer.id); } catch (error) { failed(error); }
-          player.load();
-          render();
-        } }, 'Delete layer')]);
-    }),
+      return [box, h('p.soft', {}, 'If it sounds early or late, adjust its timing. Headphones with a wire keep time best.'), h('button.danger', { 'aria-label': `Delete ${layer.name}`, onclick: async () => {
+        if (!await ask(`Delete “${layer.name}”?`, { text: 'The rest of the take is kept.', actions: [['Delete layer', true, 'danger']] })) return;
+        take.layers = layersOf(take).filter(l => l !== layer);
+        try { await db.put('takes', take); await db.deleteAudio(layer.id); } catch (error) { failed(error); }
+        player.load();
+        render();
+      } }, 'Delete layer')];
+    })),
     h('div.track', {}, h('button.primary', { onclick: () => record(take.songId, take) }, '+ Record a layer'),
-      h('p.soft', { style: 'margin-top:8px' }, layers.length ? 'If a layer sounds early or late, adjust its timing. Headphones with a wire keep time best.' : 'Sing a harmony or add a part while this take plays. Put headphones in first.')));
+      !layers.length && h('p.soft', { style: 'margin-top:8px' }, 'Sing a harmony or add a part while this take plays. Put headphones in first.'), status));
 }
 const sectionChips = pick => h('div.chips', {}, Object.entries(SECTIONS).map(([kind, [label, color]]) => h('button', { style: `--c:${color}`, 'data-kind': kind, onclick: () => pick(kind) }, label)));
 
@@ -1069,7 +1106,7 @@ async function record(songId, over) {
       delete layer.recording;
       await saveTake(over);
       player?.load();
-      showTab('tracks');
+      showTab('mix');
       if (reason) toast(reason);
       return;
     }

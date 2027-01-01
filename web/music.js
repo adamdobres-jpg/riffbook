@@ -251,9 +251,10 @@ export function toInt16(floats) {
   return out;
 }
 
-// Adds layers to a take. Each track is { samples: Int16Array, sampleRate, offset (seconds), volume }.
-export function mix(tracks, sampleRate) {
-  const length = Math.max(0, ...tracks.map(t => Math.floor((t.offset + t.samples.length / t.sampleRate) * sampleRate))), sum = new Float32Array(length);
+// Adds layers to a take. Each track is { samples, sampleRate, offset (seconds), volume }, with samples up to 32767.
+// seconds: where to stop, if a track runs on past it. The last moment is faded, so that it does not click.
+export function mix(tracks, sampleRate, seconds = Infinity) {
+  const whole = Math.max(0, ...tracks.map(t => Math.floor((t.offset + t.samples.length / t.sampleRate) * sampleRate))), stop = Math.floor(seconds * sampleRate), length = Math.min(whole, stop), sum = new Float32Array(length);
   for (const { samples, sampleRate: rate, offset, volume } of tracks) {
     if (!volume) continue;
     const step = rate / sampleRate, first = Math.round(offset * sampleRate);
@@ -264,6 +265,8 @@ export function mix(tracks, sampleRate) {
       sum[i] += (a + (b - a) * (at - n)) / 32768 * volume;
     }
   }
+  const fade = whole > length + 1 ? Math.min(length, Math.round(sampleRate * 0.06)) : 0;
+  for (let i = 1; i <= fade; i++) sum[length - i] *= i / fade;
   // Leaves normal levels alone and rounds off only what would clip.
   for (let i = 0; i < length; i++) {
     const size = Math.abs(sum[i]);

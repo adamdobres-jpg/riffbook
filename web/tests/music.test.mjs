@@ -112,3 +112,30 @@ test('an edit sounds right', () => {
   assert.deepEqual([faded[0], faded[1000], faded[1999]], [0, 1000, 0]);
   assert(faded[250] > 600 && faded[250] < 800);
 });
+test('the effects do what they say', async () => {
+  const { applyEffects, response, hertz, BANDS, START, PRESETS, working } = await import('../effects.js');
+  const rate = 48000, tone = (f, size, seconds = 1) => Int16Array.from({ length: rate * seconds }, (_, i) => Math.sin(2 * Math.PI * f * i / rate) * size);
+  const loud = (x, from = 0.5, to = 1) => { let sum = 0; const a = rate * from, b = rate * to; for (let i = a; i < b; i++) sum += x[i] * x[i]; return 10 * Math.log10(sum / (b - a) + 1e-9); };
+  assert(!working(undefined) && !working(START) && working({ comp: { ...START.comp, on: true } }) && !working({ eq: { ...START.eq, on: true } }));
+  // Each band of the equalizer changes its own frequency by the gain set, and the graph says the same as the sound.
+  BANDS.forEach((band, i) => {
+    const eq = { on: true, bands: START.eq.bands.map((b, j) => ({ ...b, gain: i === j ? 9 : 0 })) }, f = band.type === 'low' ? 30 : band.type === 'high' ? 16000 : hertz(band.pitch);
+    const heard = loud(applyEffects(tone(f, 5000), rate, { eq })) - loud(tone(f, 5000)), drawn = response(eq, [f])[0];
+    assert(Math.abs(heard - 9) < 0.8, `${band.name} ${heard}`);
+    assert(Math.abs(heard - drawn) < 0.1, `${band.name} ${heard} ${drawn}`);
+  });
+  // 4:1, 18 dB over the threshold, is turned down by 13.5 dB. Quiet sound is left alone.
+  const comp = { on: true, threshold: -24, ratio: 4, attack: 5, release: 100, makeup: 0 }, size = db => 32768 * 10 ** (db / 20);
+  const cut = db => loud(applyEffects(tone(1000, size(db)), rate, { comp })) - loud(tone(1000, size(db)));
+  assert(Math.abs(cut(-6) + 13.5) < 0.7, `${cut(-6)}`);
+  assert(Math.abs(cut(-40)) < 0.05);
+  // The reverb rings on after the sound and dies away, for longer in a bigger room, and is never louder than the sound.
+  const clap = new Int16Array(rate / 2), noise = new Int16Array(rate * 2);
+  for (let i = 0, seed = 1; i < noise.length; i++) { seed = seed * 48271 % 2147483647; noise[i] = (seed / 2147483647 - 0.5) * 16000; }
+  for (let i = 0; i < 480; i++) clap[i] = Math.sin(i * i) * 20000;
+  const tail = (size, a, b) => loud(applyEffects(clap, rate, { reverb: { on: true, amount: 50, size, tone: 50 } }), a, b);
+  assert(tail(20, 0.5, 0.7) > 0 && tail(95, 1, 1.4) > tail(20, 1, 1.4) + 20 && tail(95, 3.5, 4) < tail(95, 0.5, 1) - 15);
+  for (const reverb of Object.values(PRESETS.reverb)) { const more = loud(applyEffects(noise, rate, { reverb: { ...reverb, on: true } }), 1, 2) - loud(noise, 1, 2); assert(more > 0 && more < 2, `${more}`); }
+  // Every preset at once stays finite.
+  for (const eq of Object.values(PRESETS.eq)) for (const c of Object.values(PRESETS.comp)) assert(applyEffects(noise, 44100, { eq: { ...eq, on: true }, comp: { ...c, on: true }, reverb: { ...PRESETS.reverb.Cathedral, on: true } }).every(Number.isFinite));
+});
