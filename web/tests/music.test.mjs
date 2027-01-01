@@ -139,3 +139,32 @@ test('the effects do what they say', async () => {
   // Every preset at once stays finite.
   for (const eq of Object.values(PRESETS.eq)) for (const c of Object.values(PRESETS.comp)) assert(applyEffects(noise, 44100, { eq: { ...eq, on: true }, comp: { ...c, on: true }, reverb: { ...PRESETS.reverb.Cathedral, on: true } }).every(Number.isFinite));
 });
+
+test('mastering reaches the loudness asked for, under the ceiling', async () => {
+  const { finish, loudnessOf, truePeak, finishing, START_FINISH, TARGETS, TAPES } = await import('../master.js');
+  const rate = 48000, sine = (f, size, seconds) => Float32Array.from({ length: rate * seconds }, (_, i) => Math.sin(2 * Math.PI * f * i / rate) * size);
+  // The standard's own check: a 997 Hz tone at full scale on one channel reads -3.01 LUFS.
+  assert(Math.abs(loudnessOf(sine(997, 1, 5), rate) + 3.01) < 0.05, loudnessOf(sine(997, 1, 5), rate));
+  assert(Math.abs(loudnessOf(sine(997, 0.1, 5), 48000) + 23.01) < 0.05);
+  // Samples that miss the top of the wave: a quarter of the rate, 45 degrees off.
+  assert(Math.abs(truePeak(Float32Array.from({ length: 4800 }, (_, i) => Math.sin(Math.PI / 2 * i + Math.PI / 4) * 0.5)) + 6.02) < 0.3);
+  // Something like a song: plucked notes of uneven loudness over quiet noise.
+  let seed = 3; const noise = () => (seed = seed * 16807 % 2147483647) / 1073741823.5 - 1;
+  const song = Int16Array.from({ length: rate * 20 }, (_, i) => { const t = i / rate, at = t % 0.5, n = Math.floor(t * 2), f = [110, 165, 220, 147][n % 4]; return 3200 * (0.5 + 0.5 * ((n * 7) % 5) / 4) * Math.exp(-at * 5) * [1, 2, 3, 5, 9].reduce((s, k) => s + Math.sin(2 * Math.PI * f * k * t) / k, 0) + noise() * 30; });
+  assert(!finishing(undefined) && !finishing(START_FINISH));
+  for (const target in TARGETS) {
+    const { sound, report } = finish(song, rate, { master: { on: true, target, style: 'warm' } }), x = Float32Array.from(sound, v => v / 32768);
+    assert.equal(sound.length, song.length);
+    assert(Math.abs(loudnessOf(x, rate) - TARGETS[target][1]) < 0.3, `${target} ${loudnessOf(x, rate)} ${JSON.stringify(report)}`);
+    assert(truePeak(x) <= -0.95, `${target} ${truePeak(x)}`);
+  }
+  const quiet = finish(new Int16Array(rate), rate, { master: { on: true, target: 'streaming', style: 'balanced' } });
+  assert(quiet.report === null && quiet.sound.every(v => v === 0));
+  // The old machines keep the length and the loudness, and never clip.
+  for (const kind in TAPES) {
+    const { sound } = finish(song, rate, { tape: { on: true, kind, amount: 100 } }), rms = x => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length);
+    assert.equal(sound.length, song.length);
+    assert(Math.abs(20 * Math.log10(rms(sound) / rms(song))) < 1.5, `${kind} ${rms(sound)} ${rms(song)}`);
+    assert(sound.some((v, i) => Math.abs(v - song[i]) > 300), kind);
+  }
+});

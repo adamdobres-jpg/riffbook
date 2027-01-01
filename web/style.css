@@ -407,3 +407,14 @@ input[type=text], input[type=search], textarea { border-radius: 8px; }
 .controls .row { min-height: 44px; } .controls input[type=range], .controls select { flex: 1; min-width: 0; }
 .controls .pair > * { flex: 1; } .controls progress { width: 100%; accent-color: var(--accent); }
 .controls .chips .on { color: light-dark(#fff8ea, #2a1608); background: var(--accent); } .controls .primary { padding: 0 10px; white-space: nowrap; } .controls .pair .primary { flex: 1.5; }
+
+/* Finishing the song */
+.finishtitle { text-align: center; padding-right: 56px; font-size: 18px; }
+.master .finishing { padding: 0; font-size: 12.5px; gap: 4px; }
+.unit .pair2 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin: 2px 0 0; text-align: center; }
+.unit .pair2 > span { padding: 8px 2px; border-radius: 8px; background: #120d0a; box-shadow: inset 0 1px 4px #000; }
+.unit .pair2 b { display: block; font-size: 22px; line-height: 1.15; color: #ffc56a; } .unit .pair2 small { font-size: 12.5px; color: #c3b8a4; }
+.unit .label { display: block; margin: 4px 0 -4px; font-size: 13px; color: #c3b8a4; }
+.unit .presets.wrap { flex-wrap: wrap; overflow: visible; margin: 10px 0 12px; padding: 0; }
+.unit .slot { margin: 0 auto; }
+.finishtitle.mixing { margin: 0; font-size: 18px; color: inherit; }

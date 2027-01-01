@@ -8,6 +8,8 @@ import { listenForLyrics } from './lyrics.js';
 import { loudest, renderEdit } from './edit.js';
 import { applyEffects, working } from './effects.js';
 import { fader, meter, rack } from './rack.js';
+import { finish, finishing } from './master.js';
+import { finishUnits } from './finish.js';
 import { LOOKS, canMakeVideo, openVideo, sungLines } from './video.js';
 import { openStudio } from './studio.js';
 import { ALL_KEYS, commonChords, keyName, mix, nextTitle, parseLyrics, resample, shiftKey, spans, toInt16, transposeSong, wavHeader, zip } from './music.js';
@@ -158,26 +160,27 @@ async function samplesOf(take, limit = Infinity) {
   for (const part of parts) for (let i = 0; i < part.length && at < total; i++) out[at++] = part[i] / 32768;
   return out;
 }
-// Runs a track through its effects, out of the way of the screen.
+// Runs a track through its effects, or the whole mix through its finishing (last), out of the way of the screen.
 let effectsWorker = null, jobs = 0;
 const waiting = new Map();
-function withEffects(samples, rate, fx) {
+function inWorker(job) {
   if (!effectsWorker) {
     effectsWorker = new Worker('effects-worker.js', { type: 'module' });
-    effectsWorker.onmessage = ({ data }) => { const job = waiting.get(data.job); waiting.delete(data.job); if (data.sound) job?.resolve(data.sound); else job?.reject(new Error(data.error)); };
+    effectsWorker.onmessage = ({ data }) => { const job = waiting.get(data.job); waiting.delete(data.job); if (data.sound) job?.resolve(data); else job?.reject(new Error(data.error)); };
     effectsWorker.onerror = () => { for (const job of waiting.values()) job.reject(new Error('The effects could not start')); waiting.clear(); effectsWorker = null; };
   }
-  const job = ++jobs;
-  return new Promise((resolve, reject) => { waiting.set(job, { resolve, reject }); effectsWorker.postMessage({ samples, rate, fx, job }); })
-    .catch(error => { console.error(error); return applyEffects(samples, rate, fx); });
+  return new Promise((resolve, reject) => { waiting.set(++jobs, { resolve, reject }); effectsWorker.postMessage({ ...job, job: jobs }); });
 }
+const withEffects = (samples, rate, fx) => inWorker({ samples, rate, fx }).then(made => made.sound, error => { console.error(error); return applyEffects(samples, rate, fx); });
+const withFinish = (samples, rate, last) => inWorker({ samples, rate, last }).catch(error => { console.error(error); return finish(samples, rate, last); });
 // The take as it should sound: each channel through its effects, then mixed together.
 // kept: a Map that holds on to finished channels, so that only the one that changed is worked out again.
-// solo: a Set of the only channels to hear. without: a channel to leave out. levels: a Map to fill with how loud each channel is.
-async function wavOf(take, { kept = new Map(), solo, without, levels } = {}) {
-  const layers = layersOf(take), volume = take.volume ?? 1, master = take.master ?? 1;
-  if (layers.length || working(take.fx) || volume !== 1 || master !== 1 || take.muted || take.offset || levels || without) {
-    const channels = [take, ...layers], used = new Set(), heard = [];
+// solo: a Set of the only channels to hear, which are heard as they are, without the finishing. without: a channel to leave out.
+// onReport: told what the mastering found and did. levels: a Map to fill with how loud each channel is.
+async function wavOf(take, { kept = new Map(), solo, without, levels, onReport } = {}) {
+  const layers = layersOf(take), volume = take.volume ?? 1, master = take.master ?? 1, finished = !without && !solo?.size && finishing(take.finish);
+  if (layers.length || finished || working(take.fx) || volume !== 1 || master !== 1 || take.muted || take.offset || levels || without) {
+    const channels = [take, ...layers], used = new Set(), heard = [], recipe = [];
     for (const c of channels) {
       const id = soundId(c), loud = (c.volume ?? 1) * master;
       if (c === without || !loud || (solo?.size ? !solo.has(c) : c.muted)) continue;
@@ -190,14 +193,23 @@ async function wavOf(take, { kept = new Map(), solo, without, levels } = {}) {
         if (on || c.duration < 180) kept.set(name, samples);
       }
       used.add(name);
+      recipe.push([name, c.offset || 0, loud]);
       heard.push({ sampleRate: c.sampleRate, offset: c.offset || 0, volume: loud, samples });
       levels?.set(c, { from: c.offset || 0, loud: c.volume ?? 1, list: loudness(samples, c.sampleRate) });
     }
+    const whole = finished && JSON.stringify(['finished', recipe, fullLength(take), take.finish]);
+    used.add(whole);
     for (const name of kept.keys()) if (!used.has(name)) kept.delete(name);
+    const wav = sound => new Blob([wavHeader(sound.byteLength, take.sampleRate), sound], { type: 'audio/wav' });
+    if (kept.has(whole)) { onReport?.(kept.get(whole).report); return wav(kept.get(whole).sound); }
     // Silence of the full length, so that muting a channel never makes the song shorter.
     heard.push({ sampleRate: take.sampleRate, offset: 0, volume: 1, samples: new Int16Array(Math.ceil(fullLength(take) * take.sampleRate)) });
     const mixed = mix(heard, take.sampleRate, fullLength(take));
-    return new Blob([wavHeader(mixed.byteLength, take.sampleRate), mixed], { type: 'audio/wav' });
+    if (!finished) { onReport?.(null); return wav(mixed); }
+    const made = await withFinish(mixed, take.sampleRate, take.finish);
+    kept.set(whole, made);
+    onReport?.(made.report);
+    return wav(made.sound);
   }
   const parts = await db.getAudio(soundId(take));
   return new Blob([wavHeader(parts.reduce((n, p) => n + p.byteLength, 0), take.sampleRate), ...parts], { type: 'audio/wav' });
@@ -501,7 +513,7 @@ function settings() {
     h('p.soft', {}, prefs.natural ? 'Quiet stays quiet and loud stays loud. Best for music.' : 'Your phone evens out the volume and cuts noise. Best for speech.'),
     h('h2', {}, 'Tuner'), stepper('A4', prefs.a4, ...A4_RANGE, 1, v => { prefs.a4 = v; savePrefs(); draw(); }, v => `${v} Hz`),
     h('h2', {}, 'Songreel Plus'), toggle('Preview Plus', prefs.plus, v => { prefs.plus = v; savePrefs(); draw(); }),
-    h('p.soft', {}, prefs.plus ? 'Unlocked. So far: three more looks when you share a video.' : 'An early look at the extras we’re working on. Free while it’s a preview.'),
+    h('p.soft', {}, prefs.plus ? 'Unlocked. In Mix, tap Finish on the master for smart mastering and tape sounds. When you share a video, there are three more looks.' : 'An early look at the extras we’re working on. Free while it’s a preview.'),
   ], () => render());
 }
 
@@ -756,7 +768,7 @@ class Player {
     })();
   }
   async make() {
-    const blob = await wavOf(this.take, { kept: this.kept, solo: this.solo, levels: state.tab === 'mix' ? (this.channels = new Map()) : undefined });
+    const blob = await wavOf(this.take, { kept: this.kept, solo: this.solo, levels: state.tab === 'mix' ? (this.channels = new Map()) : undefined, onReport: report => { this.report = report; } });
     if (this.stale || this.closed) return;
     const at = this.time, playing = this.blob && !this.audio.paused;
     URL.revokeObjectURL(this.url);
@@ -771,6 +783,7 @@ class Player {
     this.setSpeed(this.speed);
     if (at) this.seek(at);
     if (playing) this.audio.play().catch(() => {});
+    this.mixed?.();
     this.draw();
   }
   async measure(blob) {
@@ -1033,6 +1046,7 @@ function takeSheet(take) {
 const needTake = what => h('div.empty', {}, h('b', {}, 'No tape on the machine'), `Record something, or pick a take, ${what}.`);
 const mixPanel = (song, take) => {
   if (!take) return [needTake('then balance it and stack harmonies on it')];
+  if (state.channel === 'master') return [masterPage(take)];
   const channel = [take, ...layersOf(take)].find(c => c === state.channel);
   return [channel ? channelPage(take, channel) : mixer(take)];
 };
@@ -1066,7 +1080,14 @@ function mixer(take) {
   return h('div', {}, h('div.console', {},
     h('div.lanes', {}, strip(take), layers.map(strip),
       h('button.channel.add', { 'aria-label': 'Record a layer', onclick: () => record(take.songId, take) }, h('b', {}, '+'), h('span', {}, 'Record a layer'), !layers.length && h('small', {}, 'Sing a harmony or add a part while this plays. Headphones in first.'))),
-    h('div.channel.master', { role: 'group', 'aria-label': 'Master' }, column('Master volume', take.master ?? 1, v => { take.master = v; mixChanged(take); }, () => player.level), h('span.plate', {}, 'Master'))), status);
+    h('div.channel.master', { role: 'group', 'aria-label': 'Master' }, (prefs.plus || finishing(take.finish)) && h(`button.send.finishing${finishing(take.finish) ? '.lit' : ''}`, { 'aria-label': `Finish the song, ${finishing(take.finish) ? 'on' : 'off'}`, onclick: () => { state.channel = 'master'; render(); scrollTo(0, 0); } }, h('i'), 'Finish'), column('Master volume', take.master ?? 1, v => { take.master = v; mixChanged(take); }, () => player.level), h('span.plate', {}, 'Master'))), status);
+}
+// The whole song at once: how it is mastered, and the machine it seems to have been played on.
+function masterPage(take) {
+  const status = h('b.grow.finishtitle.mixing', { role: 'status' }, 'Finish the song'), units = finishUnits({ h, dial }, take, () => mixChanged(take), () => player.report);
+  player.busy = on => { clearTimeout(player.slow); if (on) player.slow = setTimeout(() => { status.textContent = 'Working on it…'; }, 250); else status.textContent = 'Finish the song'; };
+  player.mixed = units.show;
+  return h('div.desk', {}, h('div.track', {}, h('div.row', {}, h('button.accent', { onclick: () => { state.channel = null; render(); } }, '‹ Mixer'), status), units));
 }
 // One channel to itself, for its effects, its name and its timing.
 function channelPage(take, channel) {
