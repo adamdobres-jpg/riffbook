@@ -285,6 +285,7 @@ const TAB_ICONS = {
   record: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4M12 3.5V10M4.6 16.2l5.7-3.2M19.4 16.2l-5.7-3.2',
   lyrics: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4',
 };
+const SCISSORS = 'M6 3.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M6 15.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M8.1 7.4L20 17M8.1 16.6L20 7';
 const BIN = 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5';
 function icon(path) { const el = h('span.icon', { 'aria-hidden': 'true' }); el.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`; return el; }
 
@@ -338,14 +339,12 @@ const clickLamp = song => prefs.click && h('button.lamp', { 'aria-label': `Click
 const songFacts = song => song && h('button.accent.facts', { onclick: () => songSheet(song) },
   [song.key ? keyName(song.key) : 'Set key', song.bpm ? `${song.bpm} BPM` : 'Set tempo', song.capo && `Capo ${song.capo}`].filter(Boolean).join('  ·  ') + '  ›');
 
-// The main buttons, then the small option.
+// Small options. The main button is on the sound wave.
 function recordPanel(song, take) {
   const click = h('button.option', { onclick: () => clickSheet(song.id) }, prefs.click ? `Click ${clickTempo(song)}` : 'Click off');
   if (!take) return [h('div.options', {}, click)];
   const layers = layersOf(take).length;
-  return [h('div.row.next', {}, h('button.primary', { onclick: () => deepEdit(take) }, 'Edit'),
-      h('button.accent', { onclick: () => showTab('tracks') }, layers ? `Layers (${layers + 1})` : 'Add a layer')),
-    h('div.options', {}, click),
+  return [h('div.options', {}, h('button.option', { onclick: () => showTab('tracks') }, layers ? `Layers (${layers + 1})` : 'Add a layer'), click),
     !prefs.noteRead && installNote(() => { prefs.noteRead = true; savePrefs(); render(); })].filter(Boolean);
 }
 
@@ -736,7 +735,7 @@ function tapeDeck(take, slim) {
   drawDeck = draw;
   if (slim) return { slim: h('div.slim', {}, play, take ? h('div.grow', {}, canvas, h('div.row.soft.nums', {}, h('span.grow', {}, takesButton(take)), now)) : h('span.grow.soft', {}, 'No take on the machine'), rec) };
   return { face: spools, keys: h('div.deck', {}, rec, rewind, play, stop, loopButton),
-    wave: take ? h('div.wave', {}, canvas, h('div.row.soft.nums', {}, now, takesButton(take), precise(total)), hint)
+    wave: take ? h('div.wave', {}, h('div.clip', {}, canvas, h('button.primary.editwave', { onclick: () => deepEdit(take) }, icon(SCISSORS), 'Edit waveform')), h('div.row.soft.nums', {}, now, takesButton(take), precise(total)), hint)
       : h('p.wave.soft.invite', {}, 'Press Record and hum it, strum it or sing it.') };
 }
 
