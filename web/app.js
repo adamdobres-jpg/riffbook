@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import { logo } from './logo.js';
-import { Recording, micName, micProblem, micsSeen, openMic, useMic } from './audio.js';
+import { Recording, isWanted, micName, micProblem, micsSeen, openMic, useMic } from './audio.js';
 import { FINISHES, goldRecord, key, machine, metronomeArt, shareArt, studioMic } from './tape.js';
 import { A4_RANGE, Strobe, strobeArt, strobeFace } from './strobe.js';
 import { chartPDF, chartText } from './chart.js';
@@ -490,7 +490,7 @@ function startPage() {
     h(`main.popup${document.querySelector('.popup') ? '' : '.arrive'}`, {}, back && h('button.soft.shut', { 'aria-label': `Back to ${back.title}`, onclick: close }, '✕'),
       brand(), h('button.primary.newsession', { onclick: newSession }, '+  New session'),
       state.songs.length ? h('h2', {}, 'Recent sessions') : h('p.soft.first', {}, 'A session keeps your takes and lyrics for one idea together. Start one, press Record, and name it whenever you like.'),
-      list, tools))];
+      list, h('button.soft.micline', { onclick: pickMic }, 'Microphone: ', h('b', {}, prefs.mic || 'Automatic'), ' ›'), tools))];
 }
 // The logo moves as the app opens. The card can be drawn more than once in that first moment.
 let started = 0;
@@ -1184,8 +1184,15 @@ async function pickMic() {
       names.map(name => choice(name, name)),
       prefs.mic && !names.includes(prefs.mic) && choice(prefs.mic, prefs.mic, 'Not connected, so your phone picks for now.'),
       h('p.soft', {}, 'The phone’s own microphone usually sounds fuller than one on headphones. After changing this, do the sound check again before recording a layer.'),
-      h('p.soft', {}, 'If the sound moves from your headphones to the speaker, go back to Automatic. Some phones do that with Bluetooth.')]]);
+      h('p.soft', {}, 'If the sound moves from your headphones to the speaker, go back to Automatic. Some phones do that with Bluetooth.')]], () => { if (!state.song && !active) render(); });
   await look();
+}
+// Asked once, when the app is first opened. After that it is a line on the opening card.
+async function askMic() {
+  if (prefs.micAsked || prefs.mic || active || document.querySelector('dialog')) return;
+  const how = await ask('Which microphone?', { text: 'Your phone’s own usually sounds best. With headphones in, your phone may use theirs instead unless you choose. If it asks to allow the microphone, tap Allow.', actions: [['Choose a microphone', 'pick', 'primary'], ['Let my phone decide', 'auto']] });
+  prefs.micAsked = true; savePrefs();
+  if (how === 'pick') pickMic();
 }
 // again: a channel of that take to record once more, in place of a new layer.
 async function record(songId, over, again) {
@@ -1251,6 +1258,8 @@ async function record(songId, over, again) {
       c.fillStyle = mark ? SECTIONS[mark.kind][1] : css.color;
       c.fillRect(w - (shown.length - i) * 4, (hgt - size) / 2, 2.5, size);
     });
+    const mic = recording.mic?.stream, name = mic ? micName(mic) + (isWanted(mic) ? '' : ' (your phone chose this one)') : '';
+    if (using.textContent !== name) using.textContent = name;
     warn.textContent = recording.level > 0.98 ? 'Too loud. Move the phone back a little.' : '';
     frame = requestAnimationFrame(draw);
   }
@@ -1325,7 +1334,6 @@ async function record(songId, over, again) {
     await recording.start();
     if (ending) { recording.mic?.close(); return; }
     take.sampleRate = recording.sampleRate;
-    using.textContent = micName(recording.mic.stream);
     // Saved now and marked unfinished, so it can be recovered if the app dies.
     if (over) {
       layer.sampleRate = recording.sampleRate;
@@ -1415,6 +1423,8 @@ try {
     toast(`${take.title} was cut off last time. It’s been recovered.`);
   }
   render();
+  // Once the logo has come to rest.
+  setTimeout(askMic, 1100);
 } catch (error) {
   console.error(error);
   app.replaceChildren(h('div.empty', {}, h('b', {}, 'Songreel can’t open its storage'), 'If you’re in Private Browsing, switch it off and try again.'));

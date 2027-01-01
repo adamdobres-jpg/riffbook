@@ -433,3 +433,4 @@ dialog summary { min-height: 44px; display: flex; align-items: center; color: va
 
 /* The microphone in use, while recording */
 .using { margin: 0 0 8px; text-align: center; font-size: 13px; min-height: 18px; }
+.micline { display: block; width: 100%; min-height: 44px; margin-top: 6px; font-size: 15px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
