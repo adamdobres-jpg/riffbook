@@ -1381,7 +1381,7 @@ function showUndo() {
 
 // The desk: every channel standing side by side, and the master at the end.
 function mixer(take) {
-  const layers = layersOf(take), meters = [], status = h('p.mixing', { role: 'status' });
+  const meters = [], status = h('p.mixing', { role: 'status' });
   player.busy = on => { clearTimeout(player.slow); if (on) player.slow = setTimeout(() => { status.textContent = 'Mixing…'; }, 250); else status.textContent = ''; };
   const column = (label, value, change, level) => {
     const needle = meter(), { el, text } = fader(label, value, change);
@@ -1405,8 +1405,7 @@ function mixer(take) {
   };
   drawMeters = () => { for (const [el, level] of meters) el.show(level()); };
   return h('div', {}, h('div.console', {},
-    h('div.lanes', {}, [...tracksOf(take).values()].map(strip),
-      h('button.channel.add', { 'aria-label': 'Record a layer', onclick: () => record(take.songId, take) }, h('b', {}, '+'), h('span', {}, 'Record a layer'), !layers.length && h('small', {}, 'Sing a harmony or add a part while this plays. Headphones in first.'))),
+    h('div.lanes', {}, [...tracksOf(take).values()].map(strip)),
     h('div.channel.master', { role: 'group', 'aria-label': 'Master' }, h(`button.send.finishing${finishing(take.finish) ? '.lit' : prefs.plus ? '' : '.locked'}`, { 'aria-label': prefs.plus || finishing(take.finish) ? `Finish the song, ${finishing(take.finish) ? 'on' : 'off'}` : 'Finish the song, in Pro', onclick: () => { if (!prefs.plus && !finishing(take.finish)) return proSheet('Smart mastering', () => { state.channel = 'master'; render(); scrollTo(0, 0); }); state.channel = 'master'; render(); scrollTo(0, 0); } }, prefs.plus || finishing(take.finish) ? h('i') : proTag(), 'Finish'), column('Master volume', take.master ?? 1, v => { take.master = v; mixChanged(take); }, () => player.level), h('span.plate', {}, 'Master'))), status);
 }
 // The way back from one channel's effects. It stays above the tabs however far down the page is.
@@ -1492,9 +1491,11 @@ function openKeys() {
     down.disabled = bed.first <= low; up.disabled = bed.first + 12 > high;
   };
   const choose = kind => { if (kind === instrument.kind) return; if (!active) fresh(); firsts[instrument.kind] = bed.first; instrument.quiet(); instrument.kind = prefs.keys = kind; savePrefs(); show(firsts[kind] ?? SOUNDS[kind].from); draw(); if (!active) render(); };
-  extra.onclick = () => { if (instrument.kind === 'organ') instrument.setSpin(!instrument.spin); else instrument.setSustain(!instrument.sustain); draw(); };
-  down.onclick = () => { show(bed.first - 12); draw(); };
-  up.onclick = () => { show(bed.first + 12); draw(); };
+  // Answers a second finger while others hold keys down, when a phone sends no click. A click with no finger is a keyboard's.
+  const tapped = (button, fn) => { button.addEventListener('pointerdown', e => { e.preventDefault(); if (!button.disabled) fn(); }); button.addEventListener('click', e => { if (!e.detail) fn(); }); };
+  tapped(extra, () => { if (instrument.kind === 'organ') instrument.setSpin(!instrument.spin); else instrument.setSustain(!instrument.sustain); draw(); });
+  tapped(down, () => { show(bed.first - 12); draw(); });
+  tapped(up, () => { show(bed.first + 12); draw(); });
   const panel = h('section.keys', { 'aria-label': 'Keyboard' }, h('div.keybar', {}, h('div.row.keytop', {}, kinds, where),
     h('div.row.keytools', {}, down, up, pitch, extra)), h('div.upper', {}, upper.el), bed.el);
   keys = { context, out: instrument.out, panel, instrument, get name() { return SOUNDS[instrument.kind].name; },
