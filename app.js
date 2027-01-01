@@ -1,4 +1,5 @@
 import * as db from './db.js';
+import { logo } from './logo.js';
 import { Recording, micProblem, openMic } from './audio.js';
 import { FINISHES, goldRecord, key, machine, metronomeArt, shareArt, studioMic } from './tape.js';
 import { A4_RANGE, Strobe, strobeArt, strobeFace } from './strobe.js';
@@ -378,9 +379,17 @@ function startPage() {
     h('div.tabbar', {}, Object.keys(TABS).map(id => h('button', {}, icon(TAB_ICONS[id]), TABS[id])))),
   h('div.shade', { onclick: e => { if (back && e.target === e.currentTarget) close(); } },
     h(`main.popup${document.querySelector('.popup') ? '' : '.arrive'}`, {}, back && h('button.soft.shut', { 'aria-label': `Back to ${back.title}`, onclick: close }, '✕'),
-      h('h1.brand', {}, 'Songreel'), h('button.primary.newsession', { onclick: newSession }, '+  New session'),
+      brand(), h('button.primary.newsession', { onclick: newSession }, '+  New session'),
       state.songs.length ? h('h2', {}, 'Recent sessions') : h('p.soft.first', {}, 'A session keeps your takes and lyrics for one idea together. Start one, press Record, and name it whenever you like.'),
       list, tools))];
+}
+// The logo moves as the app opens. The card can be drawn more than once in that first moment.
+let started = 0;
+function brand() {
+  const el = h('h1.brand', { 'aria-label': 'Songreel' });
+  started ||= performance.now();
+  el.innerHTML = logo(performance.now() - started < 1000);
+  return el;
 }
 // Swiping right from near the left edge goes back to the sessions. The very edge belongs to the phone's own back swipe.
 let swipe = null;
