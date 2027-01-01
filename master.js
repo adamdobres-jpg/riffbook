@@ -1,6 +1,7 @@
 // The last step for a whole song: the character of an old machine, then mastering. No guessing and no AI: the
 // loudness is measured the way broadcasters do it (ITU-R BS.1770, in LUFS) and brought to the level asked for.
-import { applyEffects } from './effects.js';
+import { shape } from './effects.js';
+import { unweave, weave } from './music.js';
 
 // Where the finished song is going, and how loud songs are played there.
 export const TARGETS = { streaming: ['Streaming', -14], apple: ['Apple Music', -16], us: ['TV, US', -24], europe: ['TV, Europe', -23] };
@@ -17,6 +18,7 @@ export const START_FINISH = { tape: { on: false, kind: 'cassette', amount: 60 },
 export const finishing = f => !!(f && (f.master?.on || f.tape?.on && f.tape.amount));
 const CEILING = -1, db = v => 20 * Math.log10(Math.max(1e-9, v)), times = d => 10 ** (d / 20);
 
+const listed = sides => Array.isArray(sides) ? sides : [sides];
 function run(x, [b0, b1, b2, a1, a2], out = x) {
   let z1 = 0, z2 = 0;
   for (let i = 0; i < x.length; i++) { const v = x[i], y = b0 * v + z1; z1 = b1 * v - a1 * y + z2; z2 = b2 * v - a2 * y; out[i] = y; }
@@ -35,9 +37,13 @@ function ear(rate) {
   return [shelf, [1, -2, 1, 2 * (k * k - 1) / a, (1 - k / q + k * k) / a]];
 }
 // Integrated loudness in LUFS: blocks of 0.4 s, leaving out the silent and much quieter ones.
-export function loudnessOf(x, rate) {
-  const [shelf, cut] = ear(rate), y = run(run(x, shelf, new Float32Array(x.length)), cut), step = Math.round(rate / 10), sums = [];
-  for (let at = 0; at + step <= y.length; at += step) { let sum = 0; for (let i = at; i < at + step; i++) sum += y[i] * y[i]; sums.push(sum / step); }
+// sides: one list of samples, or one for each side of a stereo sound, whose power is added together.
+export function loudnessOf(sides, rate) {
+  const [shelf, cut] = ear(rate), step = Math.round(rate / 10), sums = [];
+  for (const x of listed(sides)) {
+    const y = run(run(x, shelf, new Float32Array(x.length)), cut);
+    for (let at = 0, n = 0; at + step <= y.length; at += step, n++) { let sum = 0; for (let i = at; i < at + step; i++) sum += y[i] * y[i]; sums[n] = (sums[n] || 0) + sum / step; }
+  }
   let blocks = [];
   for (let i = 0; i + 4 <= sums.length; i++) blocks.push((sums[i] + sums[i + 1] + sums[i + 2] + sums[i + 3]) / 4);
   const level = list => -0.691 + 10 * Math.log10(list.reduce((a, b) => a + b, 0) / list.length), above = gate => blocks = blocks.filter(b => b > 10 ** ((gate + 0.691) / 10));
@@ -54,18 +60,18 @@ function peakAt(x, i, care) {
   for (const taps of PHASES) { let sum = 0; for (let t = 0, j = i - TAPS / 2 + 1; t < TAPS; t++, j++) if (j >= 0 && j < x.length) sum += x[j] * taps[t]; top = Math.max(top, Math.abs(sum)); }
   return top;
 }
-const highest = x => { let top = 0; for (let i = 0; i < x.length; i++) { const v = x[i] < 0 ? -x[i] : x[i]; if (v > top) top = v; } return top; };
-export function truePeak(x) {
-  const plain = highest(x);
+const highest = sides => { let top = 0; for (const x of sides) for (let i = 0; i < x.length; i++) { const v = x[i] < 0 ? -x[i] : x[i]; if (v > top) top = v; } return top; };
+export function truePeak(sides) {
+  sides = listed(sides);
+  const plain = highest(sides);
   let top = 0;
-  for (let i = 0; i < x.length; i++) top = Math.max(top, peakAt(x, i, plain * 0.6));
+  for (const x of sides) for (let i = 0; i < x.length; i++) top = Math.max(top, peakAt(x, i, plain * 0.6));
   return db(top);
 }
 // Holds every peak under the ceiling. It looks ahead, so that it is already turned down when the peak arrives.
-function limit(x, gain, ceiling, rate) {
-  const n = x.length, ahead = Math.max(8, Math.round(rate * 0.004)), y = new Float32Array(n), need = new Float32Array(n).fill(1);
-  for (let i = 0; i < n; i++) y[i] = x[i] * gain;
-  for (let i = 0; i < n; i++) { const p = peakAt(y, i, ceiling * 0.55); if (p > ceiling) { const g = ceiling / p; need[i] = Math.min(need[i], g); if (i + 1 < n) need[i + 1] = Math.min(need[i + 1], g); } }
+function limit(sides, gain, ceiling, rate) {
+  const n = sides[0].length, ahead = Math.max(8, Math.round(rate * 0.004)), made = sides.map(x => { const y = new Float32Array(n); for (let i = 0; i < n; i++) y[i] = x[i] * gain; return y; }), need = new Float32Array(n).fill(1);
+  for (const y of made) for (let i = 0; i < n; i++) { const p = peakAt(y, i, ceiling * 0.55); if (p > ceiling) { const g = ceiling / p; need[i] = Math.min(need[i], g); if (i + 1 < n) need[i + 1] = Math.min(need[i + 1], g); } }
   // The least of what is needed over the time ahead, easing back up, and then smoothed over that same time.
   const queue = new Int32Array(n), held = new Float32Array(n), rise = 1 - Math.exp(-1 / (rate * 0.09));
   let head = 0, tail = 0, next = 0, last = 1, deepest = 1;
@@ -76,83 +82,81 @@ function limit(x, gain, ceiling, rate) {
     if (last < deepest) deepest = last;
   }
   let sum = ahead * held[0];
-  for (let i = 0; i < n; i++) { sum += held[i] - (i >= ahead ? held[i - ahead] : held[0]); y[i] *= Math.min(1, sum / ahead); }
-  return { y, turned: -db(deepest) };
+  for (let i = 0; i < n; i++) { sum += held[i] - (i >= ahead ? held[i - ahead] : held[0]); const g = Math.min(1, sum / ahead); for (const y of made) y[i] *= g; }
+  return { made, turned: -db(deepest) };
 }
 // How much is in each part of the range, next to the middle, in decibels.
 const PARTS = [[40, 120], [120, 400], [2000, 6000], [6000, 14000]], USUAL = [0, 3, -6, -12], MOST = [1.5, 1.5, 3, 3], LEAST = [-5, -4, -3, -3];
-function balanceOf(x, rate) {
-  const energy = ([from, to]) => { const y = run(x, pass('high', from, rate), new Float32Array(x.length)); run(y, pass('low', to, rate)); let sum = 1e-12; for (let i = 0; i < y.length; i++) sum += y[i] * y[i]; return 10 * Math.log10(sum); };
+function balanceOf(sides, rate) {
+  const energy = ([from, to]) => { let sum = 1e-12; for (const x of sides) { const y = run(x, pass('high', from, rate), new Float32Array(x.length)); run(y, pass('low', to, rate)); for (let i = 0; i < y.length; i++) sum += y[i] * y[i]; } return 10 * Math.log10(sum); };
   const middle = energy([400, 2000]);
   return PARTS.map(p => energy(p) - middle);
 }
-function masterIt(x, rate, { target, style }) {
-  const aim = TARGETS[target][1], before = loudnessOf(x, rate);
-  if (!Number.isFinite(before)) return { x, report: null };
-  run(x, pass('high', 30, rate));
+function masterIt(sides, rate, { target, style }) {
+  const aim = TARGETS[target][1], before = loudnessOf(sides, rate);
+  if (!Number.isFinite(before)) return { sides, report: null };
+  for (const x of sides) run(x, pass('high', 30, rate));
   // Halfway towards the balance of most finished records, and never far. Where there is next to nothing, nothing is added.
-  const tone = balanceOf(x, rate).map((has, i) => { const off = USUAL[i] - has; return Math.round(10 * (Math.max(LEAST[i], Math.min(off > 25 ? 0 : MOST[i], off / 2)) + STYLES[style][1][i])) / 10; });
-  const spread = db(highest(x)) - before, ratio = spread > 15 ? 2.5 : spread > 11 ? 1.8 : 1.3, level = times(-20 - before) * 32768;
-  for (let i = 0; i < x.length; i++) x[i] *= level;
-  const shape = [110, 250, 3200, 8000].map((f, i) => ({ pitch: Math.log2(f), gain: tone[i], q: 0.8 }));
-  x = applyEffects(x, rate, { eq: { on: true, bands: shape }, comp: { on: true, threshold: -14, ratio, attack: 25, release: 220, makeup: 0 } });
-  for (let i = 0; i < x.length; i++) x[i] /= 32768;
+  const tone = balanceOf(sides, rate).map((has, i) => { const off = USUAL[i] - has; return Math.round(10 * (Math.max(LEAST[i], Math.min(off > 25 ? 0 : MOST[i], off / 2)) + STYLES[style][1][i])) / 10; });
+  const spread = db(highest(sides)) - before, ratio = spread > 15 ? 2.5 : spread > 11 ? 1.8 : 1.3, level = times(-20 - before);
+  for (const x of sides) for (let i = 0; i < x.length; i++) x[i] *= level;
+  shape(sides, rate, { eq: { bands: [110, 250, 3200, 8000].map((f, i) => ({ pitch: Math.log2(f), gain: tone[i], q: 0.8 })) }, comp: { threshold: -14, ratio, attack: 25, release: 220, makeup: 0 } });
   // Turning down peaks by much more than this is heard as squashing, so it stops there even if that leaves it quieter.
-  const most = CEILING - db(highest(x)) + 9, ceiling = times(CEILING - 0.1);
-  let gain = Math.min(most, aim - loudnessOf(x, rate)), made, after;
+  const most = CEILING - db(highest(sides)) + 9, ceiling = times(CEILING - 0.1);
+  let gain = Math.min(most, aim - loudnessOf(sides, rate)), done, after;
   for (let n = 0; n < 5; n++) {
-    made = limit(x, times(gain), ceiling, rate);
-    after = loudnessOf(made.y, rate);
+    done = limit(sides, times(gain), ceiling, rate);
+    after = loudnessOf(done.made, rate);
     const next = Math.min(most, gain + aim - after);
     if (Math.abs(next - gain) < 0.05) break;
     gain = next;
   }
-  return { x: made.y, report: { before, after, aim, peak: truePeak(made.y), tone, evened: ratio > 1.5, turned: made.turned } };
+  return { sides: done.made, report: { before, after, aim, peak: truePeak(done.made), tone, evened: ratio > 1.5, turned: done.turned } };
 }
 // An old machine. amount, from 0 to 100, is how far gone it is.
-function play(x, rate, { kind, amount }) {
-  const t = TAPES[kind], a = amount / 100, n = x.length, between = (clean, worn) => clean * (worn / clean) ** Math.min(1, a * 1.25);
-  let power = 0;
-  for (let i = 0; i < n; i++) power += x[i] * x[i];
-  if (!power) return x;
+function play(sides, rate, { kind, amount }) {
+  const t = TAPES[kind], a = amount / 100, n = sides[0].length, total = all => { let sum = 0; for (const x of all) for (let i = 0; i < n; i++) sum += x[i] * x[i]; return sum / all.length; }, between = (clean, worn) => clean * (worn / clean) ** Math.min(1, a * 1.25);
+  const power = total(sides);
+  if (!power) return sides;
   // Uneven speed: each moment is read a little early or late.
-  let y = x;
-  if (t.wow || t.flutter) {
-    const sway = (percent, f) => percent / 100 * a * 1.6 * rate / (2 * Math.PI * f), slow = sway(t.wow, 0.55), drift = sway(t.wow * 0.5, 0.23), fast = sway(t.flutter, 7.3), turn = 2 * Math.PI / rate;
-    y = new Float32Array(n);
-    const off = i => slow * Math.sin(i * turn * 0.55) + drift * Math.sin(i * turn * 0.23) + fast * Math.sin(i * turn * 7.3);
-    for (let i = 0, here = 0, next = 0; i < n; i++) {
-      if (i % 64 === 0) { here = next; next = off(i + 64); }
-      const at = Math.min(n - 1.001, Math.max(0, i + here + (next - here) * (i % 64) / 64)), j = Math.floor(at), f = at - j, p = x[j - 1] || 0, q = x[j], r = x[j + 1] || 0, s = x[j + 2] || 0;
-      y[i] = q + 0.5 * f * (r - p + f * (2 * p - 5 * q + 4 * r - s + f * (3 * (q - r) + s - p)));
+  const worn = sides.map(x => {
+    let y = x;
+    if (t.wow || t.flutter) {
+      const sway = (percent, f) => percent / 100 * a * 1.6 * rate / (2 * Math.PI * f), slow = sway(t.wow, 0.55), drift = sway(t.wow * 0.5, 0.23), fast = sway(t.flutter, 7.3), turn = 2 * Math.PI / rate;
+      y = new Float32Array(n);
+      const off = i => slow * Math.sin(i * turn * 0.55) + drift * Math.sin(i * turn * 0.23) + fast * Math.sin(i * turn * 7.3);
+      for (let i = 0, here = 0, next = 0; i < n; i++) {
+        if (i % 64 === 0) { here = next; next = off(i + 64); }
+        const at = Math.min(n - 1.001, Math.max(0, i + here + (next - here) * (i % 64) / 64)), j = Math.floor(at), f = at - j, p = x[j - 1] || 0, q = x[j], r = x[j + 1] || 0, s = x[j + 2] || 0;
+        y[i] = q + 0.5 * f * (r - p + f * (2 * p - 5 * q + 4 * r - s + f * (3 * (q - r) + s - p)));
+      }
     }
-  }
-  // Hit at the same strength however loud the mix is, then brought back to the loudness it had.
-  const drive = (1 + (t.drive - 1) * a) * 0.22 / Math.sqrt(power / n), lean = 0.12 * a, rest = Math.tanh(lean);
-  for (let i = 0; i < n; i++) y[i] = Math.tanh(y[i] * drive + lean) - rest;
-  for (const q of [0.54, 1.31]) { run(y, pass('high', between(18, t.bottom), rate, q)); run(y, pass('low', between(19000, t.top), rate, q)); }
-  if (t.bump) y = applyEffects(y.map(v => v * 32768), rate, { eq: { on: true, bands: [{ pitch: Math.log2(80), gain: 0, q: 1 }, { pitch: Math.log2(95), gain: t.bump * a, q: 1 }, { pitch: 11, gain: 0, q: 1 }, { pitch: 13, gain: 0, q: 1 }] } }).map(v => v / 32768);
-  let now = 0;
-  for (let i = 0; i < n; i++) now += y[i] * y[i];
-  const back = Math.sqrt(power / (now || 1)), hiss = times(t.hiss) * a * 2;
+    // Hit at the same strength however loud the mix is, then brought back to the loudness it had.
+    const drive = (1 + (t.drive - 1) * a) * 0.22 / Math.sqrt(power / n), lean = 0.12 * a, rest = Math.tanh(lean);
+    for (let i = 0; i < n; i++) y[i] = Math.tanh(y[i] * drive + lean) - rest;
+    for (const q of [0.54, 1.31]) { run(y, pass('high', between(18, t.bottom), rate, q)); run(y, pass('low', between(19000, t.top), rate, q)); }
+    if (t.bump) shape([y], rate, { eq: { bands: [{ pitch: 7, gain: 0, q: 1 }, { pitch: Math.log2(95), gain: t.bump * a, q: 1 }] } });
+    return y;
+  });
+  const back = Math.sqrt(power / (total(worn) || 1)), hiss = times(t.hiss) * a * 2;
   let seed = 20071, low = 0, click = 0, sign = 1;
   const chance = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   for (let i = 0; i < n; i++) {
     const white = chance() * 2 - 1;
     low += (white - low) * 0.35;
     if (t.crackle) { if (chance() < 9 * a / rate) { click = 0.02 + chance() ** 4 * 0.11; sign = -1; } click *= 0.9; sign = -sign; }
-    y[i] = y[i] * back + low * hiss + click * a * (white * 0.6 + 0.4);
+    const noise = low * hiss + click * a * (white * 0.6 + 0.4);
+    for (const y of worn) y[i] = y[i] * back + noise;
   }
-  return y;
+  return worn;
 }
-// samples: Int16Array, the mix. Gives back the finished Int16Array, just as long, and what the mastering found and did.
-export function finish(samples, rate, f) {
-  let x = new Float32Array(samples.length), report = null;
-  for (let i = 0; i < x.length; i++) x[i] = samples[i] / 32768;
-  if (f.tape?.on && f.tape.amount) x = play(x, rate, f.tape);
-  if (f.master?.on) ({ x, report } = masterIt(x, rate, f.master));
-  else if (truePeak(x) > -0.1) x = limit(x, 1, times(-0.2), rate).y;
-  const sound = new Int16Array(x.length);
-  for (let i = 0; i < x.length; i++) sound[i] = Math.max(-32768, Math.min(32767, Math.round(x[i] * 32767)));
-  return { sound, report };
+// samples: Int16Array, the mix, woven together if it has two sides. Gives back the finished Int16Array, just as long, and
+// what the mastering found and did.
+export function finish(samples, rate, f, count = 1) {
+  let report = null, sides = unweave(samples, count).map(side => { const x = new Float32Array(side.length); for (let i = 0; i < x.length; i++) x[i] = side[i] / 32768; return x; });
+  if (f.tape?.on && f.tape.amount) sides = play(sides, rate, f.tape);
+  if (f.master?.on) ({ sides, report } = masterIt(sides, rate, f.master));
+  else if (truePeak(sides) > -0.1) sides = limit(sides, 1, times(-0.2), rate).made;
+  const done = sides.map(x => { const out = new Int16Array(x.length); for (let i = 0; i < x.length; i++) out[i] = Math.max(-32768, Math.min(32767, Math.round(x[i] * 32767))); return out; });
+  return { sound: count === 1 ? done[0] : weave(done), report };
 }

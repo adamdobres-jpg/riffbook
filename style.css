@@ -110,7 +110,7 @@ input[type=text].tapename { background: linear-gradient(#f3e9c9, #e6d9b1); borde
 .mute { flex: none; width: 58px; min-height: 42px; border-radius: 5px; font-size: 14px; font-weight: 600; color: #26241f; background: linear-gradient(#f6efdd, #cfc5aa); box-shadow: inset 0 1px 0 #fff, 0 3px 0 #0e0f0f; }
 .mute[aria-pressed=true] { background: linear-gradient(#e2473a, #f4675a); color: #fff; transform: translateY(2px); box-shadow: 0 1px 0 #0e0f0f, 0 0 12px #f4513fa0; }
 /* The mixer */
-.console { display: flex; gap: 0; margin: 0 -8px; height: 420px; height: clamp(400px, calc(100dvh - var(--top) - 158px - env(safe-area-inset-bottom)), 620px); border-radius: 12px; overflow: hidden; border: 1px solid #0b0c0d; background: repeating-linear-gradient(0deg, #fff1 0 1px, #0000 1px 3px), linear-gradient(#43372d, #2a211a); color: #f4e9d4; box-shadow: inset 0 1px 0 #fff3, 0 6px 18px #0003; }
+.console { display: flex; gap: 0; margin: 0 -8px; height: 420px; height: clamp(445px, calc(100dvh - var(--top) - 158px - env(safe-area-inset-bottom)), 620px); border-radius: 12px; overflow: hidden; border: 1px solid #0b0c0d; background: repeating-linear-gradient(0deg, #fff1 0 1px, #0000 1px 3px), linear-gradient(#43372d, #2a211a); color: #f4e9d4; box-shadow: inset 0 1px 0 #fff3, 0 6px 18px #0003; }
 .lanes { flex: 1; min-width: 0; display: flex; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .channel { flex: 1 0 76px; max-width: 104px; min-width: 0; display: flex; flex-direction: column; gap: 5px; padding: 8px 6px 9px; border-right: 1px solid #0a0b0b; box-shadow: inset -1px 0 0 #0000, inset 1px 0 0 #fff1; }
 .channel .send { flex: none; width: 100%; min-height: 34px; font-size: 13px; gap: 6px; }
@@ -418,3 +418,9 @@ input[type=text], input[type=search], textarea { border-radius: 8px; }
 .unit .presets.wrap { flex-wrap: wrap; overflow: visible; margin: 10px 0 12px; padding: 0; }
 .unit .slot { margin: 0 auto; }
 .finishtitle.mixing { margin: 0; font-size: 18px; color: inherit; }
+
+/* Pan, on each channel of the mixer */
+.channel .dial { flex: none; flex-direction: row; justify-content: center; gap: 4px; max-width: none; border: 0; }
+.channel .knob { width: 40px; height: 40px; } .channel .knob i { width: 32px; height: 32px; }
+.channel .reading { width: 40px; min-height: 40px; padding: 0; text-align: left; color: #d8cbb4; font-size: 13px; } .channel .reading.on { color: #ffb65c; }
+@media (max-width: 350px) { .channel .knob { width: 34px; height: 34px; padding: 3px; } .channel .knob i { width: 28px; height: 28px; } .channel .dial { gap: 2px; } .channel .reading { width: 30px; font-size: 11.5px; } }
