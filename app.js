@@ -867,7 +867,7 @@ function tapeDeck(take, slim) {
     else { player.setLoop([Math.min(loopStart, player.time), Math.max(loopStart, player.time)]); loopStart = null; }
     draw();
   } });
-  const rec = key('record', 'Record', { class: 'rec', onclick: () => slim ? record(state.song) : recordHere(take) });
+  const rec = key('record', 'Record', { class: 'rec', onclick: () => recordHere(take) });
   const lanes = slim ? null : trackLanes(take, total, t => { scrub = t; draw(); }, () => { if (scrub !== null) player?.seek(scrub); scrub = null; draw(); });
   function draw() {
     if (!rec.isConnected || active) return;
@@ -906,9 +906,9 @@ function tapeDeck(take, slim) {
   canvas.addEventListener('pointercancel', () => { scrub = null; draw(); });
   canvas.addEventListener('keydown', e => { const by = { ArrowRight: 5, ArrowLeft: -5 }[e.key]; if (by) player.seek(player.time + by); });
   drawDeck = draw;
-  if (slim) return { slim: h('div.slim', {}, play, take ? h('div.grow', {}, canvas, h('div.row.soft.nums', {}, h('span.grow', {}, takesButton(take)), now)) : h('span.grow.soft', {}, 'No take on the machine'), rec) };
+  if (slim) return { slim: h('div.slim', {}, play, take ? h('div.grow', {}, canvas, h('div.row.soft.nums', {}, h('span.grow', {}, versions(take) || `Recording on track ${state.track}`), now)) : h('span.grow.soft', {}, 'No take on the machine'), rec) };
   return { face: spools, keys: h('div.deck', {}, rec, rewind, play, stop, loopButton),
-    wave: h('div.multi', {}, h('div.row.soft.nums', {}, h('span.clock', {}, take ? now : '0:00.0', h('span.total', {}, ` / ${precise(total)}`)), take && takesButton(take), lanes.sizes), lanes.el, hint) };
+    wave: h('div.multi', {}, h('div.row.soft.nums', {}, h('span.clock', {}, take ? now : '0:00.0', h('span.total', {}, ` / ${precise(total)}`)), take && versions(take), lanes.sizes), lanes.el, hint) };
 }
 
 // Opens a take full screen, to zoom in, move markers, cut and crossfade.
@@ -925,10 +925,10 @@ function freeTrack(on) { let n = 2; while (on.has(n)) n++; return n; }
 const machineSize = (song, on) => { const used = Math.max(0, ...on.keys()); return Math.max(used, SIZES.find(n => n >= used && n >= (song?.tracks || prefs.tracks || 4)) || 24); };
 const peaksOf = (samples, rate) => { const peaks = [...loudest(samples, Math.floor(rate / 20))]; return resample(peaks, Math.min(400, peaks.length)); };
 // Record goes to the track that is picked. On an empty one it makes a layer, and on a full one another take of just that
-// track. With nothing but track 1 there is nothing to play along to, so that is a new take of the song.
+// track, with the others playing.
 function recordHere(take) {
-  const on = tracksOf(take), channel = on.get(state.track);
-  if (!take || (state.track === 1 && on.size === 1)) return record(state.song);
+  if (!take) return record(state.song);
+  const channel = tracksOf(take).get(state.track);
   return channel ? record(take.songId, take, channel) : record(take.songId, take, null, state.track);
 }
 function trackLanes(take, total, scrub, drop) {
@@ -941,7 +941,8 @@ function trackLanes(take, total, scrub, drop) {
     const number = h('button.number', { 'aria-label': channel ? `Track ${n}, ${name}` : `Track ${n}, empty`, onclick: () => pick(n) }, h('i'), h('b', {}, String(n)), channel && name !== `Track ${n}` && h('span', {}, name));
     const mute = channel && h('button.hush', { 'aria-label': `Mute ${name}`, 'aria-pressed': String(!!channel.muted), onclick: () => { channel.muted = !channel.muted; mute.setAttribute('aria-pressed', String(channel.muted)); row.classList.toggle('silent', channel.muted); mixChanged(take); } }, 'M');
     const edit = channel && h('button.cut', { 'aria-label': `Edit ${name}`, onclick: () => { pick(n); editFrom(edit, take, channel); } }, icon(SCISSORS));
-    const row = h(`div.lane${channel?.muted ? '.silent' : ''}`, { role: 'group', 'aria-label': `Track ${n}`, style: `--ink2:${TRACK_INKS[(n - 1) % 4]}` }, number, channel ? h('div.tape', {}, canvas) : h('button.tape.blank', { tabIndex: -1, 'aria-hidden': 'true', onclick: () => pick(n) }, words), edit, mute);
+    const all = channel && channelTakes(channel), takes = channel && h(`button.which${all.length > 1 ? '.many' : ''}`, { 'aria-label': `${name}, take ${letter(channel.number || 1)} of ${all.length}. Takes`, onclick: () => { pick(n); channelSheet(take, channel); } }, letter(channel.number || 1), h('i', {}, '▾'));
+    const row = h(`div.lane${channel?.muted ? '.silent' : ''}`, { role: 'group', 'aria-label': `Track ${n}`, style: `--ink2:${TRACK_INKS[(n - 1) % 4]}` }, number, takes, channel ? h('div.tape', {}, canvas) : h('button.tape.blank', { tabIndex: -1, 'aria-hidden': 'true', onclick: () => pick(n) }, words), edit, mute);
     row.mark = () => {
       const picked = state.track === n;
       row.classList.toggle('on', picked);
@@ -1017,7 +1018,7 @@ async function trackEdit(take, channel) {
       close: () => {
         active = false;
         app.inert = false;
-        if (made) { player?.load(); toast(`Saved as take ${letter(made[0])} of “${name}”. Take ${letter(made[1])} is kept in Mix.`); }
+        if (made) { player?.load(); toast(`Saved as take ${letter(made[0])} of “${name}”. Take ${letter(made[1])} is kept too.`); }
         render();
       } });
   } catch (error) { console.error(error); active = false; app.inert = false; toast('This track couldn’t be opened for editing.'); }
@@ -1076,6 +1077,8 @@ async function saveEdit(take, edit, replace) {
 }
 
 let redrawTakes = null;
+// Recordings of the whole song, from before each track kept its own takes, or brought in from a file. With one there is no choice.
+const versions = take => takesIn(take.songId).length > 1 && takesButton(take);
 const takesButton = take => h('button.takename', { 'aria-label': `${take.title}. Choose a take`, onclick: takesMenu }, h('span', {}, take.title), take.favorite && goldRecord(), h('i', {}, '▾'));
 function takesMenu() {
   const close = () => document.querySelector('.takelist')?.closest('dialog').close();
@@ -1172,7 +1175,7 @@ const mixPanel = (song, take) => {
   const channel = [take, ...layersOf(take)].find(c => c === state.channel);
   return [channel ? channelPage(take, channel) : mixer(take)];
 };
-const channelName = (take, channel) => channel === take ? channel.channelName || 'Original' : channel.name;
+const channelName = (take, channel) => channel === take ? channel.channelName || 'Track 1' : channel.name;
 const mixChanged = take => { saveTake(take); remember(take, 'the mix', 'mix'); player.load(); };
 
 // ---- Undo ----
@@ -1271,12 +1274,14 @@ function mixer(take) {
       h('button.channel.add', { 'aria-label': 'Record a layer', onclick: () => record(take.songId, take) }, h('b', {}, '+'), h('span', {}, 'Record a layer'), !layers.length && h('small', {}, 'Sing a harmony or add a part while this plays. Headphones in first.'))),
     h('div.channel.master', { role: 'group', 'aria-label': 'Master' }, (prefs.plus || finishing(take.finish)) && h(`button.send.finishing${finishing(take.finish) ? '.lit' : ''}`, { 'aria-label': `Finish the song, ${finishing(take.finish) ? 'on' : 'off'}`, onclick: () => { state.channel = 'master'; render(); scrollTo(0, 0); } }, h('i'), 'Finish'), column('Master volume', take.master ?? 1, v => { take.master = v; mixChanged(take); }, () => player.level), h('span.plate', {}, 'Master'))), status);
 }
+// The way back from one channel's effects. It stays above the tabs however far down the page is.
+const toMixer = () => h('button.tomixer', { onclick: () => { state.channel = null; render(); scrollTo(0, 0); } }, icon(TAB_ICONS.mix), 'Back to mixer');
 // The whole song at once: how it is mastered, and the machine it seems to have been played on.
 function masterPage(take) {
   const status = h('b.grow.finishtitle.mixing', { role: 'status' }, 'Finish the song'), units = finishUnits({ h, dial }, take, () => mixChanged(take), () => player.report);
   player.busy = on => { clearTimeout(player.slow); if (on) player.slow = setTimeout(() => { status.textContent = 'Working on it…'; }, 250); else status.textContent = 'Finish the song'; };
   player.mixed = units.show;
-  return h('div.desk', {}, h('div.track', {}, h('div.row', {}, h('button.accent', { onclick: () => { state.channel = null; render(); } }, '‹ Mixer'), status), units));
+  return h('div.desk', {}, h('div.track', {}, h('div.row', {}, status), units), toMixer());
 }
 // One channel to itself, for its effects, its name and its timing.
 function channelPage(take, channel) {
@@ -1309,9 +1314,9 @@ function channelPage(take, channel) {
       render();
     } }, 'Delete channel')].filter(Boolean);
   };
-  return h('div.desk', {}, h('div.track', {}, h('div.row', {}, h('button.accent', { onclick: () => { state.channel = null; render(); } }, '‹ Mixer'),
+  return h('div.desk', {}, h('div.track', {}, h('div.row', {},
     h('input.tapename.grow', { type: 'text', value: channelName(take, channel), 'aria-label': 'Channel name', onchange: e => { const name = e.target.value.trim(); if (layer) channel.name = name || 'Layer'; else channel.channelName = name; saveTake(take); } })),
-    rack({ h, fit, dial }, channel, state, () => mixChanged(take), more)));
+    rack({ h, fit, dial }, channel, state, () => mixChanged(take), more)), toMixer());
 }
 // Every take recorded on a channel. The one that is ticked plays, and the rest are kept.
 function channelSheet(take, channel) {
@@ -1326,7 +1331,8 @@ function channelSheet(take, channel) {
         draw();
       } }, icon(BIN))))),
     h('button.primary.another', { onclick: e => { e.target.closest('dialog').close(); record(take.songId, take, channel); } }, '●  Record another take'),
-    h('p.soft', {}, layersOf(take).length ? 'The other channels play while you record. Every take is kept, and you can switch between them even while it plays.' : 'Every take is kept, so you can try again and pick the best.'),
+    channel === take && h('button.accent', { onclick: e => { e.target.closest('dialog').close(); takeMenu(take); } }, 'Share, details and more'),
+    h('p.soft', {}, layersOf(take).length ? 'The other tracks play while you record. Every take is kept, and you can switch between them even while it plays.' : 'Every take is kept, so you can try again and pick the best.'),
   ], () => { if (!active) render(); });
 }
 const sectionChips = pick => h('div.chips', {}, Object.entries(SECTIONS).map(([kind, [label, color]]) => h('button', { style: `--c:${color}`, 'data-kind': kind, onclick: () => pick(kind) }, label)));
@@ -1498,7 +1504,7 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
       player?.load();
       showTab(home);
       if (reason) toast(reason);
-      else if (again && home === 'record') toast(`Take ${letter(number)}. The last one is kept in Mix.`);
+      else if (again && home === 'record') toast(`Take ${letter(number)}. Tap ${letter(number)}▾ for the others.`);
       return;
     }
     Object.assign(take, { duration: recording.seconds, peaks: resample(recording.peaks, Math.min(400, recording.peaks.length)), recording: false });
