@@ -6,7 +6,8 @@ import { Instrument, KEY_SIZES, SOUNDS, keybed } from './keys.js';
 import { ENDING, isSession, news, pack, unpack } from './trade.js';
 import { A4_RANGE, IN_TUNE, SIGNS, TUNINGS, Tuner, tunerFace } from './tuner.js';
 import { chartPDF, chartText } from './chart.js';
-import { listenForLyrics } from './lyrics.js';
+import { canListen, listenForLyrics } from './lyrics.js';
+import { changeChord, linesOf, matchHeard, moveTimes, placeChords, rowAt, sungRows, takeApart, timesFor } from './follow.js';
 import { loudest, renderEdit, renderHeld } from './edit.js';
 import { applyEffects, working } from './effects.js';
 import { fader, meter, rack } from './rack.js';
@@ -15,7 +16,7 @@ import { finishUnits } from './finish.js';
 import { lineUp } from './lineup.js';
 import { LOOKS, canMakeVideo, openVideo, sungLines } from './video.js';
 import { openStudio } from './studio.js';
-import { ALL_KEYS, commonChords, keyName, louder, mix, nextTitle, noteName, parseLyrics, resample, shiftKey, spans, stereoMix, toInt16, toMono, transposeSong, unweave, wavHeader, zip } from './music.js';
+import { ALL_KEYS, commonChords, keyName, louder, mix, nextTitle, noteName, parseChord, parseLyrics, prefersFlats, resample, shiftKey, spans, stereoMix, toInt16, toMono, transposeSong, unweave, wavHeader, zip } from './music.js';
 
 const SECTIONS = {
   intro: ['Intro', '#8a8172'], verse: ['Verse', '#3d8096'], pre: ['Pre', '#6b9a69'], chorus: ['Chorus', '#dd8a1c'],
@@ -75,8 +76,8 @@ function ask(title, { text, field, actions }) {
     dialog.showModal();
   });
 }
-function sheet(title, build, onClose) {
-  const body = h('div'), dialog = h('dialog', {}, h('h2', {}, title), body, h('div.actions', {}, h('button.primary', { onclick: () => dialog.close() }, 'Done')));
+function sheet(title, build, onClose, leave) {
+  const body = h('div'), dialog = h('dialog', {}, h('h2', {}, title), body, h('div.actions', {}, h(`button.${leave ? 'accent' : 'primary'}`, { onclick: () => dialog.close() }, leave || 'Done')));
   dialog.addEventListener('close', () => { dialog.remove(); onClose?.(); });
   const draw = () => body.replaceChildren(...[build(draw)].flat(3).filter(Boolean));
   document.body.append(dialog);
@@ -324,7 +325,7 @@ async function packSession(song, take, message) {
   const channels = [...tracksOf(take)], sounds = [];
   for (const [, c] of channels) sounds.push({ id: soundId(c), samples: await int16Of(soundId(c)) });
   const file = new File(pack({ trade: song.trade, from: prefs.name, message, song: { title: song.title, lyrics: song.lyrics, key: song.key, bpm: song.bpm, beats: song.beats, capo: song.capo },
-    take: take && { id: take.id, title: take.title, key: take.key, bpm: take.bpm, master: take.master, marks: take.marks,
+    take: take && { id: take.id, title: take.title, key: take.key, bpm: take.bpm, master: take.master, marks: take.marks, times: take.times,
       channels: channels.map(([track, c]) => ({ ...soundOf(c), sound: soundId(c), kin: [...new Set([...channelTakes(c).map(t => t.id), ...(c.kin || [])])], track, name: channelName(take, c), by: c.by || prefs.name, volume: c.volume, pan: c.pan, muted: c.muted, fx: c.fx })) } }, sounds),
   fileName(`${song.title}, from ${prefs.name}`) + ENDING, { type: 'application/octet-stream' });
   song.known = [...new Set([...(song.known || []), ...sounds.map(s => s.id)])];
@@ -488,7 +489,7 @@ async function makeBackup() {
 // on top.
 // Takes are in a menu, under the name of the one that is playing. With no session open, the start page shows.
 
-let active = false, player = null, writer = null, drawDeck = () => {}, drawMeters = () => {};
+let active = false, player = null, writer = null, drawDeck = () => {}, drawMeters = () => {}, drawFollow = () => {};
 const TABS = { sessions: 'Sessions', record: 'Record', keys: 'Keys', mix: 'Mix', lyrics: 'Lyrics', tuner: 'Tuner' };
 const TAB_ICONS = {
   // A box of reels.
@@ -524,7 +525,7 @@ function open(songId, takeId, { tab = ['mix', 'tuner', 'keys'].includes(state.ta
   scrollTo(0, 0);
 }
 function showTab(tab) {
-  if (tab !== 'lyrics') writer?.stop();
+  if (tab !== 'lyrics') { writer?.stop(); tapping = null; }
   if (tab !== state.tab) { state.editing = false; scrollTo(0, 0); }
   if (tab !== 'tuner') stopTuner();
   const before = state.tab;
@@ -545,11 +546,11 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 function render() {
   const song = findSong(state.song), take = findTake(state.take);
-  if (player?.take !== take) { player?.close(); player = take ? new Player(take, () => { drawDeck(); drawMeters(); }) : null; }
+  if (player?.take !== take) { player?.close(); player = take ? new Player(take, () => { drawDeck(); drawMeters(); drawFollow(); }) : null; }
   if (keys && !active && (!song || state.tab !== 'keys')) closeKeys();
   keys?.refresh();
   if (!song) { drawDeck = () => {}; app.replaceChildren(...startPage()); drawDeck(); return; }
-  drawMeters = () => {};
+  drawMeters = drawFollow = () => {};
   const tab = state.tab, deck = tab === 'tuner' ? null : tapeDeck(take, tab !== 'record');
   if (!deck) drawDeck = () => {};
   app.replaceChildren(...[
@@ -804,14 +805,181 @@ function dial(label, value, { min, max, step, home, format, turn, settle, always
 
 // ---- Song ----
 
-function lyricSheet(source) {
-  return h('div.sheet', {}, parseLyrics(source).map(line => {
+// onChord(index, n, button) is told which chord of which line was tapped, and onWords(index) which line.
+function lyricSheet(source, { onChord, onWords } = {}) {
+  return h('div.sheet', {}, parseLyrics(source).map((line, index) => {
+    let n = -1;
     if (line.blank) return h('br');
     if (line.heading) return h('h3', {}, line.heading);
     const chords = line.segments.some(s => s.chord);
-    return h('p', {}, line.segments.flatMap(({ chord, text }) => (text.match(/\S*\s*/g).filter(Boolean).length ? text.match(/\S*\s*/g).filter(Boolean) : [' '])
-      .map((word, i) => h('span.word', {}, chords && h('b', {}, i === 0 && chord ? chord + ' ' : ''), word))));
+    return h('p', { 'data-line': index, ...(onWords && { onclick: () => onWords(index) }) }, line.segments.flatMap(({ chord, text }) => (text.match(/\S*\s*/g).filter(Boolean).length ? text.match(/\S*\s*/g).filter(Boolean) : [' '])
+      .map((word, i) => h('span.word', {}, chords && (i === 0 && chord ? chordMark(chord, index, ++n, onChord) : h('b')), word))));
   }));
+}
+const chordMark = (chord, index, n, tap) => tap ? h('b', { role: 'button', tabIndex: 0, 'aria-label': `${chord}. Change this chord`, onclick: e => { e.stopPropagation(); tap(index, n, e.currentTarget); }, onkeydown: e => { if (e.key === 'Enter') tap(index, n, e.currentTarget); } }, chord + ' ') : h('b', {}, chord + ' ');
+
+// ---- Lyrics that follow the recording ----
+
+// Lights up the line being sung and keeps it in view. now() gives the time, or null while nothing plays. scroller: what scrolls.
+let touched = 0;
+for (const type of ['touchmove', 'wheel']) addEventListener(type, () => { touched = performance.now(); }, { passive: true });
+function follower(sheetEl, lyrics, saved, now) {
+  const rows = sungRows(lyrics), times = timesFor(rows, saved), els = rows.map(r => sheetEl.querySelector(`[data-line="${r.index}"]`));
+  let lit = -1;
+  return () => {
+    const time = now(), at = time === null ? -1 : rowAt(times, time);
+    sheetEl.classList.toggle('following', at >= 0);
+    if (at === lit) return;
+    els[lit]?.classList.remove('now');
+    els[lit = at]?.classList.add('now');
+    // Someone who is looking elsewhere on the page is left alone for a while.
+    if (at >= 0 && performance.now() - touched > 3000) els[at].scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  };
+}
+// Timing by hand: the recording plays, and a tap marks the start of each line. { take, rows, times }
+let tapping = null;
+const HAND = 0.12;
+function startTapping(song, take) {
+  const rows = sungRows(song.lyrics);
+  writer?.stop();
+  document.querySelector('.toast')?.remove();
+  tapping = { take, rows, times: [] };
+  player.setLoop(null);
+  player.seek(0);
+  player.audio.play().catch(() => {});
+  render();
+}
+async function stopTapping(keep) {
+  const { take, rows, times } = tapping;
+  tapping = null;
+  player?.audio.pause();
+  if (keep && times.length) {
+    take.times = times.map((time, i) => ({ text: rows[i].text, time }));
+    await saveTake(take);
+    player?.seek(0);
+    toast(times.length < rows.length ? `Saved as far as line ${times.length}. Press play to see it.` : 'Done. Press play, and the words will follow.');
+  }
+  render();
+}
+function tapBar() {
+  const next = h('b'), count = h('span'), back = h('button.accent', { onclick: () => {
+    const was = tapping.times.pop();
+    if (was !== undefined) player.seek(was - 3);
+    player.audio.play().catch(() => {});
+    show();
+  } }, 'Back one');
+  const show = () => {
+    const { rows, times } = tapping;
+    next.textContent = rows[times.length].text;
+    count.textContent = `Tap when you hear line ${times.length + 1} of ${rows.length}`;
+    back.disabled = !times.length;
+    document.querySelectorAll('.sheet .now').forEach(el => el.classList.remove('now'));
+    const el = document.querySelector(`.sheet [data-line="${rows[times.length].index}"]`);
+    el?.classList.add('now');
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
+  const mark = () => {
+    if (!tapping) return;
+    // Paused, so this tap only sets it going again.
+    if (player.audio.paused) { player.audio.play().catch(() => {}); return; }
+    // A finger lands a moment after the ear.
+    tapping.times.push(Math.max(0, player.time - HAND, (tapping.times.at(-1) ?? -1) + 0.05));
+    navigator.vibrate?.(8);
+    if (tapping.times.length === tapping.rows.length) stopTapping(true); else show();
+  };
+  const big = h('button.primary.tapline', { onpointerdown: e => { e.preventDefault(); mark(); }, onclick: e => { if (!e.detail) mark(); } }, count, next);
+  // The recording is over, so there is nothing left to tap to.
+  drawFollow = () => { if (tapping && player?.audio.ended) stopTapping(true); };
+  requestAnimationFrame(() => { if (tapping && big.isConnected) show(); });
+  return h('div.tapbar', {}, big, h('div.row', {}, h('button', { onclick: () => stopTapping(false) }, 'Cancel'), back, h('button.accent', { onclick: () => stopTapping(true) }, 'Save')));
+}
+
+// ---- Chords heard in the recording ----
+
+const spellChords = (chords, song) => { const key = shiftKey(song.key, -(song.capo || 0)), flats = !!key && prefersFlats(key); return chords.map(c => ({ time: c.time, name: noteName(c.root - (song.capo || 0), flats) + (c.minor ? 'm' : '') })); };
+function hearChords(samples, sampleRate, key) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker('listen-worker.js', { type: 'module' });
+    worker.onmessage = ({ data }) => { worker.terminate(); resolve(data); };
+    worker.onerror = e => { worker.terminate(); reject(new Error(e.message || 'Could not listen')); };
+    worker.postMessage({ samples, sampleRate, key, chords: true }, [samples.buffer]);
+  });
+}
+function chordsButton(song, take) {
+  const button = h('button.option', { onclick: () => {
+    if (!take.times?.length || !timesFor(sungRows(song.lyrics), take.times).some(t => t !== null)) return ask('Time the words first', { text: 'Songreel needs to know when each line starts, so the chords land above the right one. It takes one listen: tap as each line begins.', actions: [['Start tapping', true, 'primary']] }).then(go => { if (go && player) startTapping(song, take); });
+    const on = tracksOf(take);
+    if (on.size < 2) return findChords(song, take, take);
+    dropDown(button, [...on].map(([n, c]) => [n, channelName(take, c), n === 1 ? 'Pick the guitar or piano, without singing if you can' : '']), null, n => findChords(song, take, on.get(n)));
+  } }, 'Smart Chords');
+  return button;
+}
+async function findChords(song, take, channel) {
+  player?.audio.pause();
+  const had = parseLyrics(song.lyrics).some(l => l.segments?.some(s => s.chord));
+  toast('Listening for chords…');
+  let found;
+  try { found = await hearChords(await samplesOf(channel), channel.sampleRate, song.key); } catch (error) { console.error(error); toast('That track couldn’t be listened to. Try again.'); return; }
+  document.querySelector('.toast')?.remove();
+  if (!found.chords.length || found.sure < 0.6) { ask('No clear chords there', { text: 'Songreel couldn’t pick chords out of that track. It works best on a guitar or piano with no singing on it.', actions: [] }); return; }
+  if (findSong(song.id) !== song || state.song !== song.id || active) return;
+  const rows = sungRows(song.lyrics), heard = spellChords(found.chords, song).map(c => ({ ...c, time: c.time + (channel.offset || 0) }));
+  const made = placeChords(song.lyrics, rows, timesFor(rows, take.times), heard, fullLength(take));
+  const use = e => { const was = song.lyrics; song.lyrics = made; saveLyrics(song); e.target.closest('dialog').close(); render(); undoBar('Chords added. Tap one to change it.', () => { song.lyrics = was; saveLyrics(song); render(); }); };
+  sheet('Smart Chords', () => [h('p.soft', {}, `${had ? 'These would take the place of the chords on your timed lines. ' : ''}${found.sure < 0.74 ? 'Some of these are guesses, so give them a listen.' : 'Play along and check them.'} Once they’re in, tap any chord to change it.`), lyricSheet(made),
+    h('button.primary.another', { onclick: use }, 'Use these chords')], null, 'Not now');
+}
+// A message with a way back.
+function undoBar(message, back) { toast(message); document.querySelector('.toast').append(h('button', { onclick: () => { document.querySelector('.toast')?.remove(); back(); } }, 'Undo')); }
+function chordMenu(song, index, n, button) {
+  const now = takeApart(song.lyrics.split('\n')[index]).chords[n]?.name;
+  const change = to => { dialog.close(); const was = song.lyrics; song.lyrics = changeChord(was, index, n, to); if (song.lyrics !== was) { saveLyrics(song); render(); } };
+  const field = h('input', { type: 'text', value: now, maxLength: 12, 'aria-label': 'Chord', autocapitalize: 'characters', autocomplete: 'off', enterKeyHint: 'done', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); typed(); } } });
+  const typed = () => { const name = field.value.trim(); if (!parseChord(name)) { toast('That isn’t a chord. Try Am, G7 or D/F#.'); return; } change({ name }); };
+  const root = /^[A-G][#b♯♭]?/.exec(now)?.[0] || 'C', kinds = ['', 'm', '7', 'm7', 'maj7', 'sus4'].map(k => root + k);
+  const common = commonChords(shiftKey(song.key, -(song.capo || 0)) || { tonic: 0, minor: false }), pick = name => h('button', { 'aria-pressed': String(name === now), onclick: () => change({ name }) }, name);
+  const dialog = dropFrom(button, h('div.naming', {}, h('div.parts', {}, [...new Set([...kinds, ...common])].map(pick)),
+    h('div.row.chordtype', {}, field, h('button.accent', { onclick: typed }, 'Set')),
+    h('div.parts', {}, h('button', { onclick: () => change({ by: -1 }) }, '◀ Word before'), h('button', { onclick: () => change({ by: 1 }) }, 'Word after ▶'), h('button.danger', { onclick: () => change(null) }, 'Remove'))));
+}
+
+// ---- Words written down while recording ----
+
+// Dictation alongside a recording, which not every phone allows, so it is off until someone asks for it.
+function writeAlong(recording, show) {
+  const heard = [], wordsOf = text => text.split(/\s+/).filter(Boolean);
+  let seen = [], over, problem = '';
+  const ended = new Promise(r => { over = r; });
+  // Words show up about half a second after they were sung.
+  const note = text => { for (let n = wordsOf(text).length; seen.length < n;) seen.push(Math.max(0, recording.seconds - 0.5)); };
+  const listening = listenForLyrics({ patient: true,
+    onPartial: text => { note(text); if (text) show(text); },
+    onLine: text => { note(text); wordsOf(text).forEach((word, i) => heard.push({ word, time: seen[i] })); seen = []; show(text); },
+    onEnd: reason => { problem = reason; over(); } });
+  return { heard, get problem() { return problem; }, abandon() { listening?.abandon(); },
+    async stop() { listening?.stop(); if (listening) await Promise.race([ended, new Promise(r => setTimeout(r, 1500))]); listening?.abandon(); return heard; } };
+}
+// Puts what was heard to use: as the lyrics if there are none yet, and otherwise as the timings of the ones there are.
+function useHeard(song, take, heard) {
+  if (!heard.length) return 'No words were heard this time.';
+  if (!song.lyrics.trim()) {
+    const lines = linesOf(heard);
+    song.lyrics = lines.map(l => l.text).join('\n') + '\n';
+    take.times = lines;
+    saveLyrics(song);
+    return 'Your words are on the Lyrics page. Check them, then press play.';
+  }
+  if (take.times?.length) return '';
+  const times = matchHeard(sungRows(song.lyrics), heard);
+  if (!times) return 'What was sung didn’t match your lyrics, so they were left alone.';
+  take.times = times;
+  return 'Your lyrics will follow this recording.';
+}
+const DEAF = 'Your phone can’t write words down while it records, so that is switched off again. Recording works as before.';
+function singSwitch() {
+  if (!canListen()) return null;
+  return h('label.row.singalong', {}, h('span.grow', {}, h('b', {}, 'Write my words while I record'), h('span.soft', {}, 'A trial. Not every phone can do both at once, so test it on something short. Your singing goes to Apple or Google to be written down.')),
+    h('input', { type: 'checkbox', checked: !!prefs.singWrite, onchange: e => { prefs.singWrite = e.target.checked; savePrefs(); } }));
 }
 // Someone may have deleted it while the last words were still being saved.
 const saveLyrics = song => { if (findSong(song.id)) saveSong(song); };
@@ -819,9 +987,23 @@ const nameButton = song => UNTITLED.test(song.title) && h('button.accent', { onc
   const title = await ask('Name this session', { field: '', actions: [['Save', true]] });
   if (title) { song.title = title; saveSong(song); render(); }
 } }, 'Name this session');
+function followTools(song, take) {
+  if (!take || tapping || !sungRows(song.lyrics).length) return null;
+  const timed = timesFor(sungRows(song.lyrics), take.times).filter(t => t !== null).length;
+  return h('div.chips.followtools', {}, h('button.option', { onclick: () => startTapping(song, take) }, timed ? 'Time the words again' : 'Follow along'), chordsButton(song, take));
+}
+function followSheet(song, take) {
+  const rows = sungRows(song.lyrics), times = timesFor(rows, take?.times);
+  const el = lyricSheet(song.lyrics, tapping ? {} : { onChord: (index, n, button) => chordMenu(song, index, n, button),
+    // Tapping a line plays from there.
+    onWords: index => { const time = times[rows.findIndex(r => r.index === index)]; if (time != null && player) { touched = 0; player.seek(Math.max(0, time - 0.2)); player.audio.play().catch(() => {}); } } });
+  if (take?.times?.length && !tapping) drawFollow = follower(el, song.lyrics, take.times, () => player && (player.time > 0 || !player.audio.paused) ? player.time : null);
+  return el;
+}
 function lyricsPanel(song, take) {
+  if (tapping && tapping.take !== take) tapping = null;
   const flip = h('button.accent', { onclick: () => { if (state.editing) saveLyrics(song); state.editing = !state.editing; render(); } }, state.editing ? 'Done' : 'Edit');
-  if (!state.editing) return [h('div.row.loose', {}, songFacts(song), nameButton(song)), lyricMic(song), song.lyrics.trim() ? [h('div.row.head', {}, h('h2.grow', {}, 'Lyrics'), shareButton(() => shareSheet(take, song)), flip), lyricSheet(song.lyrics)]
+  if (!state.editing) return [h('div.row.loose', {}, songFacts(song), nameButton(song)), tapping ? null : [lyricMic(song), singSwitch()], song.lyrics.trim() ? [h('div.row.head', {}, h('h2.grow', {}, 'Lyrics'), !tapping && [shareButton(() => shareSheet(take, song)), flip]), followTools(song, take), followSheet(song, take), tapping && tapBar()]
     : h('div.empty', {}, h('b', {}, 'No lyrics yet'), h('p', {}, 'Write words, and drop chords in as you go.'), h('br'), h('button.primary', { onclick: () => { state.editing = true; render(); document.querySelector('textarea.lyrics').focus(); } }, 'Start writing'))].filter(Boolean);
   let timer;
   const box = h('textarea.lyrics', { value: song.lyrics, placeholder: '[Verse]\n[Am]Words with [F]chords in brackets', 'aria-label': 'Lyrics', autocapitalize: 'sentences',
@@ -1205,7 +1387,7 @@ async function saveEdit(take, edit, replace) {
   let title = take.title;
   for (let n = 1; !replace && takesIn(take.songId).some(t => t.title === title); n++) title = `${take.title} edit${n > 1 ? ` ${n}` : ''}`;
   const peaks = [...loudest(base.samples, Math.floor(take.sampleRate / 20))], duration = base.samples.length / take.sampleRate;
-  const made = { ...take, id: base.id, sound: undefined, offset: 0, others: await others(take), title, layers, duration, marks: edit.marks, peaks: resample(peaks, Math.min(400, peaks.length)), ...(replace ? {} : { created: Date.now(), favorite: false }) };
+  const made = { ...take, id: base.id, sound: undefined, offset: 0, others: await others(take), title, layers, duration, marks: edit.marks, times: moveTimes(take.times, edit), peaks: resample(peaks, Math.min(400, peaks.length)), ...(replace ? {} : { created: Date.now(), favorite: false }) };
   await db.storeEdit(made, sounds, replace && [take.id, ...soundsOf(take)]);
   state.takes = [...state.takes.filter(t => !replace || t !== take), made];
   return made;
@@ -1625,6 +1807,7 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
     if (how === 'check') return soundCheck({ label: 'Record the layer', act: () => record(songId, over, again, track) });
   }
   stopTuner();
+  if (tapping) { tapping = null; render(); }
   if (state.tab === 'tuner') { state.tab = 'record'; render(); }
   active = true;
   scrollTo(0, 0);
@@ -1639,7 +1822,7 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
   const layer = again ? { id: take.id, number, made: Date.now(), offset: 0, duration: 0, sampleRate: 48000, recording: true } : over && { id: take.id, name: findSong(songId)?.names?.[track] || (played ? partName(over, track, played.name) : `Track ${track}`), track, offset: 0, volume: 1, duration: 0, sampleRate: 48000, recording: true };
   const behind = alone ? null : again ? await wavOf(over, { without: again }).catch(() => player?.blob) : over && player?.blob;
   const recording = new Recording(take.id, click, reason => finish(reason), behind, { played, volume: played ? 1 : prefs.backing, natural: prefs.natural, lag: prefs.lag });
-  let lock = null, frame = 0, ending = false;
+  let lock = null, frame = 0, ending = false, sung = null, deaf = false;
 
   const time = h('div.time.nums', {}, '0:00.0'), wave = h('canvas.grow', { style: 'height:56px;width:0' }), warn = h('p.soft.warn', { style: 'text-align:center' }), using = h('p.soft.using'), sign = h('div.sign', { 'aria-hidden': 'true' }, 'Recording');
   const beats = click && h('div.beats', { 'aria-hidden': 'true' }, Array.from({ length: click.beats }, () => h('i')));
@@ -1658,11 +1841,14 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
   const idle = (icon, label) => key(icon, label, { disabled: true, 'aria-hidden': 'true' });
   const backing = behind && !played && h('div.card.pad', {}, h('p.phones', {}, h('b', {}, 'Headphones in?'), ' Without them, the first take leaks into this one.'),
     h('label.row', {}, 'Backing volume', h('input', { type: 'range', min: 0, max: 3, step: 0.1, value: prefs.backing, oninput: e => { prefs.backing = +e.target.value; recording.setBacking(prefs.backing); savePrefs(); } })));
+  const writing = !played && song && prefs.singWrite && canListen(), caught = h('p.partial.serif', { role: 'status' });
+  const sheetEl = song?.lyrics.trim() && lyricSheet(song.lyrics), words = sheetEl || h('div.gap', {}, writing && caught);
+  const followNow = sheetEl && over?.times?.length ? follower(sheetEl, song.lyrics, over.times, () => recording.downbeat && recording.now >= recording.downbeat ? recording.seconds : null) : () => {};
   // Laid over the main screen with the machine in exactly the same place, so nothing seems to move.
   const screen = h(`div.recorder${played ? '.keyed' : ''}`, { role: 'dialog', 'aria-label': 'Recording' },
     h('div.top', {}, h('button.accent', { onclick: discard }, 'Discard'), h('span.songname.serif', {}, h('span', {}, again ? `${channelName(over, again)}, take ${number}` : over ? `Track ${track}` : song?.title || 'New take')), h('span', { style: 'width:64px' })),
     h('div.machine.face', {}, spools), h('div.machine.base', {}, h('div.deck', {}, lamp, idle('rewind', 'Rewind'), idle('play', 'Play'), !played && stop, idle('loop', 'Loop'))),
-    sign, played && h('div.stopper', {}, stop), h('div.row.live', {}, time, wave), using, beats, warn, over ? backing || '' : chips, song?.lyrics.trim() ? lyricSheet(song.lyrics) : h('div.gap'), top);
+    sign, played && h('div.stopper', {}, stop), h('div.row.live', {}, time, wave), using, beats, warn, over ? backing || '' : chips, words, top);
   document.body.append(screen);
 
   function draw() {
@@ -1683,12 +1869,16 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
     });
     const mic = recording.mic?.stream, name = played ? '' : mic ? micName(mic) + (isWanted(mic) ? '' : ' (your phone chose this one)') : '';
     if (using.textContent !== name) using.textContent = name;
-    warn.textContent = recording.level > 0.98 ? 'Too loud. Move the phone back a little.' : '';
+    followNow();
+    // Some phones hand the microphone over to the dictation, which would leave the recording silent.
+    if (sung && !deaf && recording.seconds > 2.5 && Math.max(...recording.peaks.slice(-40)) < 0.00005) { deaf = true; sung.abandon(); prefs.singWrite = false; savePrefs(); }
+    warn.textContent = deaf ? 'No sound is coming in. Tap From the top to start again.' : recording.level > 0.98 ? 'Too loud. Move the phone back a little.' : '';
     frame = requestAnimationFrame(draw);
   }
   function close() {
     active = false;
     cancelAnimationFrame(frame);
+    sung?.abandon();
     lock?.release().catch(() => {});
     document.removeEventListener('visibilitychange', returned);
     screen.remove();
@@ -1733,6 +1923,9 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
     stop.disabled = true;
     document.querySelectorAll('dialog').forEach(d => d.close());
     await recording.stop();
+    const heard = sung && !deaf ? await sung.stop() : [];
+    // Cut short while both were listening: the likeliest cause is the two of them together.
+    if (sung && (deaf || /taken away|interrupted/.test(reason))) { prefs.singWrite = false; savePrefs(); reason = reason ? `${reason} ${DEAF}` : DEAF; }
     close();
     if (recording.seconds < 0.1) { await dropAudio(); toast(reason || 'Nothing was recorded.'); return; }
     if (over) {
@@ -1744,17 +1937,19 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
         chooseTake(over, again, layer.id);
         again.muted = false;
       }
+      const told = sung && !reason && useHeard(song, over, heard);
       await saveTake(over);
       await raise(over, again || layer).catch(console.error);
       remember(over, again ? `take ${number} of ${channelName(over, again)}` : layer.name);
       player?.load();
       showTab(home);
-      if (reason) toast(reason);
+      if (reason || told) toast(reason || told);
       else if (again && home !== 'mix') toast(`Recorded as take ${number}. The others are kept.`);
       return;
     }
     Object.assign(take, { duration: recording.seconds, peaks: resample(recording.peaks, Math.min(400, recording.peaks.length)), recording: false });
     take.marks = take.marks.filter(m => m.time < take.duration);
+    const told = sung && !reason && useHeard(song, take, heard);
     await saveTake(take);
     await raise(take, take).catch(console.error);
     state.takes.push(take);
@@ -1765,7 +1960,7 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
     if (song && !song.bpm && click) { song.bpm = click.bpm; saveSong(song); }
     listen(take);
     open(songId, take.id, { tab: ['lyrics', 'keys'].includes(state.tab) ? state.tab : 'record' });
-    if (reason) toast(reason);
+    if (reason || told) toast(reason || told);
     navigator.storage?.persist?.();
   }
 
@@ -1782,6 +1977,7 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
     } else await db.put('takes', { ...take, recording: true });
     take.recording = true;
     stop.disabled = top.disabled = false;
+    if (writing) sung = writeAlong(recording, text => { caught.textContent = text; });
     document.addEventListener('visibilitychange', returned);
     draw();
     lock = await navigator.wakeLock?.request('screen').catch(() => null);

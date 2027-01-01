@@ -106,6 +106,7 @@ export function unpack(bytes, kinds) {
     song: { title: words(song.title, 120).trim() || 'Session', lyrics: words(song.lyrics, 50000), key: key(song.key), bpm: bpm(song.bpm), beats, capo: Math.round(number(song.capo, 0, 11, 0)) },
     take: take && isId(take.id) ? { id: take.id, title: words(take.title, 120) || 'Take 1', key: key(take.key), bpm: bpm(take.bpm), beats, master: number(take.master, 0, 4, 1),
       marks: (Array.isArray(take.marks) ? take.marks : []).slice(0, 200).filter(m => kinds.includes(m?.kind) && Number.isFinite(m.time) && m.time >= 0).map(m => ({ id: isId(m.id) ? m.id : crypto.randomUUID(), kind: m.kind, time: m.time })),
+      times: (Array.isArray(take.times) ? take.times : []).slice(0, 1000).filter(t => t && typeof t.text === 'string' && Number.isFinite(t.time) && t.time >= 0).map(t => ({ text: words(t.text, 500), time: t.time })),
       channels: (Array.isArray(take.channels) ? take.channels : []).slice(0, 24).map(c => channel(c, sounds)) } : null };
 }
 

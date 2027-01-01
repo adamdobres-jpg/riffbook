@@ -63,7 +63,7 @@ export function transposeSong(song, by) {
 
 // ---- Listening ----
 
-function makeFFT(size) {
+export function makeFFT(size) {
   const cos = new Float32Array(size / 2), sin = new Float32Array(size / 2), window = new Float32Array(size);
   for (let i = 0; i < size / 2; i++) { cos[i] = Math.cos(2 * Math.PI * i / size); sin[i] = -Math.sin(2 * Math.PI * i / size); }
   for (let i = 0; i < size; i++) window[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / size);
@@ -89,7 +89,7 @@ function makeFFT(size) {
   };
 }
 
-function decimate(samples, from, target) {
+export function decimate(samples, from, target) {
   const factor = Math.max(1, Math.floor(from / target));
   if (factor === 1) return [samples, from];
   const out = new Float32Array(Math.floor(samples.length / factor));
