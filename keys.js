@@ -1,5 +1,4 @@
-// A keyboard to play on the screen, with a piano, a bass and an organ. The sounds are worked out here, so there is nothing to
-// download and nobody else's recordings in anyone's song.
+// A keyboard to play on the screen, with a piano, a bass and an organ.
 
 export const SOUNDS = {
   piano: { label: 'Piano', name: 'Piano', from: 60, low: 24, high: 96, extra: 'Sustain' },
@@ -40,42 +39,144 @@ export function strike(kind, midi, rate) {
   return out;
 }
 
-// The organ's nine drawbars, as overtones of the note an octave down: how far each is pulled, out of 8.
-const BARS = [[1, 8], [3, 7], [2, 8], [4, 5], [6, 2], [8, 2], [10, 0], [12, 0], [16, 2]];
+// Real recordings: a Yamaha concert grand and an electric bass, each played softly, firmly and hard. See sounds/CREDITS.txt. They
+// are fetched the first time the instrument is opened and kept for offline. Until they are here, the sounds above stand in.
+export const TAPES = { piano: Array.from({ length: 30 }, (_, i) => 21 + i * 3), bass: [24, 26, 29, 32, 35, 38, 41, 44, 47, 50, 53, 56, 59, 62, 65, 68] };
+// The ends of a real piano are tuned wide, which would rub against a guitar. This brings them most of the way in, in cents.
+const TRUE = { piano: { 21: 17, 24: 16, 27: 9, 30: 5, 36: 5, 39: 5, 90: -7, 93: -7, 96: -15, 99: -11, 102: -21, 105: -31, 108: -90 }, bass: { 24: -14, 29: 9, 32: 12, 35: -5 } };
+const nearest = (list, midi) => list.reduce((best, n) => Math.abs(n - midi) < Math.abs(best - midi) ? n : best);
+const touchOf = loud => loud < 0.62 ? 0 : loud < 0.86 ? 1 : 2;
+
+// The organ works as a Hammond does. Ninety-one wheels never stop turning, and a key only joins nine of them to the wire, each
+// through a contact of its own. That is where its click comes from, and why notes that share a wheel blend. How far each drawbar
+// is pulled, out of 8, and how far it sounds from the key:
+const BARS = [[-12, 8], [7, 8], [0, 8], [12, 4], [19, 2], [24, 0], [28, 0], [31, 0], [36, 3]];
+const LOW = 24, HIGH = 114;
+// The gears are not quite in tune, which is part of the sound.
+const GEARS = [85 / 104, 71 / 82, 67 / 73, 105 / 108, 103 / 100, 84 / 77, 74 / 64, 98 / 80, 96 / 74, 88 / 64, 67 / 46, 108 / 70];
+const wheelHertz = midi => 40 * GEARS[midi % 12] * 2 ** (Math.floor(midi / 12) - 2);
+
+class Organ {
+  constructor(context, out) {
+    Object.assign(this, { context, wheels: new Map(), a4: 440, playing: 0 });
+    const gain = v => { const g = context.createGain(); g.gain.value = v; return g; };
+    const filter = (type, hz, q = 0.707, db = 0) => { const f = context.createBiquadFilter(); f.type = type; f.frequency.value = hz; f.Q.value = q; f.gain.value = db; return f; };
+    const turn = hz => { const o = context.createOscillator(); o.frequency.value = hz; o.start(); return o; };
+    const chain = (...nodes) => { nodes.reduce((a, b) => (a.connect(b), b)); return nodes.at(-1); };
+    this.in = gain(1);
+    // The chorus: the sound beside a copy of itself whose pitch wavers.
+    const scan = context.createDelay(0.01), wire = gain(1);
+    scan.delayTime.value = 0.0012;
+    chain(turn(6.9), gain(0.00042), scan.delayTime);
+    chain(this.in, gain(0.62), wire); chain(this.in, scan, gain(0.5), wire);
+    // The valve amplifier, which grows warmer as more is played.
+    const valve = context.createWaveShaper(), bias = 0.16;
+    valve.curve = Float32Array.from({ length: 2049 }, (_, i) => { const x = (i / 1024 - 1) * 2.1; return (Math.tanh(x + bias) - Math.tanh(bias)) * 0.8; });
+    valve.oversample = '4x';
+    const amp = chain(wire, filter('highpass', 38), valve, filter('highpass', 30), filter('peaking', 190, 0.8, 2), filter('lowpass', 6200, 0.6));
+    // The spinning speaker: a horn for the highs, a drum for the lows. As each comes round it is nearer, so louder, brighter and a
+    // touch sharp, then falls away. The horn is also heard off the back wall, half a turn behind.
+    const mouth = gain(1), horn = turn(0.8), drum = turn(0.68);
+    const high = chain(amp, filter('highpass', 800), filter('highpass', 800), filter('peaking', 2300, 0.9, 5)), low = chain(amp, filter('lowpass', 800), filter('lowpass', 800));
+    const pass = (from, rotor, { wait, bend, loud, swell, dull, bright }) => {
+      const delay = context.createDelay(0.05), level = gain(loud), tone = filter('lowpass', dull, 0.5);
+      delay.delayTime.value = wait;
+      chain(rotor, gain(-bend), delay.delayTime); chain(rotor, gain(swell), level.gain); chain(rotor, gain(bright), tone.frequency);
+      chain(from, delay, tone, level, mouth);
+    };
+    pass(high, horn, { wait: 0.002, bend: 0.0005, loud: 0.62, swell: 0.3, dull: 4200, bright: 2200 });
+    pass(high, horn, { wait: 0.0083, bend: -0.0004, loud: 0.26, swell: -0.14, dull: 3000, bright: -1000 });
+    pass(low, drum, { wait: 0.002, bend: 0.00022, loud: 0.85, swell: 0.17, dull: 1200, bright: 150 });
+    // A little of the room it stands in.
+    const room = context.createConvolver(), size = Math.round(context.sampleRate * 0.5), walls = context.createBuffer(1, size, context.sampleRate), wall = walls.getChannelData(0);
+    for (let i = 0, soft = 0; i < size; i++) { soft += (Math.random() * 2 - 1 - soft) * 0.35; wall[i] = i < context.sampleRate * 0.006 ? 0 : soft * Math.exp(-i / (context.sampleRate * 0.09)); }
+    room.buffer = walls;
+    chain(mouth, gain(0.95), out); chain(mouth, room, gain(0.22), out);
+    // Each takes its own time to get going and to slow down. The drum is the heavier.
+    this.rotors = [[horn, 0.8, 6.8, 0.3, 0.55], [drum, 0.68, 5.8, 1.4, 1.1]];
+  }
+  setSpin(on) { for (const [rotor, slow, fast, up, down] of this.rotors) { rotor.frequency.cancelScheduledValues(0); rotor.frequency.setTargetAtTime(on ? fast : slow, this.context.currentTime, on ? up : down); } }
+  tune(a4) { this.a4 = a4; for (const [midi, wheel] of this.wheels) wheel.frequency.value = wheelHertz(midi) * a4 / 440; }
+  wheel(midi) {
+    while (midi > HIGH) midi -= 12;
+    while (midi < LOW) midi += 12;
+    if (!this.wheels.has(midi)) { const o = this.context.createOscillator(); o.frequency.value = wheelHertz(midi) * this.a4 / 440; o.start(); this.wheels.set(midi, o); }
+    return this.wheels.get(midi);
+  }
+  on(midi) {
+    const { context } = this, now = context.currentTime, level = context.createGain(), taps = [];
+    const tap = semis => { const wheel = this.wheel(midi + semis), contact = context.createGain(); contact.gain.value = 0; wheel.connect(contact).connect(level); taps.push([wheel, contact]); return contact.gain; };
+    for (const [semis, pulled] of BARS) if (pulled) {
+      // No two contacts close at quite the same moment.
+      const at = now + Math.random() * 0.005, part = tap(semis);
+      part.setValueAtTime(0, at); part.linearRampToValueAtTime(0.05 * 10 ** ((pulled - 8) * 3 / 20), at + 0.0006);
+    }
+    // Percussion: a quick ping on the first note of a phrase, and not again until every key is up.
+    if (!this.playing) { const ping = tap(19); ping.setValueAtTime(0, now); ping.linearRampToValueAtTime(0.06, now + 0.001); ping.setTargetAtTime(0, now + 0.001, 0.11); }
+    level.connect(this.in);
+    this.playing++;
+    return { level, stop: () => {
+      this.playing--;
+      level.gain.setTargetAtTime(0, context.currentTime, 0.003);
+      setTimeout(() => { for (const [wheel, contact] of taps) wheel.disconnect(contact); level.disconnect(); }, 120);
+    } };
+  }
+}
 
 export class Instrument {
   constructor(context) {
-    Object.assign(this, { context, kind: 'piano', held: new Map(), made: new Map(), sustain: false, spin: false, a4: 440 });
+    Object.assign(this, { context, kind: 'piano', held: new Map(), made: new Map(), tapes: new Map(), asked: new Map(), sustain: false, spin: false, tuned: 440 });
+    // Clean until it is very loud, and then it rounds off instead of breaking up.
     const clip = context.createWaveShaper();
-    clip.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh((i / 512 - 1) * 1.15) / Math.tanh(1.15) * 0.97);
+    clip.curve = Float32Array.from({ length: 4097 }, (_, i) => { const x = (i / 2048 - 1) * 2, a = Math.abs(x); return Math.sign(x) * (a < 0.6 ? a : 0.6 + 0.37 * Math.tanh((a - 0.6) / 0.37)); });
     this.out = clip;
     this.in = context.createGain();
+    // The curve above reaches twice as far as full volume.
     this.in.gain.value = 0.5;
     this.in.connect(clip).connect(context.destination);
-    // The organ goes round a spinning speaker: a horn for the highs and a slower drum for the lows. Each comes nearer and goes
-    // away again, so its sound swells and bends.
-    this.cabinet = context.createGain();
-    this.rotors = [['highpass', 1, 0.00042, 0.26], ['lowpass', 0.86, 0.0009, 0.14]].map(([type, pace, bend, swell]) => {
-      const split = context.createBiquadFilter(), delay = context.createDelay(0.02), level = context.createGain(), turn = context.createOscillator(), bends = context.createGain(), swells = context.createGain();
-      split.type = type; split.frequency.value = 800; split.Q.value = 0.5; delay.delayTime.value = 0.004; level.gain.value = 0.8; bends.gain.value = bend; swells.gain.value = swell;
-      turn.frequency.value = 0.75 * pace;
-      turn.connect(bends).connect(delay.delayTime); turn.connect(swells).connect(level.gain);
-      this.cabinet.connect(split).connect(delay).connect(level).connect(this.in);
-      turn.start();
-      return { turn, pace };
-    });
-    const real = new Float32Array(17), imag = new Float32Array(17);
-    for (const [n, pulled] of BARS) imag[n] = pulled / 8;
-    this.wave = context.createPeriodicWave(real, imag, { disableNormalization: true });
   }
-  // Works a note out ahead of time, so that it is there the moment it is played.
+  get organ() { if (!this.hammond) { this.hammond = new Organ(this.context, this.in); this.hammond.tune(this.a4); this.hammond.setSpin(this.spin); } return this.hammond; }
+  get a4() { return this.tuned; }
+  set a4(a4) { if (a4 !== this.tuned) { this.tuned = a4; this.hammond?.tune(a4); } }
+  // Gets the recordings for these notes, and then the rest of the instrument's to have offline. Gives back whether they all came.
+  async load(midis, kind = this.kind) {
+    const list = TAPES[kind];
+    if (!list) return true;
+    const near = [...new Set(midis.map(m => nearest(list, m)))], want = [1, 2, 0].flatMap(touch => near.map(n => [n, touch]));
+    const some = async () => { let all = true; for (let next; next = want.shift();) all = await this.tape(kind, ...next) && all; return all; };
+    return (await Promise.all(Array.from({ length: 6 }, some))).every(Boolean);
+  }
+  tape(kind, note, touch) {
+    const name = `${kind}/${note}-${touch}`;
+    if (!this.asked.has(name)) this.asked.set(name, (async () => {
+      try {
+        const answer = await fetch(new URL(`sounds/${name}.mp3`, import.meta.url));
+        if (!answer.ok) throw new Error(`${name}: ${answer.status}`);
+        const bytes = await answer.arrayBuffer(), buffer = await new Promise((done, failed) => { this.context.decodeAudioData(bytes, done, failed)?.catch?.(failed); });
+        // Some phones leave a moment of silence at the front, which would make every note late.
+        const samples = buffer.getChannelData(0);
+        let top = 0, start = 0;
+        for (const v of samples) top = Math.max(top, Math.abs(v));
+        while (start < samples.length && Math.abs(samples[start]) < top * 0.03) start++;
+        this.tapes.set(name, { buffer, from: Math.max(0, start / buffer.sampleRate - 0.003), note, off: TRUE[kind][note] });
+        return true;
+      } catch (error) { console.warn('A sound did not arrive', error); this.asked.delete(name); return false; }
+    })());
+    return this.asked.get(name);
+  }
+  // The recording to play a note from: the right touch if it is here, or else the closest one that is.
+  find(midi, loud) {
+    const touch = touchOf(loud), list = TAPES[this.kind];
+    for (const near of [...list].sort((a, b) => Math.abs(a - midi) - Math.abs(b - midi)).slice(0, 4)) for (const t of [touch, 1, 2, 0]) { const tape = this.tapes.get(`${this.kind}/${near}-${t}`); if (tape) return tape; }
+    return null;
+  }
+  // Works a stand-in out, for when the recordings can't be had.
   ready(midi, kind = this.kind) {
-    if (kind === 'organ') return null;
     const key = `${kind} ${midi}`;
     if (!this.made.has(key)) {
       const samples = strike(kind, midi, this.context.sampleRate), buffer = this.context.createBuffer(1, samples.length, this.context.sampleRate);
       buffer.getChannelData(0).set(samples);
-      this.made.set(key, buffer);
+      this.made.set(key, { buffer, from: 0, note: midi });
     }
     return this.made.get(key);
   }
@@ -83,26 +184,15 @@ export class Instrument {
   on(midi, loud = 0.8) {
     if (this.context.state !== 'running') this.context.resume();
     this.stop(midi, 0.03);
-    const { context } = this, now = context.currentTime, level = context.createGain();
-    let source;
-    if (this.kind === 'organ') {
-      source = context.createOscillator();
-      source.setPeriodicWave(this.wave);
-      source.frequency.value = hertz(midi - 12) * this.a4 / 440;
-      level.gain.setValueAtTime(0, now); level.gain.linearRampToValueAtTime(0.13, now + 0.004);
-      source.connect(level).connect(this.cabinet);
-      source.start(now);
-    } else {
-      source = context.createBufferSource();
-      source.buffer = this.ready(midi);
-      source.playbackRate.value = this.a4 / 440;
-      const tone = context.createBiquadFilter();
-      tone.type = 'lowpass'; tone.Q.value = 0.3; tone.frequency.value = Math.min(context.sampleRate * 0.45, (this.kind === 'piano' ? 900 : 500) + hertz(midi) * 2 + loud ** 2 * (this.kind === 'piano' ? 9000 : 2600));
-      level.gain.value = (this.kind === 'piano' ? 0.62 : 0.95) * (0.25 + 0.75 * loud ** 1.4);
-      source.connect(tone).connect(level).connect(this.in);
-      source.start(now);
-    }
-    const note = { source, level, kind: this.kind, down: true };
+    const { context, kind } = this, now = context.currentTime;
+    if (kind === 'organ') { this.held.set(midi, { kind, down: true, ...this.organ.on(midi) }); return; }
+    const level = context.createGain(), source = context.createBufferSource(), tape = this.find(midi, loud) || this.ready(midi);
+    source.buffer = tape.buffer;
+    source.playbackRate.value = 2 ** ((midi - tape.note + (tape.off || 0) / 100) / 12) * this.a4 / 440;
+    level.gain.value = (kind === 'piano' ? 0.8 : 1) * (0.2 + 0.8 * loud ** 1.6);
+    source.connect(level).connect(this.in);
+    source.start(now, tape.from);
+    const note = { source, level, kind, down: true };
     source.onended = () => { level.disconnect(); if (this.held.get(midi) === note) this.held.delete(midi); };
     this.held.set(midi, note);
   }
@@ -116,20 +206,22 @@ export class Instrument {
     const note = this.held.get(midi), now = this.context.currentTime;
     if (!note) return;
     this.held.delete(midi);
+    if (note.stop) { note.stop(); return; }
     // A piano's top strings have no dampers, and low ones take longer to settle.
-    const fade = over ?? { organ: 0.02, bass: 0.07, piano: midi > 88 ? 1.5 : 0.11 + Math.max(0, 60 - midi) * 0.004 }[note.kind];
+    const fade = over ?? (note.kind === 'bass' ? 0.12 : midi > 88 ? 2 : 0.22 + Math.max(0, 60 - midi) * 0.006);
     note.level.gain.cancelScheduledValues(now);
     note.level.gain.setTargetAtTime(0, now, fade / 3);
     note.source.stop(now + fade * 2.5);
   }
   setSustain(on) { this.sustain = on; if (!on) for (const [midi, note] of [...this.held]) if (!note.down) this.stop(midi); }
-  setSpin(on) { this.spin = on; for (const { turn, pace } of this.rotors) turn.frequency.setTargetAtTime((on ? 6.7 : 0.75) * pace, this.context.currentTime, on ? 0.45 : 0.8); }
+  setSpin(on) { this.spin = on; this.organ.setSpin(on); }
   quiet() { for (const midi of [...this.held.keys()]) this.stop(midi, 0.05); }
 }
 
 const BLACK = new Set([1, 3, 6, 8, 10]);
 // The keys themselves. Lower down a key is louder, as on a real one it is easier to lean on. Sliding plays what is slid over.
-export function keybed({ h, instrument }) {
+// shown: told which notes are on it.
+export function keybed({ h, instrument, shown }) {
   const el = h('div.keybed', { role: 'group', 'aria-label': 'Keyboard' }), fingers = new Map();
   let first = 60, whites = 0, later = 0;
   const keyAt = (x, y) => { const key = document.elementFromPoint(x, y)?.closest?.('.ivory, .ebony'); return key && el.contains(key) ? key : null; };
@@ -167,10 +259,8 @@ export function keybed({ h, instrument }) {
       if (!dark) n++;
     }
     el.replaceChildren(...keys);
-    // The notes on show are worked out one at a time, between taps.
     clearTimeout(later);
-    const todo = keys.map(k => +k.dataset.midi), next = () => { const midi = todo.shift(); if (midi === undefined) return; instrument.ready(midi); later = setTimeout(next, 8); };
-    later = setTimeout(next, 30);
+    later = setTimeout(() => shown?.(keys.map(k => +k.dataset.midi)), 60);
   };
   const size = new ResizeObserver(() => { if (el.clientWidth && Math.max(7, Math.round(el.clientWidth / 43)) !== whites) build(); });
   size.observe(el);

@@ -5,10 +5,13 @@ const FILES = ['./', 'app.js', 'audio.js', 'db.js', 'music.js', 'tape.js', 'logo
 // The whole set is fetched together, so old and new files are never mixed.
 const refresh = async () => (await caches.open(CACHE)).addAll(FILES.map(f => new Request(f, { cache: 'no-cache' })));
 
+// The keyboard's recordings are large and never change, so each is kept once it has been played.
+const keepSound = async request => { const answer = await fetch(request); if (answer.ok) (await caches.open('riffbook-sounds')).put(request, answer.clone()).catch(() => {}); return answer; };
+
 addEventListener('install', event => event.waitUntil(refresh().then(() => skipWaiting())));
 addEventListener('activate', event => event.waitUntil(clients.claim()));
 addEventListener('fetch', event => {
   if (event.request.method !== 'GET' || !event.request.url.startsWith(registration.scope)) return;
-  event.respondWith(caches.match(event.request, { ignoreSearch: true }).then(hit => hit || fetch(event.request)));
+  event.respondWith(caches.match(event.request, { ignoreSearch: true }).then(hit => hit || (event.request.url.includes('/sounds/') ? keepSound(event.request) : fetch(event.request))));
   if (event.request.mode === 'navigate') event.waitUntil(new Promise(r => setTimeout(r, 3000)).then(refresh).catch(() => {}));
 });

@@ -267,3 +267,10 @@ test('the piano and bass are in tune and die away', async () => {
     assert.ok(Math.abs(sound.at(-1)) < 1e-3);
   }
 });
+
+test('every recording the keyboard asks for is there', async () => {
+  const { readdirSync } = await import('node:fs'), have = kind => readdirSync(new URL(`../sounds/${kind}`, import.meta.url)).sort();
+  const wanted = list => list.flatMap(n => [0, 1, 2].map(t => `${n}-${t}.mp3`)).sort();
+  const { TAPES } = await import('../keys.js');
+  for (const kind of ['piano', 'bass']) assert.deepEqual(have(kind), wanted(TAPES[kind]));
+});
