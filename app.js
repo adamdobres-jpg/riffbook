@@ -23,10 +23,10 @@ const SECTIONS = {
 };
 const app = document.getElementById('app');
 const state = { songs: [], takes: [], listening: new Set(), song: null, take: null, tab: 'record', editing: false, search: '' };
-const prefs = { click: false, bpm: 100, beats: 4, bars: 1, keepGoing: false, a4: 440, finish: 'cream', backing: 1.6, natural: true, plus: false, keySize: 'large', ...JSON.parse(localStorage.getItem('prefs') || '{}') };
+const prefs = { click: false, bpm: 100, beats: 4, bars: 1, keepGoing: false, a4: 440, finish: 'cream', backing: 1.6, natural: true, plus: false, keyWidth: 'medium', ...JSON.parse(localStorage.getItem('prefs') || '{}') };
 // The tuner once had buttons for other pitches. Anyone left on one starts again from 440.
 if (!prefs.standardPitch) { prefs.a4 = 440; prefs.standardPitch = true; }
-if (!KEY_SIZES[prefs.keySize]) prefs.keySize = 'large';
+if (!KEY_SIZES[prefs.keyWidth]) prefs.keyWidth = 'medium';
 useMic(prefs.mic);
 const savePrefs = () => localStorage.setItem('prefs', JSON.stringify(prefs));
 const dress = () => { document.documentElement.dataset.finish = prefs.finish; };
@@ -1476,7 +1476,7 @@ function openKeys() {
     wait.hidden = true;
     if (!all && keys?.instrument === instrument) toast('The full sound needs the internet the first time. A simpler one will do until then.');
   };
-  const size = () => prefs.keySize, upper = keybed({ h, instrument, size }), bed = keybed({ h, instrument, size, built: next => upper.show(next), shown: () => shown([...panel.querySelectorAll('.keybed [data-midi]')].map(k => +k.dataset.midi)) });
+  const size = () => prefs.keyWidth, upper = keybed({ h, instrument, size }), bed = keybed({ h, instrument, size, built: next => upper.show(next), shown: () => shown([...panel.querySelectorAll('.keybed [data-midi]')].map(k => +k.dataset.midi)) });
   // A part of its own, not another go at the singing or at a different instrument.
   const fresh = () => { const take = findTake(state.take), on = tracksOf(take); if (take && on.has(state.track)) aimAt(freeTrack(on)); };
   const aimAt = n => {
@@ -1492,14 +1492,14 @@ function openKeys() {
     const take = findTake(state.take), on = tracksOf(take), size = machineSize(findSong(state.song), on);
     dropDown(where, Array.from({ length: size }, (_, i) => [i + 1, `Track ${i + 1}`, on.has(i + 1) ? `${channelName(take, on.get(i + 1))}. Adds a take` : findSong(state.song)?.names?.[i + 1] || 'Empty']), state.track, n => { state.track = n; render(); });
   } });
-  const show = from => bed.show(from), sizes = h('button.pitch.size', { 'aria-haspopup': 'menu', onclick: () => dropDown(sizes, Object.entries(KEY_SIZES).map(([id, { label, about }]) => [id, label, about]), prefs.keySize, id => { prefs.keySize = id; savePrefs(); show(bed.first); draw(); }) }, 'Size ▾');
+  const show = from => bed.show(from), sizes = h('button.pitch.size', { 'aria-haspopup': 'menu', onclick: () => dropDown(sizes, Object.entries(KEY_SIZES).map(([id, { label, about }]) => [id, label, about]), prefs.keyWidth, id => { prefs.keyWidth = id; savePrefs(); show(bed.first); draw(); }) }, 'Size ▾');
   const kinds = h('div.kinds', { role: 'group', 'aria-label': 'Instrument' });
   const firsts = {}, locked = kind => kind !== 'piano' && !prefs.plus;
   const draw = () => {
     const { kind } = instrument, { low, high, extra: word } = SOUNDS[kind], lit = kind === 'organ' ? instrument.spin : instrument.sustain;
     kinds.replaceChildren(...Object.entries(SOUNDS).map(([id, s]) => h(`button${locked(id) ? '.locked' : ''}`, { 'aria-pressed': String(id === kind), onclick: () => locked(id) ? proSheet('Bass and organ', () => choose(id)) : choose(id) }, s.label, locked(id) && proTag())));
     instrument.a4 = prefs.a4; pitch.textContent = `A ${prefs.a4} ▾`; pitch.setAttribute('aria-label', `Tuned to A ${prefs.a4}. Change`);
-    sizes.setAttribute('aria-label', `Key size: ${KEY_SIZES[prefs.keySize].label}. Change`);
+    sizes.setAttribute('aria-label', `Key size: ${KEY_SIZES[prefs.keyWidth].label}. Change`);
     extra.hidden = !word; extra.textContent = word || ''; extra.setAttribute('aria-pressed', String(lit));
     down.disabled = bed.first <= low; up.disabled = bed.first + 12 > high;
   };
