@@ -19,7 +19,7 @@ export function commonChords(key) {
     noteName(key.tonic + step, prefersFlats(key) || (!key.minor && step === 10)) + quality);
 }
 
-const CHORD = /^([A-G])([#b♯♭]?)((?:maj|min|dim|aug|sus|add|m|M|\+|-|°|ø|Δ|\(|\)|,|\/9|#|b|\d)*)(?:\/([A-G])([#b♯♭]?))?$/;
+const CHORD = /^([A-G])([#b♯♭]?)((?:maj|min|dim|aug|sus|add|alt|m|M|\+|-|°|ø|Δ|\(|\)|,|\/9|#|b|\d)*)(?:\/([A-G])([#b♯♭]?))?$/;
 const BASE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const pitch = (letter, sign) => wrap(BASE[letter] + (/[#♯]/.test(sign) ? 1 : /[b♭]/.test(sign) ? -1 : 0));
 
@@ -58,7 +58,9 @@ export const shiftLyrics = (source, by, flats) =>
 export function transposeSong(song, by) {
   const key = shiftKey(song.key, by);
   const flats = key ? prefersFlats(shiftKey(key, -(song.capo || 0))) : by < 0;
-  return { ...song, key, lyrics: shiftLyrics(song.lyrics, by, flats) };
+  // What each chord might also have been, which moves along with it.
+  const maybe = song.maybe && Object.fromEntries(Object.entries(song.maybe).map(([name, others]) => [shiftChord(name, by, flats), others.map(o => shiftChord(o, by, flats))]));
+  return { ...song, key, lyrics: shiftLyrics(song.lyrics, by, flats), ...(maybe && { maybe }) };
 }
 
 // ---- Listening ----

@@ -325,3 +325,37 @@ test('chords are heard in strumming, in and out of tune', async () => {
   }
   assert.deepEqual(detectChords(new Float32Array(rate * 3), rate).chords, []);
 });
+
+test('every kind of chord can be written, moved and played', async () => {
+  const { KINDS, chordName, sameNotes, stepsOf, voicing } = await import('../harmony.js');
+  for (const [, kinds] of KINDS) for (const [kind, steps] of kinds) {
+    const name = chordName({ root: 1, kind, bass: 8 }, true);
+    assert.equal(name, `Db${kind}/Ab`);
+    assert.equal(m.parseChord(name).quality, kind);
+    assert.equal(m.shiftChord(name, 2, false), `D#${kind}/A#`);
+    assert.equal(voicing(name).length, steps.length + 1);
+  }
+  assert.deepEqual(sameNotes('Am7'), ['C6']);
+  assert.deepEqual(sameNotes('Gsus4'), ['Csus2']);
+  assert.deepEqual(stepsOf('min7'), stepsOf('m7'));
+  assert.equal(voicing('C(what)'), null);
+  assert.deepEqual(m.transposeSong({ key: null, capo: 0, lyrics: '[Am7]x', maybe: { Am7: ['C6'] } }, 2), { key: null, capo: 0, lyrics: '[Bm7]x', maybe: { Bm7: ['D6'] }, });
+});
+
+test('richer chords are heard, and a bass settles the root', async () => {
+  const { detectChords, followBass } = await import('../chords.js'), { chordName } = await import('../harmony.js');
+  const play = (chords, long = 2) => {
+    const out = new Float32Array(chords.length * long * rate);
+    chords.forEach((notes, n) => { for (const hit of [0, 0.5, 1, 1.5]) notes.forEach((midi, k) => { const from = Math.round((n * long + hit + k * 0.012) * rate); pluck(midi, 0.48).forEach((v, i) => { if (from + i < out.length) out[from + i] += v * 0.5; }); }); });
+    return out;
+  };
+  const names = (chords, bass) => detectChords(play(chords), rate, null, bass && followBass(play(bass.map(n => [n])), rate)).chords.map(c => chordName(c));
+  const G = [43, 47, 50, 55, 59, 67], Cadd9 = [48, 52, 55, 62, 64], Cmaj7 = [48, 52, 55, 59, 64], Dsus4 = [50, 57, 62, 67], D = [50, 57, 62, 66], Am7 = [45, 52, 55, 60, 64];
+  assert.deepEqual(names([G, Cadd9, Dsus4, D, Am7, Cmaj7]), ['G', 'Cadd9', 'Dsus4', 'D', 'Am7', 'Cmaj7']);
+  // The same four notes, high up, over two different basses.
+  const high = [60, 64, 67, 69];
+  assert.deepEqual(names([high], [33]), ['Am7']);
+  assert.deepEqual(names([high], [36]), ['C6']);
+  assert.deepEqual(names([G, D], [31, 30]), ['G', 'D/F#']);
+  assert.ok(detectChords(play([high]), rate).chords[0].others.length);
+});

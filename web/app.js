@@ -2,11 +2,12 @@ import * as db from './db.js';
 import { logo } from './logo.js';
 import { Recording, isWanted, micName, micProblem, micsSeen, openMic, openPlayer, useMic } from './audio.js';
 import { FINISHES, goldRecord, key, machine, metronomeArt, shareArt, studioMic } from './tape.js';
-import { Instrument, KEY_SIZES, SOUNDS, keybed } from './keys.js';
+import { Instrument, KEY_SIZES, SOUNDS, keybed, strike } from './keys.js';
 import { ENDING, isSession, news, pack, unpack } from './trade.js';
 import { A4_RANGE, IN_TUNE, SIGNS, TUNINGS, Tuner, tunerFace } from './tuner.js';
 import { chartPDF, chartText } from './chart.js';
 import { canListen, listenForLyrics } from './lyrics.js';
+import { chordName, KINDS, plainKind, sameNotes, voicing } from './harmony.js';
 import { changeChord, linesOf, matchHeard, moveTimes, placeChords, rowAt, sungRows, takeApart, timesFor } from './follow.js';
 import { loudest, renderEdit, renderHeld } from './edit.js';
 import { applyEffects, working } from './effects.js';
@@ -806,17 +807,18 @@ function dial(label, value, { min, max, step, home, format, turn, settle, always
 // ---- Song ----
 
 // onChord(index, n, button) is told which chord of which line was tapped, and onWords(index) which line.
-function lyricSheet(source, { onChord, onWords } = {}) {
+// unsure(name) says whether a chord's root is only a guess, which gives it an arrow.
+function lyricSheet(source, { onChord, onWords, unsure } = {}) {
   return h('div.sheet', {}, parseLyrics(source).map((line, index) => {
     let n = -1;
     if (line.blank) return h('br');
     if (line.heading) return h('h3', {}, line.heading);
     const chords = line.segments.some(s => s.chord);
     return h('p', { 'data-line': index, ...(onWords && { onclick: () => onWords(index) }) }, line.segments.flatMap(({ chord, text }) => (text.match(/\S*\s*/g).filter(Boolean).length ? text.match(/\S*\s*/g).filter(Boolean) : [' '])
-      .map((word, i) => h('span.word', {}, chords && (i === 0 && chord ? chordMark(chord, index, ++n, onChord) : h('b')), word))));
+      .map((word, i) => h('span.word', {}, chords && (i === 0 && chord ? chordMark(chord, index, ++n, onChord, unsure?.(chord)) : h('b')), word))));
   }));
 }
-const chordMark = (chord, index, n, tap) => tap ? h('b', { role: 'button', tabIndex: 0, 'aria-label': `${chord}. Change this chord`, onclick: e => { e.stopPropagation(); tap(index, n, e.currentTarget); }, onkeydown: e => { if (e.key === 'Enter') tap(index, n, e.currentTarget); } }, chord + ' ') : h('b', {}, chord + ' ');
+const chordMark = (chord, index, n, tap, unsure) => tap ? h('b', { role: 'button', tabIndex: 0, 'aria-label': `${chord}. ${unsure ? 'See what else it could be' : 'Change this chord'}`, onclick: e => { e.stopPropagation(); tap(index, n, e.currentTarget); }, onkeydown: e => { if (e.key === 'Enter') tap(index, n, e.currentTarget); } }, chord, unsure && h('i.maybe', { 'aria-hidden': 'true' }, '▾'), ' ') : h('b', {}, chord + (unsure ? ' ▾ ' : ' '));
 
 // ---- Lyrics that follow the recording ----
 
@@ -896,13 +898,28 @@ function tapBar() {
 
 // ---- Chords heard in the recording ----
 
-const spellChords = (chords, song) => { const key = shiftKey(song.key, -(song.capo || 0)), flats = !!key && prefersFlats(key); return chords.map(c => ({ time: c.time, name: noteName(c.root - (song.capo || 0), flats) + (c.minor ? 'm' : '') })); };
-function hearChords(samples, sampleRate, key) {
+const spelling = song => { const key = shiftKey(song.key, -(song.capo || 0)); return !!key && prefersFlats(key); };
+const spellChords = (chords, song) => {
+  const flats = spelling(song), down = n => n === null ? null : n - (song.capo || 0), say = c => chordName({ root: down(c.root), kind: c.kind, bass: down(c.bass) }, flats);
+  return chords.map(c => ({ time: c.time, name: say(c), others: c.others.map(say) }));
+};
+// What each chord might have been instead, as { name: [other, …] }, the likeliest first.
+function otherNames(heard, flats) {
+  const maybe = {};
+  for (const { name } of heard) {
+    if (maybe[name]) continue;
+    const votes = new Map();
+    for (const c of heard) if (c.name === name) c.others.forEach((o, i) => votes.set(o, (votes.get(o) || 0) + 6 - i));
+    maybe[name] = [...new Set([...sameNotes(name, flats), ...[...votes].sort((a, b) => b[1] - a[1]).map(([o]) => o)])].filter(o => o !== name).slice(0, 7);
+  }
+  return maybe;
+}
+function hearChords(samples, sampleRate, key, bass) {
   return new Promise((resolve, reject) => {
     const worker = new Worker('listen-worker.js', { type: 'module' });
     worker.onmessage = ({ data }) => { worker.terminate(); resolve(data); };
     worker.onerror = e => { worker.terminate(); reject(new Error(e.message || 'Could not listen')); };
-    worker.postMessage({ samples, sampleRate, key, chords: true }, [samples.buffer]);
+    worker.postMessage({ samples, sampleRate, key, bass, chords: true }, [samples.buffer, ...(bass ? [bass.samples.buffer] : [])]);
   });
 }
 function chordsButton(song, take) {
@@ -914,19 +931,31 @@ function chordsButton(song, take) {
   } }, 'Smart Chords');
   return button;
 }
+// A bass says what the root of each chord is, so if there is a track of it, it is listened to as well.
+const bassTrack = (take, channel) => [...tracksOf(take).values()].find(c => c !== channel && /\bbass\b/i.test(channelName(take, c)));
 async function findChords(song, take, channel) {
   player?.audio.pause();
   const had = parseLyrics(song.lyrics).some(l => l.segments?.some(s => s.chord));
-  toast('Listening for chords…');
+  const bass = bassTrack(take, channel);
+  toast(bass ? `Listening for chords, with “${channelName(take, bass)}” for the roots…` : 'Listening for chords…');
   let found;
-  try { found = await hearChords(await samplesOf(channel), channel.sampleRate, song.key); } catch (error) { console.error(error); toast('That track couldn’t be listened to. Try again.'); return; }
+  try { found = await hearChords(await samplesOf(channel), channel.sampleRate, song.key, bass && { samples: await samplesOf(bass), sampleRate: bass.sampleRate, later: (bass.offset || 0) - (channel.offset || 0) }); } catch (error) { console.error(error); toast('That track couldn’t be listened to. Try again.'); return; }
   document.querySelector('.toast')?.remove();
   if (!found.chords.length || found.sure < 0.6) { ask('No clear chords there', { text: 'Songreel couldn’t pick chords out of that track. It works best on a guitar or piano with no singing on it.', actions: [] }); return; }
   if (findSong(song.id) !== song || state.song !== song.id || active) return;
   const rows = sungRows(song.lyrics), heard = spellChords(found.chords, song).map(c => ({ ...c, time: c.time + (channel.offset || 0) }));
   const made = placeChords(song.lyrics, rows, timesFor(rows, take.times), heard, fullLength(take));
-  const use = e => { const was = song.lyrics; song.lyrics = made; saveLyrics(song); e.target.closest('dialog').close(); render(); undoBar('Chords added. Tap one to change it.', () => { song.lyrics = was; saveLyrics(song); render(); }); };
-  sheet('Smart Chords', () => [h('p.soft', {}, `${had ? 'These would take the place of the chords on your timed lines. ' : ''}${found.sure < 0.74 ? 'Some of these are guesses, so give them a listen.' : 'Play along and check them.'} Once they’re in, tap any chord to change it.`), lyricSheet(made),
+  const maybe = otherNames(heard, spelling(song)), unsure = name => !bass && !!maybe[name]?.length;
+  const use = e => {
+    const was = { lyrics: song.lyrics, maybe: song.maybe, rooted: song.rooted };
+    Object.assign(song, { lyrics: made, maybe, rooted: !!bass });
+    saveLyrics(song);
+    e.target.closest('dialog').close();
+    render();
+    undoBar(bass ? 'Chords added. Tap one to change it.' : 'Chords added. Tap an arrow to see what else it could be.', () => { Object.assign(song, was); saveLyrics(song); render(); });
+  };
+  sheet('Smart Chords', () => [h('p.soft', {}, `${had ? 'These would take the place of the chords on your timed lines. ' : ''}${found.sure < 0.74 ? 'Some of these are guesses, so give them a listen.' : 'Play along and check them.'} Once they’re in, tap any chord to change it.`),
+    h('p.soft', {}, bass ? `The roots came from “${channelName(take, bass)}”.` : 'An arrow means the root is a best guess: the same notes can be Am7 or C6. To settle it, add a bass track, name it Bass, and run Smart Chords again.'), lyricSheet(made, { unsure }),
     h('button.primary.another', { onclick: use }, 'Use these chords')], null, 'Not now');
 }
 // A message with a way back.
@@ -934,13 +963,59 @@ function undoBar(message, back) { toast(message); document.querySelector('.toast
 function chordMenu(song, index, n, button) {
   const now = takeApart(song.lyrics.split('\n')[index]).chords[n]?.name;
   const change = to => { dialog.close(); const was = song.lyrics; song.lyrics = changeChord(was, index, n, to); if (song.lyrics !== was) { saveLyrics(song); render(); } };
-  const field = h('input', { type: 'text', value: now, maxLength: 12, 'aria-label': 'Chord', autocapitalize: 'characters', autocomplete: 'off', enterKeyHint: 'done', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); typed(); } } });
+  const field = h('input', { type: 'text', value: now, maxLength: 16, 'aria-label': 'Chord', autocapitalize: 'characters', autocomplete: 'off', enterKeyHint: 'done', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); typed(); } } });
   const typed = () => { const name = field.value.trim(); if (!parseChord(name)) { toast('That isn’t a chord. Try Am, G7 or D/F#.'); return; } change({ name }); };
-  const root = /^[A-G][#b♯♭]?/.exec(now)?.[0] || 'C', kinds = ['', 'm', '7', 'm7', 'maj7', 'sus4'].map(k => root + k);
+  const root = /^[A-G][#b♯♭]?/.exec(now)?.[0] || 'C', kinds = ['', 'm', '7', 'm7', 'maj7', 'sus4', 'add9', '9'].map(k => root + k), could = couldBe(song, now);
   const common = commonChords(shiftKey(song.key, -(song.capo || 0)) || { tonic: 0, minor: false }), pick = name => h('button', { 'aria-pressed': String(name === now), onclick: () => change({ name }) }, name);
-  const dialog = dropFrom(button, h('div.naming', {}, h('div.parts', {}, [...new Set([...kinds, ...common])].map(pick)),
+  const dialog = dropFrom(button, h('div.naming.chordmenu', {}, could.length > 0 && [h('p.soft', {}, 'Could also be'), h('div.parts', {}, could.map(pick)), h('p.soft', {}, 'Or change it to')],
+    h('div.parts', {}, [...new Set([...kinds, ...common])].filter(name => !could.includes(name)).map(pick)),
+    h('button.accent.allchords', { onclick: () => { dialog.close(); allChords(song, now, name => change({ name })); } }, 'All chords…'),
     h('div.row.chordtype', {}, field, h('button.accent', { onclick: typed }, 'Set')),
     h('div.parts', {}, h('button', { onclick: () => change({ by: -1 }) }, '◀ Word before'), h('button', { onclick: () => change({ by: 1 }) }, 'Word after ▶'), h('button.danger', { onclick: () => change(null) }, 'Remove'))));
+}
+const couldBe = (song, name) => name ? [...new Set([...(song.maybe?.[name] || []), ...sameNotes(name, spelling(song))])].filter(o => o !== name) : [];
+// Every chord there is: a root, a kind, and another note in the bass. done(name) is told which was settled on.
+let chordSound = null;
+function playChord(name, capo) {
+  const keys = voicing(name);
+  if (!keys) return;
+  chordSound ||= { context: openPlayer(), notes: new Map(), now: null };
+  const { context, notes } = chordSound, rate = 22050, out = context.createGain(), at = context.currentTime + 0.03;
+  context.resume();
+  chordSound.now?.gain.setTargetAtTime(0, context.currentTime, 0.03);
+  chordSound.now = out;
+  out.gain.value = 0.8 / Math.sqrt(keys.length);
+  out.connect(context.destination);
+  keys.forEach((key, i) => {
+    const midi = key + capo;
+    if (!notes.has(midi)) { const sound = strike('piano', midi, rate).subarray(0, rate * 3), buffer = context.createBuffer(1, sound.length, rate); buffer.copyToChannel(sound, 0); notes.set(midi, buffer); }
+    const source = context.createBufferSource(), fade = context.createGain();
+    source.buffer = notes.get(midi);
+    fade.gain.setTargetAtTime(0, at + 1.8, 0.35);
+    source.connect(fade).connect(out);
+    source.start(at + i * 0.025);
+  });
+}
+function allChords(song, name, done) {
+  player?.audio.pause();
+  const flats = spelling(song), c = parseChord(name || '') || { root: shiftKey(song.key, -(song.capo || 0))?.tonic ?? 0, quality: '', bass: null };
+  let root = c.root, kind = plainKind(c.quality), bass = c.bass, could = couldBe(song, name);
+  const spelled = () => chordName({ root, kind, bass }, flats), capo = song.capo || 0;
+  const choose = (button, on, set, draw) => h('button', { 'aria-pressed': String(on), onclick: () => { set(); draw(); playChord(spelled(), capo); } }, button);
+  const all = draw => {
+    const notes = [...Array(12).keys()], part = (title, buttons) => [h('h2', {}, title), h('div.parts', {}, buttons)];
+    return h('div.allkinds', {},
+      could.length > 0 && part('Could also be', [name, ...could].map(o => choose(o, o === spelled(), () => { const p = parseChord(o); root = p.root; kind = plainKind(p.quality); bass = p.bass; }, draw))),
+      part('Root', notes.map(n => choose(noteName(n, flats), n === root, () => { root = n; if (bass === n) bass = null; }, draw))),
+      KINDS.map(([title, kinds]) => part(title, kinds.map(([k]) => choose(noteName(root, flats) + k, k === kind, () => { kind = k; }, draw)))),
+      part('Bass note', [choose('Same as root', bass === null, () => { bass = null; }, draw), ...notes.filter(n => n !== root).map(n => choose('/' + noteName(n, flats), n === bass, () => { bass = n; }, draw))]));
+  };
+  sheet('All chords', draw => {
+    const old = document.querySelector('.allkinds')?.scrollTop || 0, list = all(draw);
+    requestAnimationFrame(() => { list.scrollTop = old; });
+    return [h('div.row.chosen', {}, h('b.grow', { role: 'status' }, spelled()), h('button.accent', { onclick: () => playChord(spelled(), capo) }, 'Hear it'),
+      h('button.primary', { onclick: e => { e.target.closest('dialog').close(); done(spelled()); } }, 'Use')), list];
+  }, () => { chordSound?.now?.gain.setTargetAtTime(0, chordSound.context.currentTime, 0.05); }, 'Cancel');
 }
 
 // ---- Words written down while recording ----
@@ -994,7 +1069,7 @@ function followTools(song, take) {
 }
 function followSheet(song, take) {
   const rows = sungRows(song.lyrics), times = timesFor(rows, take?.times);
-  const el = lyricSheet(song.lyrics, tapping ? {} : { onChord: (index, n, button) => chordMenu(song, index, n, button),
+  const el = lyricSheet(song.lyrics, tapping ? {} : { onChord: (index, n, button) => chordMenu(song, index, n, button), unsure: name => !song.rooted && !!song.maybe?.[name]?.length,
     // Tapping a line plays from there.
     onWords: index => { const time = times[rows.findIndex(r => r.index === index)]; if (time != null && player) { touched = 0; player.seek(Math.max(0, time - 0.2)); player.audio.play().catch(() => {}); } } });
   if (take?.times?.length && !tapping) drawFollow = follower(el, song.lyrics, take.times, () => player && (player.time > 0 || !player.audio.paused) ? player.time : null);
@@ -1012,7 +1087,7 @@ function lyricsPanel(song, take) {
   // Holding on to the focus keeps the keyboard up.
   const chip = (label, text) => h('button', { onpointerdown: e => e.preventDefault(), onclick: () => insert(text) }, label);
   return [h('div.row.head', {}, h('h2', {}, 'Lyrics'), flip),
-    h('div.chips.scroll', {}, commonChords(shiftKey(song.key, -song.capo) || { tonic: 0, minor: false }).map(c => chip(c, `[${c}]`)), ['Verse', 'Chorus', 'Bridge'].map(x => chip(x, `\n[${x}]\n`))), box];
+    h('div.chips.scroll', {}, commonChords(shiftKey(song.key, -song.capo) || { tonic: 0, minor: false }).map(c => chip(c, `[${c}]`)), h('button', { onclick: () => allChords(song, null, name => insert(`[${name}]`)) }, 'All chords…'), ['Verse', 'Chorus', 'Bridge'].map(x => chip(x, `\n[${x}]\n`))), box];
 }
 // Writes down what you sing or say, underneath what is already there.
 function lyricMic(song) {

@@ -69,7 +69,7 @@ public struct Chord: Hashable, Sendable {
     public var bass: Int?
 
     private static let qualityTokens = [
-        "maj", "min", "dim", "aug", "sus", "add", "m", "M", "+", "-", "°", "ø", "Δ",
+        "maj", "min", "dim", "aug", "sus", "add", "alt", "m", "M", "+", "-", "°", "ø", "Δ",
         "(", ")", ",", "/9", "#", "b", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
     ]
 
