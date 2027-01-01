@@ -219,3 +219,15 @@ test('a quiet recording is brought up to a good level, and one knock does not st
   assert.equal(levelFor(new Int16Array(rate * 3), rate, -16), 1);
   assert.equal(levelFor(Int16Array.from({ length: rate * 3 }, (_, i) => i % 3 - 1), rate, -16), 1);
 });
+
+test('cutting one track of several leaves silence, so the rest stays in time', async () => {
+  const { canHold, renderHeld, startEdit } = await import('../edit.js');
+  const rate = 1000, x = new Int16Array(4000).fill(1000), whole = startEdit(4, []), cut = { ...whole, clips: [{ ...whole.clips[0], from: 0, to: 1 }, { ...whole.clips[0], from: 2, to: 4 }] };
+  assert.equal(canHold(whole), false);
+  assert.equal(canHold(cut), true);
+  assert.equal(canHold({ ...cut, clips: [cut.clips[1], cut.clips[0]] }), false);
+  const out = renderHeld(x, rate, cut);
+  assert.equal(out.length, 4000);
+  assert(out.subarray(1000, 2000).every(v => v === 0));
+  assert(out.subarray(0, 990).every(v => v === 1000) && out.subarray(2010, 4000).every(v => v === 1000));
+});

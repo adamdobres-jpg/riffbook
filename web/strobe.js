@@ -74,17 +74,6 @@ function still(c, f) {
   c.font = '400 19px Yellowtail, cursive'; c.fillText('Stroboscope', X, 288);
 }
 
-// The strobe in miniature, lit up, for the button that opens it.
-export function strobeArt() {
-  const el = document.createElement('span'), ring = (r, w, n) => { const part = 2 * Math.PI * r / n / 2; return `<circle r="${r}" fill="none" stroke="#1c0a04" stroke-width="${w}" stroke-dasharray="${part} ${part}"/>`; };
-  el.className = 'minidisc'; el.setAttribute('aria-hidden', 'true');
-  el.innerHTML = `<svg viewBox="-24 -24 48 48"><circle r="23" fill="#d5d9da" stroke="#5d6162"/><circle r="20.5" fill="#ff7a26" stroke="#1c0a04"/>
-    <g class="turning">${ring(17.6, 5, 16)}${ring(12.2, 4.6, 8)}</g><circle r="14.9" fill="none" stroke="#1c0a04" stroke-width=".8"/>
-    <circle r="9.6" fill="#f6ecd2" stroke="#1c0a04"/><text y="4.6" text-anchor="middle" style="font:700 13px Georgia,serif" fill="#2a2018">A</text>
-    <path d="M-18-6A19 19 0 0 1 2-19Q-9-15-18-6z" fill="#fff" fill-opacity=".45"/></svg>`;
-  return el;
-}
-
 export function strobeFace(finish) {
   const el = document.createElement('canvas'), under = document.createElement('canvas'), f = FINISHES[finish] || FINISHES.cream;
   el.className = 'strobe';

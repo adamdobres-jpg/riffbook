@@ -1,4 +1,4 @@
-import { SHORTEST, clipAt, cutAt, fadeAt, lengthOf, longestFade, loudest, moveClip, placed, rejoin, removeClip, renderEdit, repeatClip, setFade, setMark, soundChanged, startEdit, trimClip, unbroken } from './edit.js';
+import { SHORTEST, canHold, clipAt, cutAt, fadeAt, lengthOf, longestFade, loudest, moveClip, placed, rejoin, removeClip, renderEdit, repeatClip, setFade, setMark, soundChanged, startEdit, trimClip, unbroken } from './edit.js';
 import { wavHeader } from './music.js';
 
 const RULER = 28, FLAGS = 38, JOINS = 36, CLOSEST = 800; // CLOSEST: pixels per second when zoomed right in.
@@ -8,8 +8,9 @@ const PATHS = {
 };
 const stamp = s => { const n = Math.round(Math.max(0, s) * 100); return `${Math.floor(n / 6000)}:${String(Math.floor(n / 100) % 60).padStart(2, '0')}.${String(n % 100).padStart(2, '0')}`; };
 
-// The deep edit window. samples is the whole take, mixed. save(edit, how) resolves to true once it is safely stored.
-export function openStudio({ take, samples, sections, ui: { h, fit, ask, icon }, save, close }) {
+// The deep edit window. samples is the whole take, mixed. single: it is one track of several, so it has no markers, and may
+// be kept in time with the others. save(edit, how) resolves to true once it is safely stored.
+export function openStudio({ take, samples, sections, single, ui: { h, fit, ask, icon }, save, close }) {
   const rate = take.sampleRate, total = samples.length / rate, fine = loudest(samples, 64), coarse = loudest(fine.map(v => v * 32768), 16);
   const top = Math.max(0.05, coarse.reduce((a, b) => Math.max(a, b), 0));
   let edit = startEdit(total, take.marks), past = [], future = [], picked = { clip: 0 }, adding = false;
@@ -106,7 +107,7 @@ export function openStudio({ take, samples, sections, ui: { h, fit, ask, icon },
         const next = cutAt(edit, now());
         if (next) change(next, { clip: clipAt(next, now() + SHORTEST / 2) });
       }, { className: 'tool main' }),
-      button('+ Marker', () => { adding = true; tools(); }),
+      !single && button('+ Marker', () => { adding = true; tools(); }),
       button('Delete piece', () => change(removeClip(edit, i), {}), { disabled: none || only, className: 'tool bad' }),
       button('Repeat', () => change(repeatClip(edit, i), { clip: i + 1 }), { disabled: none }),
       button('Move back', () => change(moveClip(edit, i, -1), { clip: i - 1 }), { disabled: none || i === 0 }),
@@ -398,7 +399,7 @@ export function openStudio({ take, samples, sections, ui: { h, fit, ask, icon },
     if (busy) return;
     audio.pause();
     if (!changed()) return shut();
-    const how = !soundChanged(edit, total) ? 'marks' : await ask('Save this edit', { text: 'A new take keeps the original as well.', actions: [['Save as a new take', 'new', 'primary'], ['Replace the original', 'replace', 'danger']] });
+    const how = !soundChanged(edit, total) ? 'marks' : single ? !canHold(edit) ? 'new' : await ask('Keep this track in time?', { text: 'Silence where you cut keeps the rest lined up with the other tracks.', actions: [['Leave silence', 'hold', 'primary'], ['Close the gaps', 'new']] }) : await ask('Save this edit', { text: 'A new take keeps the original as well.', actions: [['Save as a new take', 'new', 'primary'], ['Replace the original', 'replace', 'danger']] });
     if (!how || busy || !screen.isConnected) return;
     busy = true;
     screen.classList.add('saving');

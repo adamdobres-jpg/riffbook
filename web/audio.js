@@ -153,6 +153,7 @@ export class Recording {
   get now() { return this.mic?.context.currentTime ?? 0; }
 
   receive({ samples, frame }) {
+    if (this.finished) return;
     if (!this.frames && frame < this.downbeat * this.sampleRate) this.aim();
     // With nothing to keep time with, a take begins with the first sound there is.
     if (!this.frames && !this.click && !this.backing) this.firstFrame = Math.max(frame, this.firstFrame);
@@ -194,9 +195,11 @@ export class Recording {
     clearInterval(this.clicker);
     if (this.node && this.mic.context.state === 'running') {
       // Collect what the audio thread is still holding, but don't wait on one that has died.
-      await Promise.race([new Promise(done => { this.flushed = done; this.node.port.postMessage('flush'); }), new Promise(done => setTimeout(done, 400))]);
+      await Promise.race([new Promise(done => { this.flushed = done; this.node.port.postMessage('flush'); }), new Promise(done => setTimeout(done, 1500))]);
     }
     this.mic?.close();
+    // Anything that turns up after this is too late to be saved, so it isn't counted either.
+    this.finished = true;
     this.write();
     await Promise.all(this.writes);
   }
