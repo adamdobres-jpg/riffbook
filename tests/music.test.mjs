@@ -358,4 +358,11 @@ test('richer chords are heard, and a bass settles the root', async () => {
   assert.deepEqual(names([high], [36]), ['C6']);
   assert.deepEqual(names([G, D], [31, 30]), ['G', 'D/F#']);
   assert.ok(detectChords(play([high]), rate).chords[0].others.length);
+  // Two notes are a power chord, whatever their overtones suggest, and the lowest string speaks for the root.
+  assert.deepEqual(names([[38, 45, 50, 57, 62]]), ['D5']);
+  assert.deepEqual(names([[43, 50, 55, 57, 62]]), ['Gsus2']);
+  // A chord picked one note at a time is one chord, not one for each note that joins in.
+  const picked = new Float32Array(rate * 4);
+  [48, 55, 52, 59, 48, 64, 55, 59, 48, 64, 55, 59, 48, 64, 55, 59].forEach((midi, n) => pluck(midi, 1).forEach((v, i) => { const at = Math.round(n * 0.25 * rate) + i; if (at < picked.length) picked[at] += v * 0.5; }));
+  assert.deepEqual(detectChords(picked, rate).chords.map(c => chordName(c)), ['Cmaj7']);
 });
