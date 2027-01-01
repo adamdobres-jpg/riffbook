@@ -7,6 +7,7 @@ import { ENDING, isSession, news, pack, unpack } from './trade.js';
 import { A4_RANGE, IN_TUNE, SIGNS, TUNINGS, Tuner, tunerFace } from './tuner.js';
 import { chartPDF, chartText } from './chart.js';
 import { canListen, listenForLyrics } from './lyrics.js';
+import { isBackup, makeBackup, openBackup } from './backup.js';
 import { chordName, KINDS, plainKind, sameNotes, voicing } from './harmony.js';
 import { changeChord, linesOf, matchHeard, moveTimes, placeChords, rowAt, sungRows, takeApart, timesFor } from './follow.js';
 import { loudest, renderEdit, renderHeld } from './edit.js';
@@ -277,6 +278,7 @@ async function importFiles(files, songId) {
   for (const file of files) {
     toast(`Importing ${file.name}…`);
     try {
+      if (await isBackup(file)) { importing--; await restore(file); return; }
       if (isSession(new Uint8Array(await file.slice(0, 64).arrayBuffer()))) { importing--; await openSession(file); return; }
       const context = new (window.AudioContext || window.webkitAudioContext)(), audio = await context.decodeAudioData(await file.arrayBuffer());
       context.close();
@@ -305,15 +307,55 @@ async function importFiles(files, songId) {
   if (last) open(songId, last.id, { tab: 'record' }); else render();
 }
 
+// Everything, exactly as it is, in one file.
+async function backUp(step) {
+  const takes = state.takes.filter(t => !t.recording), ids = [...new Set(takes.flatMap(soundsOf))];
+  const blob = await makeBackup({ made: Date.now(), songs: state.songs, takes }, ids, int16Of, done => step(Math.round(done / ids.length * 100)));
+  return new File([blob], `Songreel backup ${new Date().toLocaleDateString('en-CA')}.songreelbackup`, { type: 'application/octet-stream' });
+}
+const pickBackup = () => { const input = h('input', { type: 'file', onchange: () => input.files[0] && restore(input.files[0]) }); input.click(); };
+// Puts back whatever isn't here. A session or take that is here already stays just as it is.
+async function restore(file) {
+  if (active) return toast('Finish recording first, then restore.');
+  let held;
+  try { held = await openBackup(file); } catch (error) { console.error(error); return void ask('That backup can’t be read', { text: 'It isn’t a Songreel backup, or part of it is missing. Nothing here was changed.', actions: [] }); }
+  const songs = held.songs.filter(s => !findSong(s.id)), takes = held.takes.filter(t => !findTake(t.id));
+  const lost = held.missing ? ` ${plural(held.missing, 'take')} in it couldn’t be read.` : '';
+  if (!songs.length && !takes.length) return void ask('Nothing to put back', { text: `Everything in that backup is here already.${lost}`, actions: [] });
+  const go = await ask('Restore this backup?', { text: `It adds ${plural(songs.length, 'session')} and ${plural(takes.length, 'take')}. What is here already stays as it is.${lost}`, actions: [['Restore', true, 'primary']] });
+  if (!go || active) return;
+  document.querySelectorAll('dialog').forEach(d => d.close());
+  let back = 0;
+  importing++;
+  try {
+    for (const song of songs) { await db.put('songs', song); state.songs.push(song); }
+    for (const take of takes) {
+      toast(`Restoring ${++back} of ${takes.length}…`);
+      const here = new Set(state.takes.flatMap(soundsOf)), sounds = [];
+      for (const id of new Set(held.soundsOf(take))) if (!here.has(id)) sounds.push({ id, samples: await held.soundOf(id) });
+      await db.storeEdit(take, sounds);
+      state.takes.push(take);
+      if (prefs.trash) { prefs.trash = prefs.trash.filter(id => !soundsOf(take).includes(id)); savePrefs(); }
+    }
+    toast(`Restored ${plural(songs.length, 'session')} and ${plural(takes.length, 'take')}.`);
+  } catch (error) { console.error(error); toast(`That stopped after ${plural(back - 1 < 0 ? 0 : back - 1, 'take')}. Your phone may be out of storage. Make some room and restore again to get the rest.`); }
+  importing--;
+  open(null);
+}
+// Browsers may clear what a site keeps when a phone fills up, unless they are asked not to.
+const keepSafe = () => navigator.storage?.persist?.().catch(() => {});
+const backupDue = () => state.takes.length > 2 && Date.now() - (prefs.backedUp || 0) > 14 * 864e5 && state.takes.some(t => t.created > (prefs.backedUp || 0));
+
 const fileName = text => text.replace(/[/\\:*?"<>|]/g, '-').slice(0, 80) || 'Untitled';
 async function share(file) {
   if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); } catch (error) { if (error.name !== 'AbortError') toast('Sharing didn’t work. Try again.'); }
-    return;
+    try { await navigator.share({ files: [file] }); return true; } catch (error) { if (error.name !== 'AbortError') toast('Sharing didn’t work. Try again.'); }
+    return false;
   }
   const url = URL.createObjectURL(file);
   h('a', { href: url, download: file.name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return true;
 }
 
 // ---- Trading sessions ----
@@ -362,6 +404,7 @@ async function sendFile(file) {
 // Any kind of file can be picked, because a phone greys out the kinds it doesn't know.
 const pickSession = () => { const input = h('input', { type: 'file', onchange: () => input.files[0] && openSession(input.files[0]) }); input.click(); };
 async function openSession(file) {
+  if (await isBackup(file)) return restore(file);
   toast('Opening…');
   let sent;
   try { sent = unpack(new Uint8Array(await file.arrayBuffer()), Object.keys(SECTIONS)); } catch (error) { console.error(error); toast('That isn’t a Songreel session, or part of it is missing. Ask for it again.'); return; }
@@ -428,7 +471,6 @@ const makeMP3 = (samples, sampleRate, count = 1) => new Promise((resolve, reject
   if (![32000, 44100, 48000].includes(sampleRate)) { sides = sides.map(samples => mix([{ samples, sampleRate, offset: 0, volume: 1 }], 44100)); sampleRate = 44100; }
   maker.postMessage({ samples: sides[0], right: sides[1], sampleRate });
 });
-const shareButton = onclick => h('button.sharer', { 'aria-label': 'Share', onclick }, shareArt(), 'Share');
 // Everything there is to send: the recording, the chord chart and the words.
 // Sound files are made first and shared on a second tap, because phones only open the share sheet straight after a tap.
 function shareSheet(take, song = findSong(take?.songId)) {
@@ -469,7 +511,7 @@ async function shareText(title, text) {
   if (navigator.share) { try { await navigator.share({ title, text }); } catch (error) { if (error.name !== 'AbortError') toast('Sharing didn’t work. Try again.'); } return; }
   try { await navigator.clipboard.writeText(text); toast('Copied. Paste it into a message.'); } catch { toast('Sharing isn’t available in this browser.'); }
 }
-async function makeBackup() {
+async function exportAll() {
   const files = [], used = new Set(), text = new TextEncoder();
   const unique = (folder, name, ext) => { let path = `${folder}/${name}.${ext}`; for (let n = 2; used.has(path); n++) path = `${folder}/${name} ${n}.${ext}`; used.add(path); return path; };
   for (const song of state.songs) files.push({ name: unique('Songreel/Lyrics', fileName(song.title), 'txt'), data: text.encode(`${song.title}\n${song.key ? 'Key ' + keyName(song.key) : ''}\n\n${song.lyrics}`) });
@@ -482,7 +524,7 @@ async function makeBackup() {
       files.push({ name: unique(folder, name, 'wav'), data: new Uint8Array(await new Blob([wavHeader(samples.byteLength, other.sampleRate), samples]).arrayBuffer()) });
     }
   }
-  return new File(zip(files), `Songreel backup ${new Date().toLocaleDateString('en-CA')}.zip`, { type: 'application/zip' });
+  return new File(zip(files), `Songreel audio and words ${new Date().toLocaleDateString('en-CA')}.zip`, { type: 'application/zip' });
 }
 
 // ---- Pages ----
@@ -504,6 +546,7 @@ const TAB_ICONS = {
   // The tuner's own face: the dial with its needle, and a lamp on each side.
   tuner: 'M4.5 3.5h15a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2M6 10.2a8.6 8.6 0 0 1 12 0M12 15.5L14.6 7.8M6.8 15a1.3 1.3 0 1 0 0 2.6a1.3 1.3 0 1 0 0-2.6M17.2 15a1.3 1.3 0 1 0 0 2.6a1.3 1.3 0 1 0 0-2.6',
 };
+const SHARE = 'M12 15V3.5M7.8 7.5L12 3.3l4.2 4.2M6.5 11H5v9.5h14V11h-1.5';
 const SCISSORS = 'M6 3.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M6 15.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M8.1 7.4L20 17M8.1 16.6L20 7';
 const PENCIL = 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4';
 const AROUND = 'M4.5 12a7.5 7.5 0 1 0 2.6-5.7M7.5 2.5v4.3h4.3';
@@ -556,7 +599,7 @@ function render() {
   const tab = state.tab, deck = tab === 'tuner' ? null : tapeDeck(take, tab !== 'record');
   if (!deck) drawDeck = () => {};
   app.replaceChildren(...[
-    h('div.top', {}, h('button.songname.serif', { 'aria-label': `${song.title}. Name and details`, onclick: () => songSheet(song) }, h('span', {}, song.title), h('i', {}, '▾')), undoKeys()),
+    h('div.top', {}, (take || song.lyrics.trim()) && h('button.topshare', { 'aria-label': 'Share', onclick: () => shareSheet(take, song) }, icon(SHARE)), h('button.songname.serif', { 'aria-label': `${song.title}. Name and details`, onclick: () => songSheet(song) }, h('span', {}, song.title), h('i', {}, '▾')), undoKeys()),
     tab === 'record' ? [h('div.machine.face', {}, deck.face, clickLamp()), h('div.machine.base', {}, deck.keys, clickSwitch(song)), deck.wave]
       : deck ? deck.slim : h('div.machine.tuners', {}, tuning.face),
     h('main.panel', {}, { record: recordPanel, mix: mixPanel, lyrics: lyricsPanel, tuner: tunerPanel, keys: () => [] }[tab](song, take)),
@@ -614,7 +657,7 @@ function startPage() {
     h(`main.popup${document.querySelector('.popup') ? '' : '.arrive'}`, {}, back && h('button.soft.shut', { 'aria-label': `Back to ${back.title}`, onclick: close }, '✕'),
       brand(), h('button.primary.newsession', { onclick: newSession }, '+  New session'), h('button.accent.friend', { onclick: pickSession }, 'Open a friend’s session'),
       state.songs.length ? h('h2', {}, 'Recent sessions') : h('p.soft.first', {}, 'A session keeps your takes and lyrics for one idea together. Start one, press Record, and name it whenever you like.'),
-      list, h('button.soft.micline', { onclick: pickMic }, 'Microphone: ', h('b', {}, prefs.mic || 'Automatic'), ' ›'), tools))];
+      list, backupDue() && h('button.soft.micline', { onclick: settings }, h('b', {}, 'Back up your sessions'), ' ›'), tools))];
 }
 // The logo moves as the app opens. The card can be drawn more than once in that first moment.
 let started = 0;
@@ -643,17 +686,27 @@ function installNote(dismiss) {
     dismiss && h('button.accent', { onclick: dismiss }, 'Got it'));
 }
 function settings() {
-  let backup = null, busy = false;
+  let backup = null, plainFiles = null, busy = '';
+  const make = async (kind, draw) => {
+    busy = kind; draw();
+    try { if (kind === 'audio') plainFiles = await exportAll(); else backup = await backUp(percent => { const el = document.querySelector('.backingup'); if (el) el.textContent = `Backing up… ${percent}%`; }); } catch (e) { console.error(e); toast('Your phone ran out of room for that. Share takes one at a time instead.'); }
+    busy = ''; draw();
+  };
   sheet('Settings', draw => [
     h('h2', {}, 'Your recordings'),
     installNote(),
-    h('p.soft', {}, 'They are kept only on this phone, in this app. Deleting the app deletes them, so save a backup to Files now and then.'),
-    backup ? h('button.primary', { onclick: () => share(backup) }, 'Share or save backup')
-      : h('button.accent', { disabled: busy || !(state.takes.length + state.songs.length), onclick: async () => { busy = true; draw(); try { backup = await makeBackup(); } catch (e) { console.error(e); toast('The backup was too big to make in one go. Share takes one at a time instead.'); } busy = false; draw(); } }, busy ? 'Preparing…' : 'Prepare a backup'),
+    h('p.soft', {}, `They live only on this phone, and deleting the app deletes them. A backup is one file with every session, track, mix and lyric. Keep it in Files or iCloud.${prefs.backedUp ? ` Last backed up ${when(prefs.backedUp)}.` : ''}`),
+    backup ? h('button.primary', { onclick: async () => { if (await share(backup)) { prefs.backedUp = Date.now(); savePrefs(); draw(); } } }, 'Save the backup')
+      : h('button.primary.backingup', { disabled: !!busy || !(state.takes.length + state.songs.length), onclick: () => make('backup', draw) }, busy === 'backup' ? 'Backing up…' : 'Back up everything'),
+    h('div.stack', {}, h('button.accent', { disabled: !!busy, onclick: pickBackup }, 'Restore a backup'),
+    plainFiles ? h('button.accent', { onclick: () => share(plainFiles) }, 'Save the WAV files')
+      : h('button.accent', { disabled: !!busy || !state.takes.length, onclick: () => make('audio', draw) }, busy === 'audio' ? 'Preparing…' : 'Export as WAV and text')),
     h('h2', {}, 'Tape machine'), h('div.finishes', {}, Object.entries(FINISHES).map(([id, f]) => h('button', { 'aria-pressed': String(prefs.finish === id), onclick: () => { prefs.finish = id; savePrefs(); dress(); draw(); } },
       h('i', { style: `background:linear-gradient(135deg,${f.face})` }), f.label))),
     h('h2', {}, 'Recording'), toggle('Natural dynamics', prefs.natural, v => { prefs.natural = v; savePrefs(); draw(); }),
     h('p.soft', {}, prefs.natural ? 'Quiet stays quiet and loud stays loud. Best for music.' : 'Your phone evens out the volume and cuts noise. Best for speech.'),
+    canListen() && toggle('Write my words while I record', !!prefs.singWrite, v => { prefs.singWrite = v; savePrefs(); draw(); }),
+    canListen() && h('p.soft', {}, 'A trial. Not every phone can do both at once, so test it on something short. Your singing goes to Apple or Google to be written down.'),
     h('button.accent', { onclick: e => { e.target.closest('dialog').close(); pickMic(); } }, `Microphone: ${prefs.mic || 'Automatic'}`),
     h('button.accent', { onclick: e => { e.target.closest('dialog').close(); soundCheck(); } }, 'Line up layers with your headphones'),
     h('h2', {}, 'Tuner'), stepper('A4', prefs.a4, ...A4_RANGE, 1, v => { prefs.a4 = v; savePrefs(); draw(); }, v => `${v} Hz`),
@@ -1091,11 +1144,6 @@ function useHeard(song, take, heard) {
   return 'Your lyrics will follow this recording.';
 }
 const DEAF = 'Your phone can’t write words down while it records, so that is switched off again. Recording works as before.';
-function singSwitch() {
-  if (!canListen()) return null;
-  return h('label.row.singalong', {}, h('span.grow', {}, h('b', {}, 'Write my words while I record'), h('span.soft', {}, 'A trial. Not every phone can do both at once, so test it on something short. Your singing goes to Apple or Google to be written down.')),
-    h('input', { type: 'checkbox', checked: !!prefs.singWrite, onchange: e => { prefs.singWrite = e.target.checked; savePrefs(); } }));
-}
 // Someone may have deleted it while the last words were still being saved.
 const saveLyrics = song => { if (findSong(song.id)) saveSong(song); };
 const nameButton = song => UNTITLED.test(song.title) && h('button.accent', { onclick: async () => {
@@ -1132,8 +1180,8 @@ function lyricsPanel(song, take) {
   if (!prefs.roomSeen) requestAnimationFrame(() => { if (!prefs.roomSeen && state.tab === 'lyrics' && state.song && !active && !tapping && !document.querySelector('dialog[open]')) writingRoom(); });
   if (tapping && tapping.take !== take) endTiming();
   const flip = h('button.accent', { onclick: () => { if (state.editing) saveLyrics(song); state.editing = !state.editing; render(); } }, state.editing ? 'Done' : 'Edit');
-  if (!state.editing) return [!tapping && h('div.row.roomhead', {}, h('b.grow.serif', {}, 'The Writing Room'), h('button.accent', { onclick: writingRoom }, 'How it works')), h('div.row.loose', {}, songFacts(song), nameButton(song)), tapping ? null : [lyricMic(song), singSwitch()], song.lyrics.trim() ? [h('div.row.head', {}, h('h2.grow', {}, 'Lyrics'), !tapping && [shareButton(() => shareSheet(take, song)), flip]), followTools(song, take), followSheet(song, take), tapping && tapBar()]
-    : h('div.empty', {}, h('b', {}, 'No lyrics yet'), h('p', {}, 'Write words, and drop chords in as you go.'), h('br'), h('button.primary', { onclick: () => { state.editing = true; render(); document.querySelector('textarea.lyrics').focus(); } }, 'Start writing'))].filter(Boolean);
+  if (!state.editing) return [!tapping && h('div.row.roomhead', {}, h('b.grow.serif', {}, 'The Writing Room'), h('button.accent', { onclick: writingRoom }, 'How it works')), h('div.row.loose', {}, songFacts(song), nameButton(song)), song.lyrics.trim() ? [h('div.row.head', {}, h('h2.grow', {}, 'Lyrics'), !tapping && flip), followTools(song, take), followSheet(song, take), tapping ? tapBar() : [h('br'), lyricMic(song)]]
+    : [lyricMic(song), h('div.empty', {}, h('p', {}, 'Or type your words, and drop chords in as you go.'), h('br'), h('button.primary', { onclick: () => { state.editing = true; render(); document.querySelector('textarea.lyrics').focus(); } }, 'Start writing'))]].filter(Boolean);
   let timer;
   const box = h('textarea.lyrics', { value: song.lyrics, placeholder: '[Verse]\n[Am]Words with [F]chords in brackets', 'aria-label': 'Lyrics', autocapitalize: 'sentences',
     oninput: () => { song.lyrics = box.value; clearTimeout(timer); timer = setTimeout(() => saveLyrics(song), 300); }, onblur: () => saveLyrics(song) });
@@ -1203,11 +1251,10 @@ function songSheet(song) {
       song.bpm ? [tempoControls(song.bpm, bpm => set({ bpm })), h('button.accent', { style: 'margin-left:20px', onclick: () => set({ bpm: null }) }, 'Clear tempo')] : h('button.accent', { onclick: () => set({ bpm: 100 }) }, 'Set tempo'),
       stepper('Beats per bar', song.beats || 4, 2, 12, 1, beats => set({ beats })),
       h('div.row', {}, h('span.grow', {}, 'Transpose'), h('button.accent', { onclick: () => set(transposeSong(song, -1)) }, 'Down'), h('button.accent', { style: 'padding:0 12px', onclick: () => set(transposeSong(song, 1)) }, 'Up')),
-      shareButton(e => { e.target.closest('dialog').close(); shareSheet(findTake(state.take), song); }), h('br'),
-      take?.songId === song.id && h('button.primary.another', { onclick: e => { e.target.closest('dialog').close(); sendSheet(song, take); } }, 'Send to a friend to add a track'),
-      take?.songId === song.id && [h('button.accent', { onclick: e => { e.target.closest('dialog').close(); takeMenu(take); } }, 'Recording: notes, move or delete'), h('br')],
-      h('button.accent', { onclick: () => pickFiles(song.id) }, 'Import audio into this session'), h('br'),
-      h('button.danger', { onclick: e => { e.target.closest('dialog').close(); deleteSong(song); } }, 'Delete session')];
+      h('details.extras', {}, h('summary', {}, 'More', h('i', { 'aria-hidden': 'true' }, '▾')),
+        take?.songId === song.id && h('button.accent', { onclick: e => { e.target.closest('dialog').close(); takeMenu(take); } }, 'This take: notes, move or delete'),
+        h('button.accent', { onclick: () => pickFiles(song.id) }, 'Import audio into this session'),
+        h('button.danger', { onclick: e => { e.target.closest('dialog').close(); deleteSong(song); } }, 'Delete session'))];
   }, () => { if (findSong(song.id)) render(); });
 }
 
@@ -1215,7 +1262,8 @@ function songSheet(song) {
 
 class Player {
   constructor(take, draw) {
-    this.take = take; this.draw = draw; this.loop = null; this.levels = []; this.kept = new Map(); this.solo = new Set(); this.audio = new Audio(); this.audio.preload = 'auto';
+    this.take = take; this.draw = draw; this.loop = null; this.speed = 1; this.levels = []; this.kept = new Map(); this.solo = new Set(); this.audio = new Audio(); this.audio.preload = 'auto';
+    this.audio.preservesPitch = this.audio.webkitPreservesPitch = true;
     this.length = fullLength(take);
     this.load();
     for (const type of ['play', 'pause', 'seeked', 'ended']) this.audio.addEventListener(type, () => { this.tick(); draw(); });
@@ -1238,6 +1286,7 @@ class Player {
     this.length = fullLength(this.take);
     this.measure(blob);
     this.audio.src = this.url = URL.createObjectURL(blob);
+    this.setSpeed(this.speed);
     if (at) this.seek(at);
     if (playing) this.audio.play().catch(() => {});
     this.mixed?.();
@@ -1263,6 +1312,8 @@ class Player {
     if (this.loop && this.audio.ended) this.seek(this.loop[0]);
     try { await this.audio.play(); } catch (error) { console.error(error); toast('This take couldn’t be played. Tap play again.'); }
   }
+  // Slower or back to normal, at the same pitch.
+  setSpeed(speed) { this.speed = speed; this.audio.defaultPlaybackRate = this.audio.playbackRate = speed; }
   seek(t) { this.audio.currentTime = Math.min(Math.max(0, t), this.length); }
   setLoop(range) { this.loop = range && range[1] - range[0] >= 0.2 ? range : null; if (this.loop && (this.time < this.loop[0] || this.time > this.loop[1])) this.seek(this.loop[0]); this.draw(); }
   close() { this.closed = true; this.kept.clear(); cancelAnimationFrame(this.frame); this.audio.pause(); URL.revokeObjectURL(this.url); this.draw = () => {}; }
@@ -1277,6 +1328,14 @@ function fit(canvas) {
 // The machine itself, for the take that is threaded: its face, its keys and the sound wave below them.
 // The slim one is a single strip, for the top of the other pages.
 let loopStart = null, threaded = null;
+// Slows the tape down to learn a part, without lowering it. Recording is always at full speed.
+function speedButton() {
+  const name = v => v === 1 ? 'Speed' : `${Math.round(v * 100)}%`;
+  const button = h('button.option.sizes.speed', { 'aria-haspopup': 'menu', onclick: () => dropDown(button, [1, 0.9, 0.8, 0.7, 0.6, 0.5].map(v => [v, v === 1 ? 'Full speed' : `${v * 100}%`, v === 1 ? 'Recording always uses this' : v === 0.5 ? 'Half speed, same pitch' : '']), player?.speed || 1, v => { player?.setSpeed(v); show(); }) });
+  const show = () => { const v = player?.speed || 1; button.replaceChildren(h('span', {}, name(v)), h('i', {}, '▾')); button.classList.toggle('slowed', v !== 1); button.setAttribute('aria-label', `Speed: ${Math.round(v * 100)}%. Change`); };
+  show();
+  return button;
+}
 function tapeDeck(take, slim) {
   if (threaded !== take) { threaded = take; loopStart = null; state.track = 1; }
   let scrub = null;
@@ -1351,7 +1410,7 @@ function tapeDeck(take, slim) {
   drawDeck = draw;
   if (slim) return { slim: h('div.slim', {}, play, take ? h('div.grow', {}, canvas, h('div.row.soft.nums', {}, h('span.grow', {}, versions(take) || `Recording on track ${state.track}`), now)) : h('span.grow.soft', {}, 'No take on the machine'), rec) };
   return { face: spools, keys: h('div.deck', {}, rec, rewind, play, stop, loopButton),
-    wave: h('div.multi', {}, h('div.row.soft.nums', {}, h('span.clock', {}, take ? now : '0:00.0', h('span.total', {}, ` / ${precise(total)}`)), take && versions(take), lanes.sizes), lanes.el, hint) };
+    wave: h('div.multi', {}, h('div.row.soft.nums', {}, h('span.clock', {}, take ? now : '0:00.0', h('span.total', {}, ` / ${precise(total)}`)), take && versions(take), take && speedButton(), lanes.sizes), lanes.el, hint) };
 }
 
 // Opens a take full screen, to zoom in, move markers, cut and crossfade.
@@ -1919,17 +1978,21 @@ async function pickMic() {
       h('p.soft', {}, 'If the sound moves from your headphones to the speaker, go back to Automatic. Some phones do that with Bluetooth.')]], () => { if (!state.song && !active) render(); });
   await look();
 }
-// Asked once, when the app is first opened. After that it is a line on the opening card.
+// Asked once, at the first recording. After that it is in Settings. Gives back whether to go ahead.
 async function askMic() {
-  if (prefs.micAsked || prefs.mic || active || document.querySelector('dialog')) return;
-  const how = await ask('Which microphone?', { text: 'Your phone’s own usually sounds best. With headphones in, your phone may use theirs instead unless you choose. If it asks to allow the microphone, tap Allow.', actions: [['Choose a microphone', 'pick', 'primary'], ['Let my phone decide', 'auto']] });
+  if (prefs.micAsked || prefs.mic || state.takes.length) return true;
+  const how = await ask('Which microphone?', { text: 'Your phone’s own usually sounds best. With headphones in, your phone may use theirs instead unless you choose. If it asks to allow the microphone, tap Allow.', actions: [['Let my phone decide', 'auto', 'primary'], ['Choose a microphone', 'pick']] });
+  if (!how) return false;
   prefs.micAsked = true; savePrefs();
   if (how === 'pick') pickMic();
+  return how === 'auto';
 }
 // again: a channel of that take to record once more, in place of a new layer.
 async function record(songId, over, again, track = over && !again ? freeTrack(tracksOf(over)) : null) {
   if (active) return;
   const played = keys;
+  if (!played && !await askMic()) return;
+  keepSafe();
   if (!played && over && !(again && !layersOf(over).length) && prefs.lag === undefined && !prefs.lagAsked) {
     const how = await ask('Line up your layers first?', { text: 'Headphones play a little late. A 6 second sound check makes your layers land right on time.', actions: [['Do the sound check', 'check', 'primary'], ['Record now', 'go']] });
     if (!how) return;
@@ -2231,8 +2294,7 @@ try {
     toast(`${take.title} was cut off last time. It’s been recovered.`);
   }
   render();
-  // Once the logo has come to rest.
-  setTimeout(askMic, 1100);
+  if (state.takes.length) keepSafe();
 } catch (error) {
   console.error(error);
   app.replaceChildren(h('div.empty', {}, h('b', {}, 'Songreel can’t open its storage'), 'If you’re in Private Browsing, switch it off and try again.'));

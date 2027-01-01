@@ -366,3 +366,21 @@ test('richer chords are heard, and a bass settles the root', async () => {
   [48, 55, 52, 59, 48, 64, 55, 59, 48, 64, 55, 59, 48, 64, 55, 59].forEach((midi, n) => pluck(midi, 1).forEach((v, i) => { const at = Math.round(n * 0.25 * rate) + i; if (at < picked.length) picked[at] += v * 0.5; }));
   assert.deepEqual(detectChords(picked, rate).chords.map(c => chordName(c)), ['Cmaj7']);
 });
+
+test('a backup brings everything back, and a broken one is turned away', async () => {
+  const { isBackup, makeBackup, openBackup } = await import('../backup.js');
+  const sounds = { a: Int16Array.from({ length: 50000 }, (_, i) => Math.sin(i / 20) * 20000), b: Int16Array.from({ length: 9000 }, (_, i) => (i * 7919) % 65536 - 32768), c: new Int16Array(0) };
+  const sound = (id, more) => ({ id, sampleRate: 48000, duration: 1, ...more }), about = { songs: [{ id: 's', title: 'Porch Light', lyrics: '[G]Words é', created: 1, maybe: { G: ['Em7'] } }],
+    takes: [sound('t', { sound: 'a', songId: 's', title: 'Take 1', created: 2, marks: [], peaks: [0.5], times: [{ text: 'Words', time: 1 }], layers: [sound('b', { name: 'Bass', volume: 0.7, others: [sound('c')] })] })] };
+  const file = await makeBackup(about, ['a', 'b', 'c'], async id => sounds[id]), held = await openBackup(file);
+  assert.ok(await isBackup(file));
+  assert.deepEqual(held.songs, about.songs);
+  assert.deepEqual(held.takes, about.takes);
+  assert.deepEqual(held.soundsOf(held.takes[0]), ['a', 'b', 'c']);
+  for (const id of ['a', 'b', 'c']) assert.deepEqual(await held.soundOf(id), sounds[id]);
+  await assert.rejects(openBackup(file.slice(0, file.size - 5)));
+  await assert.rejects(openBackup(new Blob(['something else entirely, which is long enough to look at'])));
+  // A take whose sound is missing is left out, and said to be.
+  const short = await openBackup(await makeBackup(about, ['a', 'b'], async id => sounds[id]));
+  assert.deepEqual([short.takes.length, short.missing], [0, 1]);
+});
