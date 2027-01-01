@@ -2,6 +2,7 @@ import * as db from './db.js';
 import { logo } from './logo.js';
 import { Recording, isWanted, micName, micProblem, micsSeen, openMic, useMic } from './audio.js';
 import { FINISHES, goldRecord, key, machine, metronomeArt, shareArt, studioMic } from './tape.js';
+import { ENDING, isSession, news, pack, unpack } from './trade.js';
 import { A4_RANGE, IN_TUNE, SIGNS, TUNINGS, Tuner, tunerFace } from './tuner.js';
 import { chartPDF, chartText } from './chart.js';
 import { listenForLyrics } from './lyrics.js';
@@ -139,13 +140,13 @@ const soundId = channel => channel.sound || channel.id;
 const soundsOf = take => [take, ...layersOf(take)].flatMap(c => [soundId(c), ...(c.others || []).map(o => o.id)]);
 const takeName = t => t.called || `Take ${t.number || 1}`;
 const channelTakes = channel => [{ ...soundOf(channel), chosen: true }, ...(channel.others || [])].sort((a, b) => a.number - b.number);
-const soundOf = c => ({ id: soundId(c), number: c.number || 1, offset: c.offset || 0, duration: c.duration, sampleRate: c.sampleRate, made: c.made || c.created, late: c.late, raised: c.raised, called: c.called || '', ...(c.peaks && { peaks: c.peaks }) });
+const soundOf = c => ({ id: soundId(c), number: c.number || 1, offset: c.offset || 0, duration: c.duration, sampleRate: c.sampleRate, made: c.made || c.created, late: c.late, raised: c.raised, called: c.called || '', by: c.by || '', ...(c.peaks && { peaks: c.peaks }) });
 function chooseTake(take, channel, id) {
   const next = channel.others?.find(o => o.id === id);
   if (!next) return;
   channel.others = [...channel.others.filter(o => o !== next), soundOf(channel)];
   const { id: sound, ...rest } = next;
-  Object.assign(channel, { called: '' }, rest, channel === take ? { sound } : { id: sound });
+  Object.assign(channel, { called: '', by: '' }, rest, channel === take ? { sound } : { id: sound });
 }
 const fullLength = take => Math.max((take.offset || 0) + take.duration, ...layersOf(take).map(l => l.offset + l.duration));
 async function int16Of(audioId) {
@@ -272,6 +273,7 @@ async function importFiles(files, songId) {
   for (const file of files) {
     toast(`Importing ${file.name}…`);
     try {
+      if (isSession(new Uint8Array(await file.slice(0, 64).arrayBuffer()))) { importing--; await openSession(file); return; }
       const context = new (window.AudioContext || window.webkitAudioContext)(), audio = await context.decodeAudioData(await file.arrayBuffer());
       context.close();
       songId ??= (await addSong(file.name.replace(/\.[^.]+$/, ''))).id;
@@ -309,6 +311,110 @@ async function share(file) {
   h('a', { href: url, download: file.name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
+
+// ---- Trading sessions ----
+// A session goes to a friend as a file. They add to it and send it back, and whatever is new lands here beside what was there.
+// The first time, it is given a name of its own (song.trade) that it keeps on every phone. song.known: every sound that has gone
+// out or come in, so that something deleted here isn't brought back by mistake.
+const friendOf = channel => channel.by && channel.by !== prefs.name ? channel.by : '';
+async function packSession(song, take, message) {
+  song.trade ||= crypto.randomUUID();
+  const channels = [...tracksOf(take)], sounds = [];
+  for (const [, c] of channels) sounds.push({ id: soundId(c), samples: await int16Of(soundId(c)) });
+  const file = new File(pack({ trade: song.trade, from: prefs.name, message, song: { title: song.title, lyrics: song.lyrics, key: song.key, bpm: song.bpm, beats: song.beats, capo: song.capo },
+    take: take && { id: take.id, title: take.title, key: take.key, bpm: take.bpm, master: take.master, marks: take.marks,
+      channels: channels.map(([track, c]) => ({ ...soundOf(c), sound: soundId(c), kin: [...new Set([...channelTakes(c).map(t => t.id), ...(c.kin || [])])], track, name: channelName(take, c), by: c.by || prefs.name, volume: c.volume, pan: c.pan, muted: c.muted, fx: c.fx })) } }, sounds),
+  fileName(`${song.title}, from ${prefs.name}`) + ENDING, { type: 'application/octet-stream' });
+  song.known = [...new Set([...(song.known || []), ...sounds.map(s => s.id)])];
+  song.agreed = song.lyrics;
+  await saveSong(song);
+  return file;
+}
+const HOW = `It's a Songreel session. Save the file, open ${new URL('.', location.href).href} and tap "Open a friend's session". Add a track and send it back to me!`;
+function sendSheet(song, take) {
+  let file = null, busy = false, message = '';
+  player?.audio.pause();
+  sheet('Send to a friend', draw => {
+    const name = h('input', { type: 'text', value: prefs.name || '', placeholder: 'Your name', maxLength: 30, 'aria-label': 'Your name', oninput: e => { prefs.name = e.target.value.trim(); savePrefs(); if (file) { file = null; draw(); } } });
+    const note = h('textarea', { rows: 2, value: message, maxLength: 500, placeholder: 'Could you add a harmony on the chorus?', 'aria-label': 'A note for your friend', oninput: e => { message = e.target.value; if (file) { file = null; draw(); } } });
+    const ready = async () => {
+      if (!prefs.name) { name.focus(); toast('Add your name, so they know who it’s from.'); return; }
+      busy = true; draw();
+      try { await new Promise(r => setTimeout(r, 30)); file = await packSession(song, take, message); } catch (error) { console.error(error); toast('That couldn’t be packed up. Try again.'); }
+      busy = false; draw();
+    };
+    return [h('p.soft', {}, 'They add a track and send it back. It lands on your tape beside yours, and nothing you made is changed.'),
+      name, note,
+      file ? h('button.primary.another', { onclick: () => sendFile(file) }, `Send the session, ${(file.size / 1e6).toFixed(1)} MB`) : h('button.primary.another', { disabled: busy, onclick: ready }, busy ? 'Packing it up…' : 'Pack it up'),
+      file && file.size > 95e6 && h('p.soft', {}, 'That is too big for most texts. AirDrop or a shared drive will take it.'),
+      h('button.accent', { onclick: () => shareText('Songreel', HOW) }, 'New to Songreel? Send them the link')];
+  }, () => { if (!active) render(); });
+}
+async function sendFile(file) {
+  const shares = navigator.canShare?.({ files: [file] });
+  await share(file);
+  if (!shares) toast('Saved to your downloads. Send that file to your friend.');
+}
+// Any kind of file can be picked, because a phone greys out the kinds it doesn't know.
+const pickSession = () => { const input = h('input', { type: 'file', onchange: () => input.files[0] && openSession(input.files[0]) }); input.click(); };
+async function openSession(file) {
+  toast('Opening…');
+  let sent;
+  try { sent = unpack(new Uint8Array(await file.arrayBuffer()), Object.keys(SECTIONS)); } catch (error) { console.error(error); toast('That isn’t a Songreel session, or part of it is missing. Ask for it again.'); return; }
+  if (active) return toast('Finish recording first, then open it again.');
+  const friend = sent.from || 'Your friend', audio = c => ({ id: c.id, samples: sent.sounds.get(c.id).samples });
+  const bare = ({ kin, ...c }) => ({ ...c, by: c.by || friend });
+  let take = sent.take && findTake(sent.take.id), song = (take && findSong(take.songId)) || state.songs.find(s => s.trade === sent.trade), added = [], words = '';
+  const fresh = !song;
+  try {
+    if (!song) { song = { ...blankSong(sent.song.title), ...sent.song, trade: sent.trade, known: [], agreed: sent.song.lyrics }; await db.put('songs', song); state.songs.push(song); }
+    const known = new Set(song.known || []);
+    if (!take && sent.take?.channels.length) {
+      const [first, ...rest] = sent.take.channels, { id: sound, track, name, ...main } = bare(first), { channels, ...about } = sent.take;
+      take = { ...newTake(song.id), ...about, ...main, sound, channelName: /^Track \d+$/.test(name) ? '' : name, songId: song.id, kin: first.kin,
+        layers: rest.map((c, i) => ({ ...bare(c), kin: c.kin, track: c.track > 1 ? c.track : i + 2 })) };
+      await db.storeEdit(take, sent.take.channels.map(audio));
+      state.takes.push(take);
+      added = sent.take.channels.map((c, i) => `Track ${i ? take.layers[i - 1].track : 1}${c.by ? `, by ${c.by}` : ''}`);
+      open(song.id, take.id, { tab: 'record' });
+    } else {
+      open(song.id, take?.id, { tab: 'record' });
+      if (take) {
+        const on = tracksOf(take), mine = [...on].map(([track, c]) => ({ track, ids: [...channelTakes(c).map(t => t.id), ...(c.kin || [])], highest: Math.max(...channelTakes(c).map(t => t.number)) }));
+        const held = new Set([...on.values()].flatMap(c => channelTakes(c).map(t => t.id))), look = again => news(mine.map(m => ({ ...m, ids: m.ids.filter(id => held.has(id) || !sent.sounds.has(id)) })), sent.take.channels, known, again);
+        let found = look(false);
+        if (!found.layers.length && !found.takes.length && found.gone && await ask('Bring back what you deleted?', { text: `${friend} sent tracks that you had here before and deleted.`, actions: [['Bring them back', true]] })) found = look(true);
+        if (found.layers.length || found.takes.length) {
+          remember(take);
+          take.layers = [...layersOf(take), ...found.layers.map(c => ({ ...bare(c), kin: c.kin }))];
+          for (const { track, channel } of found.takes) { const c = on.get(track), { id, number, offset, duration, sampleRate, made, raised, called, by, peaks } = bare(channel); c.others = [...(c.others || []), { id, number, offset, duration, sampleRate, made, raised, called, by, peaks }]; }
+          await db.storeEdit(take, [...found.layers, ...found.takes.map(t => t.channel)].map(audio));
+          remember(take, `what ${friend} added`);
+          added = [...found.layers.map(c => `Track ${c.track} is new${c.by ? `, by ${c.by}` : ''}`), ...found.takes.map(t => `Track ${t.track} has a new take${t.channel.by ? `, by ${t.channel.by}` : ''}`)];
+          player?.load();
+        }
+      }
+      // Words: whoever changed them since they were last the same on both phones. If both did, it's a question.
+      const theirs = sent.song.lyrics;
+      if (theirs.trim() && theirs !== song.lyrics && theirs !== song.agreed) {
+        const pick = !song.lyrics.trim() || song.lyrics === song.agreed ? 'theirs' : await ask('You both changed the lyrics', { actions: [['Keep mine', 'mine'], [`Use ${friend}’s`, 'theirs'], ['Keep both', 'both']] });
+        if (pick === 'theirs') { song.lyrics = theirs; words = 'The lyrics are changed'; } else if (pick === 'both') { song.lyrics += `\n\n${theirs}`; words = 'Their lyrics are under yours'; }
+      }
+      song.key ||= sent.song.key; song.bpm ||= sent.song.bpm;
+    }
+    song.trade ||= sent.trade;
+    song.known = [...new Set([...(song.known || []), ...sent.sounds.keys()])];
+    song.agreed = sent.song.lyrics;
+    await saveSong(song);
+  } catch (error) { failed(error); return; }
+  document.querySelector('.toast')?.remove();
+  render();
+  const list = [...added, words].filter(Boolean);
+  sheet(fresh ? song.title : added.length ? `${friend} added to it` : `From ${friend}`, () => [
+    sent.message && h('blockquote.note', {}, sent.message, h('cite', {}, friend)),
+    list.length ? h('div.card.arrived', {}, list.map(t => h('div.row', {}, h('i', {}, '✓'), t))) : h('p.soft', {}, 'There is nothing new in it. You have everything already.'),
+    fresh && h('p.soft', {}, 'Tap an empty track, press Record and add your part. Then tap the session’s name at the top and send it back.')]);
+}
 const makeMP3 = (samples, sampleRate, count = 1) => new Promise((resolve, reject) => {
   const maker = new Worker('mp3-worker.js');
   maker.onmessage = ({ data }) => { maker.terminate(); data.error ? reject(data.error) : resolve(new Blob(data.parts, { type: 'audio/mpeg' })); };
@@ -341,6 +447,7 @@ function shareSheet(take, song = findSong(take?.songId)) {
       part: take.marks.find(m => m.kind === 'chorus')?.time || 0, ui: { h, ask, clock, share, fileName } });
   };
   sheet('Share', draw => [
+    song && take && h('div.card', {}, choice('Send to a friend', 'They add a track and send it back', e => { e.target.closest('dialog').close(); sendSheet(song, take); })),
     take && [h('h2.pictured', {}, shareArt('record'), take.title), h('div.card', {},
       canMakeVideo() && choice('Video', 'Your tape machine and lyrics, for Instagram or TikTok', film),
       mp3 ? choice('Share the MP3', `Ready, ${size(mp3)}`, () => share(new File([mp3], fileName(take.title) + '.mp3', { type: 'audio/mpeg' })), true)
@@ -495,7 +602,7 @@ function startPage() {
     h('div.tabbar', {}, Object.keys(TABS).map(id => h('button', {}, icon(TAB_ICONS[id]), TABS[id])))),
   h('div.shade', { onclick: e => { if (back && e.target === e.currentTarget) close(); } },
     h(`main.popup${document.querySelector('.popup') ? '' : '.arrive'}`, {}, back && h('button.soft.shut', { 'aria-label': `Back to ${back.title}`, onclick: close }, '✕'),
-      brand(), h('button.primary.newsession', { onclick: newSession }, '+  New session'),
+      brand(), h('button.primary.newsession', { onclick: newSession }, '+  New session'), h('button.accent.friend', { onclick: pickSession }, 'Open a friend’s session'),
       state.songs.length ? h('h2', {}, 'Recent sessions') : h('p.soft.first', {}, 'A session keeps your takes and lyrics for one idea together. Start one, press Record, and name it whenever you like.'),
       list, h('button.soft.micline', { onclick: pickMic }, 'Microphone: ', h('b', {}, prefs.mic || 'Automatic'), ' ›'), tools))];
 }
@@ -768,6 +875,7 @@ function songSheet(song) {
       stepper('Beats per bar', song.beats || 4, 2, 12, 1, beats => set({ beats })),
       h('div.row', {}, h('span.grow', {}, 'Transpose'), h('button.accent', { onclick: () => set(transposeSong(song, -1)) }, 'Down'), h('button.accent', { style: 'padding:0 12px', onclick: () => set(transposeSong(song, 1)) }, 'Up')),
       shareButton(e => { e.target.closest('dialog').close(); shareSheet(findTake(state.take), song); }), h('br'),
+      take?.songId === song.id && h('button.primary.another', { onclick: e => { e.target.closest('dialog').close(); sendSheet(song, take); } }, 'Send to a friend to add a track'),
       take?.songId === song.id && [h('button.accent', { onclick: e => { e.target.closest('dialog').close(); takeMenu(take); } }, 'Recording: notes, move or delete'), h('br')],
       h('button.accent', { onclick: () => pickFiles(song.id) }, 'Import audio into this session'), h('br'),
       h('button.danger', { onclick: e => { e.target.closest('dialog').close(); deleteSong(song); } }, 'Delete session')];
@@ -944,7 +1052,7 @@ function trackLanes(take, total, scrub, drop) {
   const pick = n => { state.track = n; for (const row of rows) row.mark(); };
   for (let n = 1; n <= size; n++) {
     const channel = on.get(n), name = channel ? channelName(take, channel) : '', words = h('span.waiting'), canvas = channel && h('canvas', { 'aria-hidden': 'true' });
-    const number = h('button.number', { 'aria-label': channel ? `Track ${n}, ${name}` : `Track ${n}, empty`, onclick: () => pick(n) }, h('i'), h('b', {}, String(n)), channel && name !== `Track ${n}` && h('span', {}, name));
+    const number = h('button.number', { 'aria-label': channel ? `Track ${n}, ${name}` : `Track ${n}, empty`, onclick: () => pick(n) }, h('i'), h('b', {}, String(n)), channel && (name !== `Track ${n}` || friendOf(channel)) && h('span', {}, name !== `Track ${n}` ? name : friendOf(channel)));
     const mute = channel && h('button.hush', { 'aria-label': `Mute ${name}`, 'aria-pressed': String(!!channel.muted), onclick: () => { channel.muted = !channel.muted; mute.setAttribute('aria-pressed', String(channel.muted)); row.classList.toggle('silent', channel.muted); mixChanged(take); } }, 'M');
     const edit = channel && h('button.cut', { 'aria-label': `Edit ${name}`, onclick: () => { pick(n); editFrom(edit, take, channel); } }, icon(SCISSORS));
     const all = channel && channelTakes(channel), takes = channel && h(`button.which${all.length > 1 ? '.many' : ''}`, { 'aria-label': `${name}, ${takeName(channel)}, ${all.length} in all. Takes`, 'aria-haspopup': 'menu', onclick: () => { pick(n); takesDrop(takes, take, channel); } }, h('small', {}, 'Take'), h('span', {}, String(channel.number || 1), h('i', {}, '▾')));
@@ -1187,7 +1295,7 @@ const mixChanged = take => { saveTake(take); remember(take, 'the mix', 'mix'); p
 // ---- Undo ----
 // Each step holds what a take was like before. The sound itself is never thrown away by a change, only put in `trash`, which is
 // emptied the next time the app opens.
-const CHANGES = ['layers', 'others', 'sound', 'number', 'offset', 'duration', 'sampleRate', 'peaks', 'muted', 'volume', 'pan', 'fx', 'master', 'finish', 'channelName', 'raised', 'cleaned', 'late', 'made', 'called'];
+const CHANGES = ['layers', 'others', 'sound', 'number', 'offset', 'duration', 'sampleRate', 'peaks', 'muted', 'volume', 'pan', 'fx', 'master', 'finish', 'channelName', 'raised', 'cleaned', 'late', 'made', 'called', 'by'];
 const seen = new Map();
 let undone = [], steps = [];
 const pictureOf = take => structuredClone(Object.fromEntries(CHANGES.map(k => [k, take[k]])));
@@ -1354,7 +1462,7 @@ function takesDrop(button, take, channel) {
     render();
   };
   const draw = () => list.replaceChildren(...channelTakes(channel).map(t => h('div.row', {},
-    naming?.t.id === t.id ? naming.field : h('button.grow', { 'aria-pressed': String(!!t.chosen), onclick: () => { if (!t.chosen) { chooseTake(take, channel, t.id); mixChanged(take); named = true; } dialog.close(); } }, h('i', {}, t.chosen ? '✓' : ''), h('b', {}, takeName(t))),
+    naming?.t.id === t.id ? naming.field : h('button.grow', { 'aria-pressed': String(!!t.chosen), onclick: () => { if (!t.chosen) { chooseTake(take, channel, t.id); mixChanged(take); named = true; } dialog.close(); } }, h('i', {}, t.chosen ? '✓' : ''), h('b', {}, takeName(t), friendOf(t) && h('small', {}, ` ${friendOf(t)}`))),
     h('button.rename', { 'aria-label': `Rename ${takeName(t)}`, onclick: () => { if (naming?.t.id === t.id) naming.field.blur(); else rename(t); } }, icon('M4 20l1-5L16 4l4 4L9 19zM14 6l4 4')),
     t.chosen ? h('span.nobin') : h('button.danger', { 'aria-label': `Delete ${takeName(t)}`, onclick: () => remove(t) }, icon(BIN)))));
   draw();

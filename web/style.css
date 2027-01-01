@@ -487,3 +487,11 @@ dialog summary { min-height: 44px; display: flex; align-items: center; color: va
 .peg.done { color: #3a1f06; background: radial-gradient(circle at 38% 32%, #fff3cf, #ffc766 60%, #ee9a35); border-color: #d98423; box-shadow: 0 0 16px #ffa63cb0; }
 @media (max-width: 350px) { .peg { width: 42px; height: 42px; } .strings { gap: 6px; } }
 .tunings i { margin-left: 6px; font: 11px sans-serif; color: var(--accent); }
+
+/* Sessions that go back and forth */
+.friend { display: block; width: 100%; min-height: 46px; margin-top: 4px; font-size: 17px; }
+.note { margin: 6px 0 14px; padding: 12px 16px; border-left: 4px solid var(--accent); border-radius: 4px 12px 12px 4px; background: var(--card); font: 400 19px/1.35 Kalam, cursive; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note cite { display: block; margin-top: 4px; font: 600 14px Jost, sans-serif; color: var(--soft); }
+.arrived .row { padding: 12px 14px; gap: 10px; } .arrived .row + .row { border-top: 1px solid var(--line); } .arrived i { font: 700 17px sans-serif; color: var(--accent); }
+.choosetake b small { font-size: 13px; font-weight: 500; color: var(--soft); }
+dialog input[aria-label='Your name'] { margin: 4px 0 10px; } .arrived + .soft { margin-top: 14px; }

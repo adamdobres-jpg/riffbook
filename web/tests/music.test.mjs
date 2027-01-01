@@ -236,3 +236,21 @@ test('cutting one track of several leaves silence, so the rest stays in time', a
   assert(out.subarray(1000, 2000).every(v => v === 0));
   assert(out.subarray(0, 990).every(v => v === 1000) && out.subarray(2010, 4000).every(v => v === 1000));
 });
+
+test('a session survives the trip, and only what is new is added', async () => {
+  const { news, pack, squeeze, unpack, unsqueeze } = await import('../trade.js');
+  const make = (n, f) => Int16Array.from({ length: n }, (_, i) => f(i));
+  const sounds = [make(50001, i => 9000 * Math.sin(i / 20) + (i * 7919 % 97)), make(5000, i => i % 2 ? 32767 : -32768), make(4097, () => 0), make(1, () => -32768), make(9000, () => Math.random() * 65536 - 32768)];
+  for (const s of sounds) assert.deepEqual(unsqueeze(squeeze(s), s.length), s);
+  assert.ok(squeeze(sounds[0]).length < sounds[0].length * 1.4);
+  const channel = (sound, track, more) => ({ sound, track, kin: [sound], sampleRate: 48000, name: `Track ${track}`, ...more });
+  const about = { trade: 'x1', from: 'Sam', message: 'hi', song: { title: 'T', lyrics: 'la', bpm: 9999, key: { tonic: 99 } }, take: { id: 't', title: 'Take 1', marks: [{ kind: 'verse', time: 0 }, { kind: '<b>', time: 1 }], channels: [channel('a', 1), channel('b', 2, { volume: Infinity, pan: -9 })] } };
+  const bytes = new Uint8Array(await new Blob(pack(about, [{ id: 'a', samples: sounds[0] }, { id: 'b', samples: sounds[1] }])).arrayBuffer()), got = unpack(bytes, ['verse']);
+  assert.deepEqual(got.sounds.get('b').samples, sounds[1]);
+  assert.deepEqual([got.song.bpm, got.song.key, got.take.marks.length, got.take.channels[1].volume, got.take.channels[1].pan], [240, null, 1, 1, -1]);
+  assert.throws(() => unpack(bytes.slice(0, -50), ['verse']));
+  assert.throws(() => unpack(new Uint8Array(100), ['verse']));
+  const mine = [{ track: 1, ids: ['a'], highest: 1 }, { track: 2, ids: ['m'], highest: 2 }], c = (id, track, kin = []) => ({ id, track, name: `Track ${track}`, kin: [id, ...kin] });
+  const found = news(mine, [c('a', 1), c('new', 2), c('redo', 2, ['m']), c('old', 4)], new Set(['old']));
+  assert.deepEqual([found.layers.map(l => [l.id, l.track, l.name]), found.takes.map(t => [t.channel.id, t.track, t.channel.number]), found.gone], [[['new', 3, 'Track 3']], [['redo', 2, 3]], 1]);
+});
