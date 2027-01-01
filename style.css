@@ -552,3 +552,11 @@ dialog:has(.perk) .actions .primary { background: none; box-shadow: none; border
 .singalong { margin: -4px 4px 12px; gap: 14px; } .singalong b { display: block; font-size: 16px; font-weight: 500; } .singalong .soft { font-size: 13.5px; display: block; }
 .dropdown .chordtype { margin: 10px 0; } .dropdown .chordtype input { margin: 0; flex: 1; width: 0; } .dropdown .chordtype button { width: auto; padding: 0 14px; } .dropdown .parts [aria-pressed=true] { background: color-mix(in srgb, var(--accent) 22%, var(--card)); }
 .toast button { pointer-events: auto; margin-left: 14px; color: inherit; text-decoration: underline; font-weight: 700; min-height: 0; padding: 4px 6px; }
+
+/* Chords: the arrow on a guess, the menu under a chord, and the page of every kind. */
+.sheet .maybe { font: 700 .8em sans-serif; margin-left: 1px; opacity: .75; }
+.chordmenu { max-height: min(460px, 76vh); overflow: hidden auto; position: relative; border-radius: 14px; } .chordmenu p.soft { margin: 2px 2px 7px; font-size: 13px; } .chordmenu .parts + p.soft { margin-top: 12px; }
+.dropdown .allchords { text-align: center; min-height: 44px; margin-top: 10px; padding: 0 12px; color: var(--accent); font-weight: 600; }
+.chosen { gap: 8px; margin-bottom: 8px; } .chosen b { font: 600 26px/1.2 var(--serif); overflow-wrap: anywhere; } .chosen button { flex: none; width: auto; min-height: 44px; padding: 0 14px; }
+.allkinds { max-height: 52vh; overflow: hidden auto; border-top: 1px solid var(--line); } .allkinds h2 { font-size: 13px; margin: 14px 0 7px; }
+.allkinds button { min-height: 42px; min-width: 46px; padding: 0 12px; border: 1px solid var(--line); border-radius: 21px; font-size: 16px; font-weight: 500; } .allkinds [aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: light-dark(#fff8ea, #2a1608); }
