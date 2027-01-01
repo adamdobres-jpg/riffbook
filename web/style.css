@@ -495,3 +495,51 @@ dialog summary { min-height: 44px; display: flex; align-items: center; color: va
 .arrived .row { padding: 12px 14px; gap: 10px; } .arrived .row + .row { border-top: 1px solid var(--line); } .arrived i { font: 700 17px sans-serif; color: var(--accent); }
 .choosetake b small { font-size: 13px; font-weight: 500; color: var(--soft); }
 dialog input[aria-label='Your name'] { margin: 4px 0 10px; } .arrived + .soft { margin-top: 14px; }
+
+/* Naming a track */
+.who { position: relative; flex: none; width: var(--name); height: 100%; } .who .number { width: 100%; }
+.pencil { position: absolute; top: 0; right: 0; width: 32px; height: 100%; min-height: 0; padding: 0; display: grid; place-items: center; color: #cdb993; }
+.pencil .icon svg { width: 15px; height: 15px; margin: 0; opacity: .7; } .who:has(.number span) .pencil .icon { transform: translateY(-7px); }
+.who .number span { grid-column: 1 / -1; margin-right: -2px; } .who .number:has(span) i { grid-row: 1; }
+.naming { padding: 12px; } .dropdown .naming input { font-size: 17px; margin: 0 0 10px; border-radius: 9px; background: var(--bg); }
+.parts { display: flex; flex-wrap: wrap; gap: 7px; } .dropdown .parts button { width: auto; min-height: 40px; padding: 0 13px; border: 1px solid var(--line); border-radius: 20px; font-size: 15px; font-weight: 500; }
+
+/* The keyboard */
+.keys { position: fixed; inset: auto 0 var(--tabs); z-index: 7; height: var(--keys); margin: auto; max-width: 900px; display: flex; flex-direction: column; gap: 6px; padding: 8px; color: #f0dfc0; border-top: 1px solid #1d0c04; box-shadow: 0 -8px 26px #0008; animation: keysup .22s ease-out;
+  background: linear-gradient(#0000, #0005), repeating-linear-gradient(91deg, #0000 0 7px, #0000001c 7px 9px, #0000 9px 17px), linear-gradient(#7b3f1f, #542610); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+@keyframes keysup { from { transform: translateY(100%); } }
+.keys .row { gap: 8px; align-items: center; flex: none; } .kinds { display: flex; gap: 5px; flex: 1; }
+.kinds button, .keys .extra, .octave, .pitch { min-height: 38px; padding: 0 13px; border-radius: 8px; font-size: 15px; font-weight: 600; color: #ead7b4; background: #1a0f0aa8; border: 1px solid #0007; box-shadow: inset 0 1px 3px #0009, 0 1px 0 #fff2; touch-action: manipulation; }
+.kinds [aria-pressed=true], .keys .extra[aria-pressed=true] { color: #2b1705; background: linear-gradient(#ffdc96, #f0a53d); box-shadow: 0 0 12px #ffa63c88; }
+.onto { min-height: 38px; padding: 0 4px; font-size: 14px; color: #ffd48a; white-space: nowrap; } body:has(.recorder) .onto { pointer-events: none; opacity: .6; } .octave { min-width: 44px; }
+.keybed { position: relative; flex: 1; min-height: 0; border-radius: 3px 3px 7px 7px; overflow: hidden; background: #120a06; border-top: 4px solid #7d1712; touch-action: none; }
+.ivory, .ebony { position: absolute; top: 0; }
+.ivory { height: 100%; border-radius: 0 0 6px 6px; border: 1px solid #0006; border-top: 0; background: linear-gradient(#d9cfba, #fbf5e6 12%, #fffaf0 82%, #e6dcc6); display: flex; align-items: flex-end; justify-content: center; } .ivory span { padding-bottom: 7px; font-size: 12px; font-weight: 600; color: #8a7553; pointer-events: none; }
+.ivory.down { background: linear-gradient(#cdbf9f, #f6e3b8 30%, #ffdc96); }
+.ebony { z-index: 1; height: 60%; border-radius: 0 0 5px 5px; background: linear-gradient(90deg, #0000 8%, #fff3 14%, #0000 26%), linear-gradient(#2a2422, #0e0b0a 82%, #3b3330 86%, #120e0c); box-shadow: 0 3px 5px #0009; } .ebony.down { background: linear-gradient(#4a2f18, #7c4a1c); }
+.haskeys .toast { inset: calc(env(safe-area-inset-top) + 8px) 16px auto; }
+.recorder.keyed { padding-bottom: calc(env(safe-area-inset-bottom) + 4px); } .recorder.keyed .machine { display: none; } .recorder.keyed .beats { position: absolute; right: 16px; top: 18px; margin: 0; } .recorder.keyed .chips, .recorder.keyed .using, .recorder.keyed .sheet, .recorder.keyed .warn { display: none; } .recorder.keyed .live { margin: 2px 0 0; } .recorder.keyed .live canvas { height: 34px !important; } .recorder.keyed .time { font-size: 28px; }
+.recorder.keyed .fromtop { min-height: 42px; margin-top: 2px; } .recorder.keyed .fromtop small { display: none; } .recorder.keyed .gap { min-height: 0; }
+.recorder.keyed .sign { margin-block: 8px 2px; }
+.recorder.keyed .sign { align-self: flex-start; margin: 10px 0 0; padding-inline: 16px; } .recorder.keyed .live { margin: -35px 0 6px 200px; justify-content: flex-end; } .recorder.keyed .live canvas { display: none; }
+@media (max-width: 350px) { .kinds button, .keys .extra { padding: 0 9px; font-size: 14px; } }
+:root { --tabs: calc(env(safe-area-inset-bottom) + 53px); --keys: max(210px, calc(100dvh - var(--tabs) - var(--top) - 104px)); }
+.keybar { display: flex; flex-direction: column; gap: 6px; flex: none; } .keys .octave { padding: 0 8px; } .keytools .extra { margin-left: auto; } .pitch { white-space: nowrap; }
+body:has(.recorder) .pitch { pointer-events: none; opacity: .5; }
+@media (max-width: 350px) { .keytools button { padding: 0 7px !important; font-size: 13.5px; } .keys .octave { min-width: 36px; } .keys .row { gap: 5px; } }
+@media (orientation: landscape) and (max-height: 500px) { :root { --keys: calc(100dvh - var(--top) - 70px); } .keys { bottom: 0; max-width: none; padding-bottom: calc(env(safe-area-inset-bottom) + 8px); padding-inline: calc(env(safe-area-inset-left) + 8px) calc(env(safe-area-inset-right) + 8px); } .keybar { flex-direction: row; gap: 14px; } .keytools { flex: 1; } .keytop { flex: none; } .keytop .kinds { flex: none; } .keys .upper { display: none; } }
+.upper { flex: 1; min-height: 0; display: flex; } .upper .ivory span { color: #a8906a; }
+.recorder.keyed .fromtop { margin-top: 0; } .recorder.keyed .live { margin: -35px 74px 6px 200px; }
+.stopper { position: absolute; top: calc(var(--top) + 8px); right: 16px; } .stopper .key { width: 48px; height: 46px; } .stopper .key span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.recorder.keyed .beats { right: 78px; }
+@media (max-width: 350px) { .recorder.keyed .sign { font-size: 15px; letter-spacing: 1px; padding-inline: 8px; } .recorder.keyed .live { margin-left: 150px; } .recorder.keyed .time { font-size: 24px; } }
+@media (orientation: landscape) and (max-height: 500px) { .recorder.keyed .fromtop { position: absolute; top: calc(var(--top) + 9px); right: 78px; width: auto; padding-inline: 18px; } .recorder.keyed .live { margin-right: 0; justify-content: flex-start; } .recorder.keyed .beats { right: 300px; } }
+/* What Pro adds, greyed out until it is on */
+.pro { font: 700 10px/1 var(--sans); letter-spacing: .6px; text-transform: uppercase; padding: 3px 5px 2px; border-radius: 4px; color: #2b1705; background: linear-gradient(#ffdc96, #f0a53d); } .locked .pro { margin-left: 6px; }
+.kinds .locked { color: #ead7b499; background: #1a0f0a66; } .chips .locked { opacity: 1; color: var(--soft, #8a7965); } .finishing.locked { flex-direction: column; color: #b9a78c; } .finishing.locked .pro { margin: 0; }
+.perk .soft { display: block; }
+.recorder.keyed .live { justify-content: flex-start; } .recorder.keyed .time { min-width: 0; text-align: left; }
+.perk { padding-block: 8px; } .perk ~ .perk { margin: 0; } dialog .tryit { width: 100%; margin: 14px 0 8px; }
+dialog:has(.perk) .actions .primary { background: none; box-shadow: none; border: 0; color: var(--accent); }
+.tokeys { display: none; } .lane.on .tokeys { display: flex; align-items: center; gap: 5px; flex: none; min-height: 36px; margin-right: 8px; padding: 0 10px; border-radius: 8px; font-size: 14px; font-weight: 600; color: #2b1705; background: linear-gradient(#ffdc96, #f0a53d); } .tokeys svg { width: 20px; height: 20px; }
+@media (max-width: 350px) { .who .number { grid-template-columns: 13px 1fr; padding-left: 5px; } }

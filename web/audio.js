@@ -77,18 +77,31 @@ export async function openMic(natural = true) {
   }
 }
 
+// An instrument on the screen, in the shape of a microphone. Its context carries on afterwards, so that it can still be played.
+const playedBy = ({ context, out }) => {
+  let to = null;
+  const open = { context, source: out, closed: false, stream: { getTracks: () => [] }, feed(node) { out.connect(to = node); }, close() { open.closed = true; if (to) out.disconnect(to); to = null; } };
+  return open;
+};
+export function openPlayer() {
+  route('playback');
+  const context = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+  context.resume();
+  return context;
+}
+
 // What the phone says about how late sound comes out. It doesn't count the way back in through the microphone.
 export const reportedDelay = context => (context.outputLatency || 0) + (context.baseLatency || 0);
 // A fair guess at the rest, until the sound check has measured it. And how long the limiter holds sound back.
 export const USUAL_LAG = 0.012;
 const LIMITER = 0.006;
 
-function clickAt(context, time, accent) {
+function clickAt(context, time, accent, out) {
   const tone = context.createOscillator(), level = context.createGain();
   tone.frequency.value = accent ? 1760 : 1175;
   level.gain.setValueAtTime(accent ? 0.7 : 0.45, time);
   level.gain.exponentialRampToValueAtTime(0.001, time + 0.04);
-  tone.connect(level).connect(context.destination);
+  tone.connect(level).connect(out);
   tone.start(time);
   tone.stop(time + 0.05);
 }
@@ -96,28 +109,32 @@ function clickAt(context, time, accent) {
 export class Recording {
   // lag: how much later sound comes back than the phone reports, in seconds, if it has been measured.
   // audioId: where the sound is stored. click: { bpm, beats, bars, keepGoing } or null. backing: a WAV blob to play along to.
-  constructor(audioId, click, onEnd, backing, { volume = 1, natural = true, lag = USUAL_LAG } = {}) {
-    Object.assign(this, { audioId, click, onEnd, backing, volume, natural, lag, frames: 0, peaks: [], level: 0, writes: [], pending: [], pendingFrames: 0, piece: 0, peak: 0, peakFrames: 0 });
+  // played: an instrument on the screen to record, { context, out }, in place of the microphone.
+  constructor(audioId, click, onEnd, backing, { volume = 1, natural = true, lag = USUAL_LAG, played = null } = {}) {
+    Object.assign(this, { played, audioId, click, onEnd, backing, volume, natural, lag, frames: 0, peaks: [], level: 0, writes: [], pending: [], pendingFrames: 0, piece: 0, peak: 0, peakFrames: 0 });
   }
 
   async start() {
-    this.mic = await openMic(this.natural);
+    this.mic = this.played ? playedBy(this.played) : await openMic(this.natural);
     const { context } = this.mic;
     await context.audioWorklet.addModule('capture-worklet.js');
     this.sampleRate = context.sampleRate;
     this.node = new AudioWorkletNode(context, 'capture', { channelCount: 1, channelCountMode: 'explicit' });
     this.node.port.onmessage = ({ data }) => data.done ? this.flushed?.() : this.receive(data);
 
+    // Everything heard but not recorded goes through here, so that it can be cut off at once.
+    const heard = this.heard = context.createGain();
+    heard.connect(context.destination);
     const backing = this.backing && await context.decodeAudioData(await this.backing.arrayBuffer());
     this.downbeat = context.currentTime + (backing ? 1.5 : 0);
     if (this.click) {
       const first = context.currentTime + 0.3, beat = 60 / this.click.bpm, count = this.click.beats * this.click.bars;
       this.downbeat = first + count * beat;
-      for (let i = 0; i < count; i++) clickAt(context, first + i * beat, i % this.click.beats === 0);
+      for (let i = 0; i < count; i++) clickAt(context, first + i * beat, i % this.click.beats === 0, heard);
       if (this.click.keepGoing) {
         let next = 0;
         this.clicker = setInterval(() => {
-          while (this.downbeat + next * beat < context.currentTime + 0.5) clickAt(context, this.downbeat + next * beat, next++ % this.click.beats === 0);
+          while (this.downbeat + next * beat < context.currentTime + 0.5) clickAt(context, this.downbeat + next * beat, next++ % this.click.beats === 0, heard);
         }, 100);
       }
     }
@@ -130,18 +147,19 @@ export class Recording {
       this.backingLevel.gain.value = this.volume;
       const limiter = context.createDynamicsCompressor();
       Object.entries({ threshold: -3, knee: 0, ratio: 20, attack: 0.002, release: 0.1 }).forEach(([k, v]) => { limiter[k].value = v; });
-      player.connect(this.backingLevel).connect(limiter).connect(context.destination);
+      player.connect(this.backingLevel).connect(limiter).connect(heard);
       player.start(this.downbeat - LIMITER);
     }
     // The downbeat reaches your ears a little after it is played, and what you play takes a little longer to come back.
     // The phone's figure can settle as the sound starts, so it is read until the downbeat.
-    this.aim = () => { this.late = this.click || backing ? Math.max(0, reportedDelay(context) + this.lag) : 0; this.firstFrame = Math.round((this.downbeat + this.late) * this.sampleRate); };
+    // An instrument on the screen is heard just as late as the music it is played to, so it is in time already.
+    this.aim = () => { this.late = !this.played && (this.click || backing) ? Math.max(0, reportedDelay(context) + this.lag) : 0; this.firstFrame = Math.round((this.downbeat + this.late) * this.sampleRate); };
     this.aim();
 
     // The silent path to the output is what keeps the capture node running.
     const silence = context.createGain();
     silence.gain.value = 0;
-    this.node.connect(silence).connect(context.destination);
+    this.node.connect(silence).connect(heard);
     const gone = () => this.onEnd('The microphone was taken away, so the take was stopped and saved.'), watch = error => error ? gone() : this.mic.stream.getTracks().forEach(t => { t.onended = gone; });
     watch();
     this.mic.feed(this.node, this.downbeat + (this.click || backing ? 1 : 0), watch);
@@ -197,7 +215,9 @@ export class Recording {
       // Collect what the audio thread is still holding, but don't wait on one that has died.
       await Promise.race([new Promise(done => { this.flushed = done; this.node.port.postMessage('flush'); }), new Promise(done => setTimeout(done, 1500))]);
     }
+    if (this.played && this.mic) this.mic.context.onstatechange = null;
     this.mic?.close();
+    this.heard?.disconnect();
     // Anything that turns up after this is too late to be saved, so it isn't counted either.
     this.finished = true;
     this.write();
