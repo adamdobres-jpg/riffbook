@@ -192,14 +192,15 @@ function drawCounter(c, seconds) {
 }
 
 // show(seconds, progress, level, lit): the reels are placed by the time on the tape, so winding back turns them back.
-export function machine(finish = 'cream') {
+// width: how wide to draw it in pixels, when it isn't on the page.
+export function machine(finish = 'cream', width = 0) {
   const el = document.createElement('canvas'), still = document.createElement('canvas'), f = FINISHES[finish] || FINISHES.cream;
   el.className = 'reels';
   el.setAttribute('aria-hidden', 'true');
   let needle = 0, last = 0;
   el.show = (seconds, progress, level = 0, lit = false) => {
-    if (!el.clientWidth) return;
-    const scale = el.clientWidth / W * Math.min(3, devicePixelRatio || 1), c = el.getContext('2d');
+    if (!width && !el.clientWidth) return;
+    const scale = width ? width / W : el.clientWidth / W * Math.min(3, devicePixelRatio || 1), c = el.getContext('2d');
     if (el.width !== Math.round(W * scale)) {
       for (const canvas of [el, still]) { canvas.width = Math.round(W * scale); canvas.height = Math.round(H * scale); }
       const s = still.getContext('2d'); s.scale(scale, scale); drawFace(s, f);
