@@ -5,9 +5,9 @@ piano/  Salamander Grand Piano V3 by Alexander Holm, a Yamaha C5.
         From https://github.com/sfzinstruments/SalamanderGrandPiano
         Changed for this app: three of the sixteen touches, one microphone for each note, trimmed, evened out in volume, made into MP3.
 
-bass/   Fashionbass by Karoryfer Samples.
+hollow/ Black And Blue Basses by Karoryfer Samples: the black hollow-bodied bass, played with the fingers.
         Public domain (CC0 1.0), https://creativecommons.org/publicdomain/zero/1.0/
-        From https://github.com/sfzinstruments/karoryfer.fashionbass
-        Changed for this app: three of the five touches, trimmed, evened out in volume, made into MP3.
+        From https://github.com/sfzinstruments/karoryfer.black-and-blue-basses
+        Changed for this app: three of the four touches, every other note, tone rolled down, lows filled out, warmed, made into MP3.
 
 The file names are the note's MIDI number, then how hard it was played: 0 softly, 1 firmly, 2 hard.
