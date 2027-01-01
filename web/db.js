@@ -32,6 +32,12 @@ export const deleteTake = (id, layerIds = []) => run(['takes', 'audio'], 'readwr
   tx.objectStore('takes').delete(id);
   for (const audio of [id, ...layerIds]) tx.objectStore('audio').delete(pieces(audio));
 });
+// Puts a recording back at another level, all of it or none. take: the take that holds it, saved along with it.
+export const putLevel = (take, id, parts) => run(['takes', 'audio'], 'readwrite', tx => {
+  tx.objectStore('audio').delete(pieces(id));
+  parts.forEach((part, n) => tx.objectStore('audio').put(part.buffer, [id, n]));
+  tx.objectStore('takes').put(take);
+});
 // Stores an edited take with all its sound in one go. replaced: the ids of the take it stands in for and its layers.
 export const storeEdit = (take, sounds, replaced) => run(['takes', 'audio'], 'readwrite', tx => {
   const audio = tx.objectStore('audio'), second = Math.round(take.sampleRate);

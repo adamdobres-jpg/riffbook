@@ -8,11 +8,12 @@ import { listenForLyrics } from './lyrics.js';
 import { loudest, renderEdit } from './edit.js';
 import { applyEffects, working } from './effects.js';
 import { fader, meter, rack } from './rack.js';
-import { finish, finishing } from './master.js';
+import { finish, finishing, levelFor } from './master.js';
 import { finishUnits } from './finish.js';
+import { lineUp } from './lineup.js';
 import { LOOKS, canMakeVideo, openVideo, sungLines } from './video.js';
 import { openStudio } from './studio.js';
-import { ALL_KEYS, commonChords, keyName, mix, nextTitle, parseLyrics, resample, shiftKey, spans, stereoMix, toInt16, toMono, transposeSong, unweave, wavHeader, zip } from './music.js';
+import { ALL_KEYS, commonChords, keyName, louder, mix, nextTitle, parseLyrics, resample, shiftKey, spans, stereoMix, toInt16, toMono, transposeSong, unweave, wavHeader, zip } from './music.js';
 
 const SECTIONS = {
   intro: ['Intro', '#8a8172'], verse: ['Verse', '#3d8096'], pre: ['Pre', '#6b9a69'], chorus: ['Chorus', '#dd8a1c'],
@@ -137,7 +138,7 @@ const soundsOf = take => [take, ...layersOf(take)].flatMap(c => [soundId(c), ...
 // Lettered, so they are not mistaken for the numbered takes of the session.
 const letter = number => number > 26 ? String(number) : String.fromCharCode(64 + number);
 const channelTakes = channel => [{ ...soundOf(channel), chosen: true }, ...(channel.others || [])].sort((a, b) => a.number - b.number);
-const soundOf = c => ({ id: soundId(c), number: c.number || 1, offset: c.offset || 0, duration: c.duration, sampleRate: c.sampleRate, made: c.made || c.created, ...(c.peaks && { peaks: c.peaks }) });
+const soundOf = c => ({ id: soundId(c), number: c.number || 1, offset: c.offset || 0, duration: c.duration, sampleRate: c.sampleRate, made: c.made || c.created, late: c.late, raised: c.raised, ...(c.peaks && { peaks: c.peaks }) });
 function chooseTake(take, channel, id) {
   const next = channel.others?.find(o => o.id === id);
   if (!next) return;
@@ -166,13 +167,27 @@ const waiting = new Map();
 function inWorker(job) {
   if (!effectsWorker) {
     effectsWorker = new Worker('effects-worker.js', { type: 'module' });
-    effectsWorker.onmessage = ({ data }) => { const job = waiting.get(data.job); waiting.delete(data.job); if (data.sound) job?.resolve(data); else job?.reject(new Error(data.error)); };
+    effectsWorker.onmessage = ({ data }) => { const job = waiting.get(data.job); waiting.delete(data.job); if (data.sound || data.gain) job?.resolve(data); else job?.reject(new Error(data.error)); };
     effectsWorker.onerror = () => { for (const job of waiting.values()) job.reject(new Error('The effects could not start')); waiting.clear(); effectsWorker = null; };
   }
   return new Promise((resolve, reject) => { waiting.set(++jobs, { resolve, reject }); effectsWorker.postMessage({ ...job, job: jobs }); });
 }
 const withEffects = (samples, rate, fx) => inWorker({ samples, rate, fx }).then(made => made.sound, error => { console.error(error); return applyEffects(samples, rate, fx); });
 const withFinish = (samples, rate, last, sides) => inWorker({ samples, rate, last, sides }).catch(error => { console.error(error); return finish(samples, rate, last, sides); });
+// Microphones are quiet with the phone's own processing off, so a recording is brought up once it is made. It is plain volume:
+// quiet parts stay quieter than loud ones. channel: a channel of take. Gives back how far it went, in dB.
+async function raise(take, channel) {
+  const id = soundId(channel), rate = channel.sampleRate, aim = channel === take ? -16 : -19, samples = await int16Of(id);
+  const gain = await inWorker({ samples, rate, aim }).then(made => made.gain, error => { console.error(error); return levelFor(samples, rate, aim); });
+  if (gain < 1.12) return 0;
+  const parts = [];
+  for (let at = 0; at < samples.length; at += rate) parts.push(Int16Array.from(samples.subarray(at, at + rate), v => Math.round(louder(v / 32768, gain) * 32767)));
+  const before = { raised: channel.raised, peaks: channel.peaks }, up = Math.round(20 * Math.log10(gain));
+  channel.raised = (channel.raised || 0) + up;
+  if (channel.peaks) channel.peaks = channel.peaks.map(v => louder(v, gain));
+  try { await db.putLevel(take, id, parts); } catch (error) { Object.assign(channel, before); throw error; }
+  return up;
+}
 // The take as it should sound: each channel through its effects, then mixed together.
 // kept: a Map that holds on to finished channels, so that only the one that changed is worked out again.
 // solo: a Set of the only channels to hear, which are heard as they are, without the finishing. without: a channel to leave out.
@@ -186,7 +201,7 @@ async function wavOf(take, { kept = new Map(), solo, without, levels, flat, onRe
     for (const c of channels) {
       const id = soundId(c), loud = (c.volume ?? 1) * master;
       if (c === without || !loud || (solo?.size ? !solo.has(c) : c.muted)) continue;
-      const on = working(c.fx), name = `${id} ${c.duration} ${on ? JSON.stringify(c.fx) : ''}`;
+      const on = working(c.fx), name = `${id} ${c.duration} ${c.raised || ''} ${on ? JSON.stringify(c.fx) : ''}`;
       let samples = kept.get(name);
       if (!samples) {
         samples = await int16Of(id);
@@ -514,6 +529,7 @@ function settings() {
       h('i', { style: `background:linear-gradient(135deg,${f.face})` }), f.label))),
     h('h2', {}, 'Recording'), toggle('Natural dynamics', prefs.natural, v => { prefs.natural = v; savePrefs(); draw(); }),
     h('p.soft', {}, prefs.natural ? 'Quiet stays quiet and loud stays loud. Best for music.' : 'Your phone evens out the volume and cuts noise. Best for speech.'),
+    h('button.accent', { onclick: e => { e.target.closest('dialog').close(); soundCheck(); } }, 'Line up layers with your headphones'),
     h('h2', {}, 'Tuner'), stepper('A4', prefs.a4, ...A4_RANGE, 1, v => { prefs.a4 = v; savePrefs(); draw(); }, v => `${v} Hz`),
     h('h2', {}, 'Songreel Plus'), toggle('Preview Plus', prefs.plus, v => { prefs.plus = v; savePrefs(); draw(); }),
     h('p.soft', {}, prefs.plus ? 'Unlocked. In Mix, tap Finish on the master for smart mastering and tape sounds. When you share a video, there are three more looks.' : 'An early look at the extras we’re working on. Free while it’s a preview.'),
@@ -1097,9 +1113,21 @@ function masterPage(take) {
 function channelPage(take, channel) {
   const layer = channel !== take;
   const more = () => {
-    const box = h('div.row'), draw = () => box.replaceChildren(h('div.grow', {}, stepper('Timing', Math.round((channel.offset || 0) * 1000), -500, 500, 10, v => { channel.offset = v / 1000; draw(); mixChanged(take); }, v => `${v} ms`)));
+    const box = h('div.row'), draw = () => box.replaceChildren(h('div.grow', {}, stepper('Timing', Math.round((channel.offset || 0) * 1000), -500, 500, 5, v => { channel.offset = v / 1000; draw(); mixChanged(take); }, v => `${v} ms`)));
     draw();
-    return [box, h('p.soft', {}, 'If this take sounds early or late, adjust its timing. Headphones with a wire keep time best.'), layer && h('button.danger', { 'aria-label': `Delete ${channel.name}`, onclick: async () => {
+    const boost = h('button.accent', { onclick: async () => {
+      boost.disabled = true;
+      try { const up = await raise(take, channel); if (up) { mixChanged(take); render(); } toast(up ? `Turned up by ${up} dB.` : 'It’s already at a good level.'); } catch (error) { failed(error); }
+      boost.disabled = false;
+    } }, 'Bring up a quiet recording');
+    return [boost, box, h('p.soft', {}, 'Too late? Go down. Too early? Go up.'),
+      (layer || channel.number > 1) && h('button.accent', { onclick: () => soundCheck({ label: `Line up “${channelName(take, channel)}” as well`, act: (trip, old) => {
+        // Layers from before the sound check have no note of how far they were moved.
+        channel.offset = -Math.round((trip - (channel.late ?? old)) * 1000) / 1000;
+        mixChanged(take);
+        render();
+        toast(`Moved by ${Math.round(channel.offset * 1000)} ms.`.replace('-', '−'));
+      } }) }, 'Line it up with a sound check'), layer && h('button.danger', { 'aria-label': `Delete ${channel.name}`, onclick: async () => {
       if (!await ask(`Delete “${channel.name}”?`, { text: channel.others?.length ? 'All of its takes go with it. The other channels are kept.' : 'The other channels are kept.', actions: [['Delete channel', true, 'danger']] })) return;
       const gone = [channel.id, ...(channel.others || []).map(o => o.id)];
       take.layers = layersOf(take).filter(l => l !== channel);
@@ -1135,9 +1163,16 @@ const sectionChips = pick => h('div.chips', {}, Object.entries(SECTIONS).map(([k
 // ---- Recording ----
 
 // Records a new take, or a layer on top of the take given.
+const soundCheck = after => { player?.audio.pause(); stopTuner(); lineUp({ h, sheet, stepper, prefs, save: savePrefs, after }); };
 // again: a channel of that take to record once more, in place of a new layer.
 async function record(songId, over, again) {
   if (active) return;
+  if (over && !(again && !layersOf(over).length) && prefs.lag === undefined && !prefs.lagAsked) {
+    const how = await ask('Line up your layers first?', { text: 'Headphones play a little late. A 6 second sound check makes your layers land right on time.', actions: [['Do the sound check', 'check', 'primary'], ['Record now', 'go']] });
+    if (!how) return;
+    prefs.lagAsked = true; savePrefs();
+    if (how === 'check') return soundCheck({ label: 'Record the layer', act: () => record(songId, over, again) });
+  }
   stopTuner();
   if (state.tab === 'tuner') { state.tab = 'record'; render(); }
   active = true;
@@ -1152,7 +1187,7 @@ async function record(songId, over, again) {
   const number = again && Math.max(...channelTakes(again).map(t => t.number)) + 1;
   const layer = again ? { id: take.id, number, made: Date.now(), offset: 0, duration: 0, sampleRate: 48000, recording: true } : over && { id: take.id, name: `Layer ${layersOf(over).length + 1}`, offset: 0, volume: 1, duration: 0, sampleRate: 48000, recording: true };
   const behind = alone ? null : again ? await wavOf(over, { without: again }).catch(() => player?.blob) : over && player?.blob;
-  const recording = new Recording(take.id, click, reason => finish(reason), behind, { volume: prefs.backing, natural: prefs.natural });
+  const recording = new Recording(take.id, click, reason => finish(reason), behind, { volume: prefs.backing, natural: prefs.natural, lag: prefs.lag });
   let lock = null, frame = 0, ending = false;
 
   const time = h('div.time.nums', {}, '0:00.0'), wave = h('canvas.grow', { style: 'height:56px;width:0' }), warn = h('p.soft.warn', { style: 'text-align:center' });
@@ -1237,6 +1272,7 @@ async function record(songId, over, again) {
     if (recording.seconds < 0.1) { await dropAudio(); toast(reason || 'Nothing was recorded.'); return; }
     if (over) {
       layer.duration = recording.seconds;
+      layer.late = recording.late;
       delete layer.recording;
       if (again) {
         if (again === over) layer.peaks = resample(recording.peaks, Math.min(400, recording.peaks.length));
@@ -1244,6 +1280,7 @@ async function record(songId, over, again) {
         again.muted = false;
       }
       await saveTake(over);
+      await raise(over, again || layer).catch(console.error);
       player?.load();
       showTab('mix');
       if (reason) toast(reason);
@@ -1252,6 +1289,7 @@ async function record(songId, over, again) {
     Object.assign(take, { duration: recording.seconds, peaks: resample(recording.peaks, Math.min(400, recording.peaks.length)), recording: false });
     take.marks = take.marks.filter(m => m.time < take.duration);
     await saveTake(take);
+    await raise(take, take).catch(console.error);
     state.takes.push(take);
     if (song && !song.bpm && click) { song.bpm = click.bpm; saveSong(song); }
     listen(take);
