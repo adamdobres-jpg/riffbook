@@ -204,11 +204,21 @@ input.fader[type=range]::-moz-range-thumb { width: 24px; height: 38px; border-ra
 .totuner:active svg { transform: scale(.94); }
 .dials { display: flex; justify-content: center; padding: 6px 4px 2px; color: var(--capink); border-top: 1px solid var(--edge); box-shadow: inset 0 1px 0 #fff6; background: repeating-linear-gradient(0deg, #fff1 0 1px, #0000 1px 3px), linear-gradient(var(--metal), var(--shine)); }
 :root[data-finish=silver] .dials { color: #23282a; }
+:root[data-finish=silver] .tempo .bpm { color: #23282a; }
 .dial, .totuner { flex: 1; max-width: 110px; display: flex; flex-direction: column; align-items: center; }
 .dial + *, .totuner:not(:first-child) { border-left: 1px solid #0003; }
 .reading { font-size: 12.5px; font-weight: 600; line-height: 1.1; }
-.metronome { width: 46px; height: 46px; min-height: 0; }
-.metronome svg { display: block; width: 46px; height: 46px; overflow: visible; filter: drop-shadow(0 2px 2px #0007); }
+.metronome { width: 100%; min-height: 0; }
+.metronome .reading { display: grid; place-items: center; }
+.tempo { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 5px 10px 9px; color: var(--capink); background: linear-gradient(var(--shine), var(--metal)); border-top: 1px solid #0003; }
+.tempo[hidden] { display: none; }
+.tempo button { color: var(--capink); touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.tempo .bpm { min-width: 92px; font-size: 18px; font-weight: 600; }
+.nudge, .tap { min-height: 42px; border-radius: 7px; font-weight: 600; background: linear-gradient(var(--cap1), var(--cap2) 78%, var(--cap3)); border: 1px solid var(--capline); box-shadow: 0 3px 0 var(--capside); }
+.nudge { width: 50px; font-size: 24px; line-height: 1; }
+.tap { width: 84px; margin-left: 10px; font-size: 17px; }
+.nudge:active, .tap:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--capside); }
+.metronome svg { display: block; width: 46px; height: 46px; margin: 0 auto; overflow: visible; filter: drop-shadow(0 2px 2px #0007); }
 .pendulum { transform-origin: 24px 36px; transition: transform .2s; }
 [aria-checked=true] .pendulum { animation: swing var(--beat) ease-in-out infinite alternate; }
 @keyframes swing { from { transform: rotate(-22deg); } to { transform: rotate(22deg); } }
