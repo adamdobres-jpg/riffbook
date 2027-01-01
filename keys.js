@@ -39,11 +39,13 @@ export function strike(kind, midi, rate) {
   return out;
 }
 
-// Real recordings: a Yamaha concert grand and an electric bass, each played softly, firmly and hard. See sounds/CREDITS.txt. They
+// Real recordings: a Yamaha concert grand and a hollow-bodied electric bass with its tone rolled down, each played softly, firmly and hard. See sounds/CREDITS.txt. They
 // are fetched the first time the instrument is opened and kept for offline. Until they are here, the sounds above stand in.
-export const TAPES = { piano: Array.from({ length: 30 }, (_, i) => 21 + i * 3), bass: [24, 26, 29, 32, 35, 38, 41, 44, 47, 50, 53, 56, 59, 62, 65, 68] };
+export const TAPES = { piano: Array.from({ length: 30 }, (_, i) => 21 + i * 3), bass: Array.from({ length: 21 }, (_, i) => 24 + i * 2) };
+// A new set of recordings goes in a new folder, as phones hold on to the old ones.
+export const FOLDERS = { piano: 'piano', bass: 'hollow' };
 // The ends of a real piano are tuned wide, which would rub against a guitar. This brings them most of the way in, in cents.
-const TRUE = { piano: { 21: 17, 24: 16, 27: 9, 30: 5, 36: 5, 39: 5, 90: -7, 93: -7, 96: -15, 99: -11, 102: -21, 105: -31, 108: -90 }, bass: { 24: -14, 29: 9, 32: 12, 35: -5 } };
+const TRUE = { piano: { 21: 17, 24: 16, 27: 9, 30: 5, 36: 5, 39: 5, 90: -7, 93: -7, 96: -15, 99: -11, 102: -21, 105: -31, 108: -90 }, bass: {} };
 const nearest = (list, midi) => list.reduce((best, n) => Math.abs(n - midi) < Math.abs(best - midi) ? n : best);
 const touchOf = loud => loud < 0.62 ? 0 : loud < 0.86 ? 1 : 2;
 
@@ -150,7 +152,7 @@ export class Instrument {
     const name = `${kind}/${note}-${touch}`;
     if (!this.asked.has(name)) this.asked.set(name, (async () => {
       try {
-        const answer = await fetch(new URL(`sounds/${name}.mp3`, import.meta.url));
+        const answer = await fetch(new URL(`sounds/${FOLDERS[kind]}/${note}-${touch}.mp3`, import.meta.url));
         if (!answer.ok) throw new Error(`${name}: ${answer.status}`);
         const bytes = await answer.arrayBuffer(), buffer = await new Promise((done, failed) => { this.context.decodeAudioData(bytes, done, failed)?.catch?.(failed); });
         // Some phones leave a moment of silence at the front, which would make every note late.
