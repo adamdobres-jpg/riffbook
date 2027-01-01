@@ -429,11 +429,13 @@ function stepper(label, value, min, max, step, change, format = String) {
 let taps = [];
 function tempoControls(bpm, change) {
   return [stepper('Tempo', bpm, 40, 240, 1, v => change(Math.round(v)), v => `${v} BPM`),
-    h('button.accent', { onclick: e => {
-      if (e.timeStamp - (taps.at(-1) || 0) > 2000) taps = [];
-      taps = [...taps, e.timeStamp].slice(-8);
-      if (taps.length > 2) change(Math.min(240, Math.max(40, Math.round(60000 * (taps.length - 1) / (taps.at(-1) - taps[0])))));
-    } }, 'Tap tempo')];
+    h('button.accent', { onclick: e => tapTempo(e, change) }, 'Tap tempo')];
+}
+// Works out the tempo from the third tap on. A pause starts it afresh.
+function tapTempo(e, change) {
+  if (e.timeStamp - (taps.at(-1) || 0) > 2000) taps = [];
+  taps = [...taps, e.timeStamp].slice(-8);
+  if (taps.length > 2) change(Math.min(240, Math.max(40, Math.round(60000 * (taps.length - 1) / (taps.at(-1) - taps[0])))));
 }
 const keyPicker = (key, change) => h('label.row.line', {}, 'Key', h('select', { onchange: e => change(e.target.value === '' ? null : ALL_KEYS[e.target.value]) },
   h('option', { value: '' }, 'Not set'), ALL_KEYS.map((k, i) => h('option', { value: i, selected: !!key && k.tonic === key.tonic && k.minor === key.minor }, keyName(k)))));
@@ -453,17 +455,34 @@ function clickSheet(songId) {
   }, render);
 }
 
-// A little metronome that turns the click on and off, and swings in time while it is on. Its name gives way to the tempo when it is on, and tapping that opens its settings.
+// A little metronome that turns the click on and off, and swings in time while it is on.
+// The strip beneath it, for the tempo, is only there while it is on.
 function clickSwitch(song) {
-  const name = h('button.reading.nums', { onclick: () => prefs.click ? clickSheet(song.id) : flick() });
-  const metronome = h('button.metronome', { role: 'switch', 'aria-label': 'Click', onclick: () => flick() }, metronomeArt());
+  const name = h('span.reading', {}, 'Click'), metronome = h('button.metronome', { role: 'switch', 'aria-label': 'Click', onclick: flick }, metronomeArt(), name);
+  const tempo = h('button.bpm.nums', { onclick: () => clickSheet(song.id) }), tap = h('button.tap', { onpointerdown: e => tapTempo(e, set), onclick: e => { if (!e.detail) tapTempo(e, set); } }, 'Tap');
+  let saving;
   const show = () => {
     metronome.setAttribute('aria-checked', String(prefs.click));
     metronome.style.setProperty('--beat', `${60 / clickTempo(song)}s`);
-    name.textContent = prefs.click ? `${clickTempo(song)} BPM` : 'Click';
-    name.setAttribute('aria-label', prefs.click ? `Click settings, ${clickTempo(song)} BPM` : 'Turn on the click');
     name.classList.toggle('on', prefs.click);
+    strip.hidden = !prefs.click;
+    tempo.textContent = `${clickTempo(song)} BPM`;
+    tempo.setAttribute('aria-label', `${clickTempo(song)} BPM. Click settings`);
   };
+  function set(bpm) {
+    song.bpm = Math.min(240, Math.max(40, Math.round(bpm)));
+    show();
+    clearTimeout(saving);
+    saving = setTimeout(() => { if (findSong(song.id)) saveSong(song); }, 300);
+  }
+  // One at a time, or hold it down to run.
+  const nudge = (by, label, sign) => {
+    let wait, run;
+    const stop = () => { clearTimeout(wait); clearInterval(run); }, go = () => set(clickTempo(song) + by);
+    return h('button.nudge', { 'aria-label': label, onclick: e => { if (!e.detail) go(); }, oncontextmenu: e => e.preventDefault(),
+      onpointerdown: e => { e.target.setPointerCapture(e.pointerId); go(); wait = setTimeout(() => { run = setInterval(go, 70); }, 400); }, onpointerup: stop, onpointercancel: stop }, sign);
+  };
+  const strip = h('div.tempo', { role: 'group', 'aria-label': 'Tempo' }, nudge(-1, 'Slower', '−'), tempo, nudge(1, 'Faster', '+'), tap);
   function flick() {
     prefs.click = !prefs.click;
     savePrefs();
@@ -472,7 +491,7 @@ function clickSwitch(song) {
     if (prefs.click) document.querySelector('.machine.face').append(clickLamp(song));
   }
   show();
-  return h('div.dial', {}, metronome, name);
+  return [h('div.dial', {}, metronome), strip];
 }
 // A small dial. Drag it to turn it, or tap its left or right side for one step. Its name gives way to the setting once it is turned, and tapping that puts it back.
 // turn(value) runs as it moves, and settle(value) once it has stopped.
@@ -515,12 +534,12 @@ function dial(label, value, { min, max, step, home, format, turn, settle }) {
 }
 // Pitch and speed for the take on the machine, once there is one, then the click and the way to the tuner.
 function soundDials(song, take) {
-  const on = player;
-  return h('div.dials', {},
+  const on = player, [metronome, tempo] = clickSwitch(song);
+  return [h('div.dials', {},
     take && dial('Pitch', on.semitones, { min: -12, max: 12, step: 1, home: 0, settle: v => on.setPitch(v),
       format: v => v ? `${v > 0 ? '+' : '−'}${Math.abs(v)}${take.key ? ` · ${keyName(shiftKey(take.key, v))}` : ''}` : 'Normal' }),
     take && dial('Speed', on.speed, { min: 0.5, max: 1.5, step: 0.05, home: 1, turn: v => on.setSpeed(v), format: v => `${Math.round(v * 100)}%` }),
-    clickSwitch(song), h('button.totuner', { onclick: () => showTab('tuner') }, strobeArt(), h('span.reading', { style: 'display:grid;place-items:center' }, 'Tuner')));
+    metronome, h('button.totuner', { onclick: () => showTab('tuner') }, strobeArt(), h('span.reading', { style: 'display:grid;place-items:center' }, 'Tuner'))), tempo];
 }
 
 // ---- Song ----
