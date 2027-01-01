@@ -498,8 +498,8 @@ const TAB_ICONS = {
   // Three faders.
   mix: 'M5.5 3.5v17M12 3.5v17M18.5 3.5v17M3 14.5h5v3.4h-5zM9.5 6.2h5v3.4h-5zM16 11.5h5v3.4h-5z',
   lyrics: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4',
-  // A tuning fork.
-  tuner: 'M8 3v7a4 4 0 0 0 8 0V3M12 14v7',
+  // The tuner's own face: the dial with its needle, and a lamp on each side.
+  tuner: 'M4.5 3.5h15a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2M6 10.2a8.6 8.6 0 0 1 12 0M12 15.5L14.6 7.8M6.8 15a1.3 1.3 0 1 0 0 2.6a1.3 1.3 0 1 0 0-2.6M17.2 15a1.3 1.3 0 1 0 0 2.6a1.3 1.3 0 1 0 0-2.6',
 };
 const SCISSORS = 'M6 3.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M6 15.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M8.1 7.4L20 17M8.1 16.6L20 7';
 const PENCIL = 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4';
@@ -547,17 +547,16 @@ function render() {
   if (player?.take !== take) { player?.close(); player = take ? new Player(take, () => { drawDeck(); drawMeters(); }) : null; }
   if (keys && !active && (!song || state.tab !== 'keys')) closeKeys();
   keys?.refresh();
-  if (!song && state.tab !== 'tuner') { drawDeck = () => {}; app.replaceChildren(...startPage()); drawDeck(); return; }
+  if (!song) { drawDeck = () => {}; app.replaceChildren(...startPage()); drawDeck(); return; }
   drawMeters = () => {};
   const tab = state.tab, deck = tab === 'tuner' ? null : tapeDeck(take, tab !== 'record');
   if (!deck) drawDeck = () => {};
   app.replaceChildren(...[
-    h('div.top', {}, !song && h('button.accent.back', { onclick: () => open(null) }, '‹ Sessions'),
-      song ? h('button.songname.serif', { 'aria-label': `${song.title}. Name and details`, onclick: () => songSheet(song) }, h('span', {}, song.title), h('i', {}, '▾')) : h('span.songname.serif', {}, 'Tuner'), song && undoKeys()),
+    h('div.top', {}, h('button.songname.serif', { 'aria-label': `${song.title}. Name and details`, onclick: () => songSheet(song) }, h('span', {}, song.title), h('i', {}, '▾')), undoKeys()),
     tab === 'record' ? [h('div.machine.face', {}, deck.face, clickLamp()), h('div.machine.base', {}, deck.keys, clickSwitch(song)), deck.wave]
       : deck ? deck.slim : h('div.machine.tuners', {}, tuning.face),
     h('main.panel', {}, { record: recordPanel, mix: mixPanel, lyrics: lyricsPanel, tuner: tunerPanel, keys: () => [] }[tab](song, take)),
-    song && h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': tab === id ? 'page' : false, onclick: () => { if (id === 'sessions') open(null); else if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label)))].flat().filter(Boolean));
+    h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': tab === id ? 'page' : false, onclick: () => { if (id === 'sessions') open(null); else if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label)))].flat().filter(Boolean));
   drawDeck();
   redrawTakes?.();
   if (take && !seen.has(take.id)) remember(take);
@@ -600,7 +599,7 @@ function startPage() {
       !all && sessions.length > RECENT && h('button.accent.moresessions', { onclick: () => { state.allSessions = true; render(); scrollTo(0, 0); } }, `More sessions (${sessions.length - RECENT})  ›`)].flat().filter(Boolean));
   };
   draw();
-  const tools = h('div.tools', {}, [['Import audio', () => pickFiles(null)], ['Tuner', () => showTab('tuner')], ['Settings', settings]].map(([label, act]) => h('button.accent', { onclick: act }, label)));
+  const tools = h('div.tools', {}, [['Import audio', () => pickFiles(null)], ['Settings', settings]].map(([label, act]) => h('button.accent', { onclick: act }, label)));
   if (state.allSessions) return [h('div.top', {}, h('button.accent.back', { onclick: () => { state.allSessions = false; state.search = ''; render(); } }, '‹ Back'), h('span.songname.serif', {}, 'All sessions')),
     h('input', { type: 'search', style: 'margin:8px 0 16px', placeholder: 'Titles, lyrics and notes', value: state.search, 'aria-label': 'Search', oninput: e => { state.search = e.target.value; draw(); } }), list];
   // A card over the tape machine, which waits behind it out of focus.
@@ -1066,7 +1065,7 @@ function recordHere(take) {
 function trackLanes(take, total, scrub, drop) {
   const song = findSong(state.song), on = tracksOf(take), size = machineSize(song, on), rows = [];
   if (!(state.track <= size)) state.track = 1;
-  const head = h('i.head'), loop = h('i.looped', { hidden: true }), over = h('div.over', { 'aria-hidden': 'true' }, loop, head);
+  const head = h('i.playhead'), loop = h('i.looped', { hidden: true }), over = h('div.over', { 'aria-hidden': 'true' }, loop, head);
   const pick = n => { state.track = n; for (const row of rows) row.mark(); };
   for (let n = 1; n <= size; n++) {
     const channel = on.get(n), name = channel ? channelName(take, channel) : '', words = h('span.waiting'), canvas = channel && h('canvas', { 'aria-hidden': 'true' });
