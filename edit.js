@@ -73,6 +73,17 @@ export function trimClip(edit, i, end, to, total) {
 export const setFade = (edit, i, fade) => i < edit.clips.length ? { ...edit, clips: edit.clips.with(i, { ...edit.clips[i], fade }) } : { ...edit, fadeOut: fade };
 export const setMark = (edit, id, change) => ({ ...edit, marks: edit.marks.map(m => m.id === id ? { ...m, ...change } : m) });
 
+// For one track among several: what was cut out is left silent, so that everything after it stays in time with the others.
+export const canHold = edit => edit.clips.every((c, i) => !i || c.from >= edit.clips[i - 1].to - TINY) && (edit.clips[0].from > TINY || edit.clips.some((c, i) => i > 0 && !unbroken(edit, i)));
+export function renderHeld(samples, rate, edit) {
+  const at = t => Math.min(samples.length, Math.max(0, Math.round(t * rate))), out = new Int16Array(at(edit.clips.at(-1).to)), runs = [];
+  edit.clips.forEach((c, i) => { if (i && unbroken(edit, i)) runs.at(-1).to = c.to; else runs.push({ from: c.from, to: c.to }); });
+  runs.forEach((r, i) => {
+    const from = at(r.from), to = at(r.to), short = Math.round(0.005 * rate), rise = i || from ? Math.max(short, i ? 0 : (edit.clips[0].fade || 0) * rate) : (edit.clips[0].fade || 0) * rate, fall = Math.max(to < samples.length ? short : 0, i === runs.length - 1 ? (edit.fadeOut || 0) * rate : 0);
+    for (let n = from; n < to; n++) out[n] = samples[n] * Math.min(1, rise ? (n - from) / rise : 1, fall ? (to - n) / fall : 1);
+  });
+  return out;
+}
 // The finished sound. offset is where these samples begin on the take, so every layer can be cut in the same places.
 export function renderEdit(samples, rate, edit, offset = 0) {
   const joins = [], clips = [];

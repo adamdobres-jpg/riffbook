@@ -32,6 +32,8 @@ export const deleteTake = (id, layerIds = []) => run(['takes', 'audio'], 'readwr
   tx.objectStore('takes').delete(id);
   for (const audio of [id, ...layerIds]) tx.objectStore('audio').delete(pieces(audio));
 });
+// Takes a recording off the list but leaves its sound, in case it is wanted back.
+export const shelve = id => run('takes', 'readwrite', tx => tx.objectStore('takes').delete(id));
 // Puts a recording back at another level, all of it or none. take: the take that holds it, saved along with it.
 export const putLevel = (take, id, parts) => run(['takes', 'audio'], 'readwrite', tx => {
   tx.objectStore('audio').delete(pieces(id));
