@@ -150,6 +150,21 @@ function play(sides, rate, { kind, amount }) {
   }
   return worn;
 }
+// How many times louder to make a recording for it to sit at `aim` LUFS. It never turns one down, or brings up a room with
+// nobody in it. The first and last moments are left out, since they hold the tap on the screen.
+export function levelFor(samples, rate, aim) {
+  const edge = samples.length > rate * 2 ? Math.round(rate * 0.3) : 0, x = Float32Array.from(samples.subarray(edge, samples.length - edge), v => v / 32768);
+  // The loudest hundredth of a percent doesn't count: one knock shouldn't keep a whole song quiet.
+  const sizes = new Uint32Array(32769);
+  for (const v of x) sizes[Math.round(Math.abs(v) * 32768)]++;
+  let top = 32768;
+  for (let left = x.length * 0.0001; top > 1 && (left -= sizes[top]) > 0;) top--;
+  const most = top / 32768;
+  for (let i = 0; i < x.length; i++) x[i] = Math.max(-most, Math.min(most, x[i]));
+  const loud = loudnessOf(x, rate);
+  if (!(loud > -62)) return 1;
+  return Math.max(1, Math.min(times(aim - loud), times(30), 0.86 / most));
+}
 // samples: Int16Array, the mix, woven together if it has two sides. Gives back the finished Int16Array, just as long, and
 // what the mastering found and did.
 export function finish(samples, rate, f, count = 1) {

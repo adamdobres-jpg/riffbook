@@ -192,3 +192,30 @@ test('panning moves a channel across without changing its strength, and masterin
   assert(truePeak(done) <= -0.95, truePeak(done));
   assert(Math.abs(10 * Math.log10(power(done[0]) / power(done[1])) - 10 * Math.log10(power(before[0]) / power(before[1]))) < 1);
 });
+
+test('the sound check measures the delay under noise, and says so when it cannot', async () => {
+  const { chirp, measureDelay } = await import('../chirp.js');
+  const rate = 48000, wave = chirp(rate), starts = Array.from({ length: 8 }, (_, i) => 4800 + i * 28800);
+  let seed = 7; const noise = () => (seed = seed * 16807 % 2147483647) / 2147483647 - 0.5;
+  for (const [delay, size] of [[0.0125, 0.3], [0.187, 0.05], [0.31, 0.3]]) {
+    const heard = new Float32Array(rate * 6).map(() => noise() * 0.04);
+    for (const s of starts) wave.forEach((v, i) => { heard[s + Math.round(delay * rate) + i] -= v * size; });
+    assert(Math.abs(measureDelay(heard, starts, rate) - delay) < 0.0002, delay);
+  }
+  assert.equal(measureDelay(new Float32Array(rate * 6).map(() => noise()), starts, rate), null);
+  assert.equal(measureDelay(new Float32Array(rate * 6), starts, rate), null);
+});
+
+test('a quiet recording is brought up to a good level, and one knock does not stop it', async () => {
+  const { levelFor, loudnessOf } = await import('../master.js');
+  const rate = 48000, song = size => Int16Array.from({ length: rate * 8 }, (_, i) => Math.sin(i * 0.06) * size * (0.4 + 0.6 * Math.abs(Math.sin(i / 9000))));
+  const raised = (x, gain) => Float32Array.from(x, v => m.louder(v / 32768, gain)), quiet = song(700);
+  const gain = levelFor(quiet, rate, -16);
+  assert(gain > 5 && Math.abs(loudnessOf(raised(quiet, gain), rate) + 16) < 0.3, gain);
+  const knock = quiet.slice(); for (let i = 0; i < 30; i++) knock[rate * 4 + i] = 30000;
+  assert(Math.abs(levelFor(knock, rate, -16) / gain - 1) < 0.1);
+  assert(raised(knock, gain).every(v => Math.abs(v) < 1));
+  assert.equal(levelFor(song(20000), rate, -16), 1);
+  assert.equal(levelFor(new Int16Array(rate * 3), rate, -16), 1);
+  assert.equal(levelFor(Int16Array.from({ length: rate * 3 }, (_, i) => i % 3 - 1), rate, -16), 1);
+});

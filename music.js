@@ -284,6 +284,8 @@ function blend(tracks, sampleRate, seconds = Infinity) {
   return sum;
 }
 
+// Turns a recording up. Normal levels are only multiplied; a rare peak past the top is rounded off.
+export const louder = (v, gain) => { v *= gain; const size = Math.abs(v); if (size <= 0.9) return v; const over = (size - 0.9) / 0.1; return Math.sign(v) * (0.9 + 0.09 * over / (1 + over)); };
 // An uncompressed zip, for backups. files: [{ name, data: Uint8Array }]
 export function zip(files) {
   const table = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });

@@ -424,3 +424,9 @@ input[type=text], input[type=search], textarea { border-radius: 8px; }
 .channel .knob { width: 40px; height: 40px; } .channel .knob i { width: 32px; height: 32px; }
 .channel .reading { width: 40px; min-height: 40px; padding: 0; text-align: left; color: #d8cbb4; font-size: 13px; } .channel .reading.on { color: #ffb65c; }
 @media (max-width: 350px) { .channel .knob { width: 34px; height: 34px; padding: 3px; } .channel .knob i { width: 28px; height: 28px; } .channel .dial { gap: 2px; } .channel .reading { width: 30px; font-size: 11.5px; } }
+
+/* The sound check */
+.steps { margin: 0 0 14px; padding-left: 24px; } .steps li { margin: 6px 0; }
+.measured { font-size: 20px; } .measured b { font-size: 34px; color: var(--accent); margin-right: 6px; }
+dialog progress { width: 100%; height: 10px; margin: 18px 0; accent-color: var(--accent); }
+dialog summary { min-height: 44px; display: flex; align-items: center; color: var(--soft); font-size: 16px; cursor: pointer; }
