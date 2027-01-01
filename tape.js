@@ -34,6 +34,22 @@ export function key(icon, label, attributes = {}) {
   return el;
 }
 
+// A wooden metronome, its pendulum pivoting near the foot with a brass weight part of the way up.
+export function metronomeArt() {
+  const el = document.createElement('span'), id = 'm' + Math.random().toString(36).slice(2);
+  el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = `<svg viewBox="0 0 48 48"><defs>
+    <linearGradient id="${id}w"><stop offset="0" stop-color="#5a2b12"/><stop offset=".3" stop-color="#a8622f"/><stop offset=".65" stop-color="#8a4a22"/><stop offset="1" stop-color="#4a210d"/></linearGradient>
+    <linearGradient id="${id}b"><stop offset="0" stop-color="#8a5f0c"/><stop offset=".4" stop-color="#ffe9a3"/><stop offset="1" stop-color="#b07d18"/></linearGradient></defs>
+    <path d="M18.5 3.5h11L39 42H9z" fill="url(#${id}w)" stroke="#2c1206" stroke-linejoin="round"/>
+    <path d="M20.6 7h6.8l5.8 24H14.8z" fill="#f3e6c4" stroke="#2c1206" stroke-width=".7"/>
+    <g stroke="#7a5c39" stroke-width=".8"><path d="M22 11h4M21.4 15h5.2M20.8 19h6.4M20.2 23h7.6M19.6 27h8.8"/></g>
+    <g class="pendulum"><path d="M24 34V5" stroke="#3b3f41" stroke-width="1.5" stroke-linecap="round"/><path d="M20.4 13h7.2l-1.2 6h-4.8z" fill="url(#${id}b)" stroke="#5c3f08" stroke-width=".7" stroke-linejoin="round"/></g>
+    <path d="M13.9 31h20.2l2.4 10H11.5z" fill="url(#${id}w)" stroke="#2c1206" stroke-width=".5"/><circle cx="24" cy="36" r="2.3" fill="url(#${id}b)" stroke="#5c3f08" stroke-width=".6"/>
+    <path d="M7 41.5h34v4H7z" fill="url(#${id}w)" stroke="#2c1206" stroke-linejoin="round"/></svg>`;
+  return el;
+}
+
 // The mark of a favourite: a gold record.
 export const goldRecord = () => draw('svg', { viewBox: '0 0 24 24', class: 'gold', 'aria-hidden': 'true' },
   draw('circle', { cx: 12, cy: 12, r: 11, fill: '#e3ac2b', stroke: '#8a5f0c', 'stroke-width': 1 }),

@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import { Recording, micProblem, openMic } from './audio.js';
-import { FINISHES, goldRecord, key, machine, shareArt, studioMic } from './tape.js';
+import { FINISHES, goldRecord, key, machine, metronomeArt, shareArt, studioMic } from './tape.js';
 import { A4_RANGE, Strobe, strobeArt, strobeFace } from './strobe.js';
 import { chartPDF, chartText } from './chart.js';
 import { listenForLyrics } from './lyrics.js';
@@ -325,7 +325,7 @@ function render() {
   app.replaceChildren(...[
     h('div.top', {}, tab === 'tuner' && h('button.accent.back', { onclick: () => song ? showTab('record') : open(null) }, song ? '‹ Reels' : '‹ Sessions'),
       song ? h('button.songname.serif', { 'aria-label': `${song.title}. Name and details`, onclick: () => songSheet(song) }, h('span', {}, song.title), h('i', {}, '▾')) : h('span.songname.serif', {}, 'Tuner')),
-    tab === 'record' ? [h('div.machine.face', {}, deck.face, clickLamp(song)), h('div.machine.base', {}, deck.keys, soundDials(take)), deck.wave]
+    tab === 'record' ? [h('div.machine.face', {}, deck.face, clickLamp(song)), h('div.machine.base', {}, deck.keys, soundDials(song, take)), deck.wave]
       : deck ? deck.slim : h('div.machine.strobes', {}, strobing.face),
     h('main.panel', {}, { record: recordPanel, tracks: tracksPanel, lyrics: lyricsPanel, tuner: tunerPanel }[tab](song, take)),
     song && h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': (['tracks', 'tuner'].includes(tab) ? 'record' : tab) === id ? 'page' : false, onclick: () => { if (id === 'sessions') open(null); else if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label)))].flat().filter(Boolean));
@@ -339,12 +339,11 @@ const clickLamp = song => prefs.click && h('button.lamp', { 'aria-label': `Click
 const songFacts = song => song && h('button.accent.facts', { onclick: () => songSheet(song) },
   [song.key ? keyName(song.key) : 'Set key', song.bpm ? `${song.bpm} BPM` : 'Set tempo', song.capo && `Capo ${song.capo}`].filter(Boolean).join('  ·  ') + '  ›');
 
-// Small options. The main button is on the sound wave.
+// The main button is on the sound wave, and the rest are on the machine.
 function recordPanel(song, take) {
-  const click = h('button.option', { onclick: () => clickSheet(song.id) }, prefs.click ? `Click ${clickTempo(song)}` : 'Click off');
-  if (!take) return [h('div.options', {}, click)];
+  if (!take) return [];
   const layers = layersOf(take).length;
-  return [h('div.options', {}, h('button.option', { onclick: () => showTab('tracks') }, layers ? `Layers (${layers + 1})` : 'Add a layer'), click),
+  return [h('div.options', {}, h('button.option', { onclick: () => showTab('tracks') }, layers ? `Layers (${layers + 1})` : 'Add a layer')),
     !prefs.noteRead && installNote(() => { prefs.noteRead = true; savePrefs(); render(); })].filter(Boolean);
 }
 
@@ -454,16 +453,38 @@ function clickSheet(songId) {
   }, render);
 }
 
-// A small dial. Drag it to turn it, or tap its left or right side for one step. Tap the reading to put it back.
+// A little metronome that turns the click on and off, and swings in time while it is on. Its name gives way to the tempo when it is on, and tapping that opens its settings.
+function clickSwitch(song) {
+  const name = h('button.reading.nums', { onclick: () => prefs.click ? clickSheet(song.id) : flick() });
+  const metronome = h('button.metronome', { role: 'switch', 'aria-label': 'Click', onclick: () => flick() }, metronomeArt());
+  const show = () => {
+    metronome.setAttribute('aria-checked', String(prefs.click));
+    metronome.style.setProperty('--beat', `${60 / clickTempo(song)}s`);
+    name.textContent = prefs.click ? `${clickTempo(song)} BPM` : 'Click';
+    name.setAttribute('aria-label', prefs.click ? `Click settings, ${clickTempo(song)} BPM` : 'Turn on the click');
+    name.classList.toggle('on', prefs.click);
+  };
+  function flick() {
+    prefs.click = !prefs.click;
+    savePrefs();
+    show();
+    document.querySelector('.lamp')?.remove();
+    if (prefs.click) document.querySelector('.machine.face').append(clickLamp(song));
+  }
+  show();
+  return h('div.dial', {}, metronome, name);
+}
+// A small dial. Drag it to turn it, or tap its left or right side for one step. Its name gives way to the setting once it is turned, and tapping that puts it back.
 // turn(value) runs as it moves, and settle(value) once it has stopped.
 function dial(label, value, { min, max, step, home, format, turn, settle }) {
   let drag = null, wait;
   const knob = h('div.knob', { role: 'slider', tabIndex: 0, 'aria-label': label, 'aria-valuemin': min, 'aria-valuemax': max }, h('i'));
-  const reading = h('b.nums'), back = h('button.reading', { onclick: () => set(home) }, h('span', {}, label), reading);
+  const back = h('button.reading.nums', { onclick: () => set(home) });
   const show = () => {
     knob.firstChild.style.rotate = `${((value - min) / (max - min) - 0.5) * 270}deg`;
     knob.setAttribute('aria-valuenow', value);
-    knob.setAttribute('aria-valuetext', reading.textContent = format(value));
+    knob.setAttribute('aria-valuetext', format(value));
+    back.textContent = value === home ? label : format(value);
     back.setAttribute('aria-label', `${label}, ${format(value)}${value === home ? '' : '. Put back to normal'}`);
     back.classList.toggle('on', value !== home);
   };
@@ -492,14 +513,14 @@ function dial(label, value, { min, max, step, home, format, turn, settle }) {
   show();
   return h('div.dial', {}, knob, back);
 }
-// Pitch and speed for the take on the machine, once there is one, and the way to the tuner.
-function soundDials(take) {
+// Pitch and speed for the take on the machine, once there is one, then the click and the way to the tuner.
+function soundDials(song, take) {
   const on = player;
   return h('div.dials', {},
     take && dial('Pitch', on.semitones, { min: -12, max: 12, step: 1, home: 0, settle: v => on.setPitch(v),
       format: v => v ? `${v > 0 ? '+' : '−'}${Math.abs(v)}${take.key ? ` · ${keyName(shiftKey(take.key, v))}` : ''}` : 'Normal' }),
     take && dial('Speed', on.speed, { min: 0.5, max: 1.5, step: 0.05, home: 1, turn: v => on.setSpeed(v), format: v => `${Math.round(v * 100)}%` }),
-    h('button.totuner', { onclick: () => showTab('tuner') }, strobeArt(), 'Tuner'));
+    clickSwitch(song), h('button.totuner', { onclick: () => showTab('tuner') }, strobeArt(), h('span.reading', { style: 'display:grid;place-items:center' }, 'Tuner')));
 }
 
 // ---- Song ----
