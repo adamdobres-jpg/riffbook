@@ -223,7 +223,8 @@ export class Instrument {
 const BLACK = new Set([1, 3, 6, 8, 10]);
 // The keys themselves. Lower down a key is louder, as on a real one it is easier to lean on. Sliding plays what is slid over.
 // shown: told which notes are on it.
-export function keybed({ h, instrument, shown }) {
+// Big keys are for big fingers: five to a row on a phone, rather than seven.
+export function keybed({ h, instrument, shown, big = () => false, built }) {
   const el = h('div.keybed', { role: 'group', 'aria-label': 'Keyboard' }), fingers = new Map();
   let first = 60, whites = 0, later = 0;
   const keyAt = (x, y) => { const key = document.elementFromPoint(x, y)?.closest?.('.ivory, .ebony'); return key && el.contains(key) ? key : null; };
@@ -250,21 +251,25 @@ export function keybed({ h, instrument, shown }) {
   // A long press would otherwise bring up the phone's own menu.
   el.addEventListener('contextmenu', e => e.preventDefault());
   el.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+  const fit = () => { const wide = el.clientWidth || innerWidth; return big() ? Math.max(5, Math.round(wide / 72)) : Math.max(7, Math.round(wide / 43)); };
   const names = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
   const build = () => {
     fingers.clear(); instrument.quiet();
-    whites = Math.max(7, Math.round((el.clientWidth || innerWidth) / 43));
+    whites = fit();
     const wide = 100 / whites, keys = [];
-    for (let midi = first, n = 0; n < whites; midi++) {
+    let midi = first;
+    for (let n = 0; n < whites; midi++) {
       const dark = BLACK.has(midi % 12), name = names[midi % 12] + (Math.floor(midi / 12) - 1);
-      keys.push(h(dark ? 'div.ebony' : 'div.ivory', { 'data-midi': midi, 'data-name': name, style: dark ? `left:${n * wide - wide * 0.31}%;width:${wide * 0.62}%` : `left:${n * wide}%;width:${wide}%` }, midi % 12 === 0 && h('span', {}, name)));
+      keys.push(h(dark ? 'div.ebony' : 'div.ivory', { 'data-midi': midi, 'data-name': name, style: dark ? `left:${n * wide - wide * 0.31}%;width:${wide * 0.62}%` : `left:${n * wide}%;width:${wide}%` }, (midi % 12 === 0 || midi === first) && h('span', {}, name)));
       if (!dark) n++;
     }
     el.replaceChildren(...keys);
+    // The row above goes up an octave, or carries on from here when this row is shorter than one.
+    built?.(whites < 7 ? midi + BLACK.has(midi % 12) : first + 12);
     clearTimeout(later);
     later = setTimeout(() => shown?.(keys.map(k => +k.dataset.midi)), 60);
   };
-  const size = new ResizeObserver(() => { if (el.clientWidth && Math.max(7, Math.round(el.clientWidth / 43)) !== whites) build(); });
+  const size = new ResizeObserver(() => { if (el.clientWidth && fit() !== whites) build(); });
   size.observe(el);
   return { el, show(from) { first = from; build(); }, get first() { return first; }, close() { clearTimeout(later); size.disconnect(); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); instrument.quiet(); } };
 }

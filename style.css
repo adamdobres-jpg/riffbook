@@ -521,7 +521,7 @@ dialog input[aria-label='Your name'] { margin: 4px 0 10px; } .arrived + .soft { 
 .recorder.keyed .sign { align-self: flex-start; margin: 10px 0 0; padding-inline: 16px; } .recorder.keyed .live { margin: -35px 0 6px 200px; justify-content: flex-end; } .recorder.keyed .live canvas { display: none; }
 @media (max-width: 350px) { .kinds button, .keys .extra { padding: 0 9px; font-size: 14px; } }
 :root { --tabs: calc(env(safe-area-inset-bottom) + 53px); --keys: max(210px, calc(100dvh - var(--tabs) - var(--top) - 104px)); }
-.keybar { display: flex; flex-direction: column; gap: 6px; flex: none; } .keys .octave { padding: 0 8px; } .keytools .extra { margin-left: auto; } .pitch { white-space: nowrap; }
+.keybar { display: flex; flex-direction: column; gap: 6px; flex: none; } .keys .octave { padding: 0 8px; } .keytools .size { margin-left: auto; } .keytools button { white-space: nowrap; } @media (max-width: 400px) { .keytools button { padding: 0 9px; } } .pitch { white-space: nowrap; }
 body:has(.recorder) .pitch { pointer-events: none; opacity: .5; }
 @media (max-width: 350px) { .keytools button { padding: 0 7px !important; font-size: 13.5px; } .keys .octave { min-width: 36px; } .keys .row { gap: 5px; } }
 @media (orientation: landscape) and (max-height: 500px) { :root { --keys: calc(100dvh - var(--top) - 70px); } .keys { bottom: 0; max-width: none; padding-bottom: calc(env(safe-area-inset-bottom) + 8px); padding-inline: calc(env(safe-area-inset-left) + 8px) calc(env(safe-area-inset-right) + 8px); } .keybar { flex-direction: row; gap: 14px; } .keytools { flex: 1; } .keytop { flex: none; } .keytop .kinds { flex: none; } .keys .upper { display: none; } }
