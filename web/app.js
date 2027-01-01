@@ -208,7 +208,7 @@ async function importFiles(files, songId) {
   importing--;
   // Nothing on screen may change underneath a recording.
   if (active) return;
-  if (last) open(songId, last.id, { tab: 'takes' }); else render();
+  if (last) open(songId, last.id, { tab: 'record' }); else render();
 }
 
 const fileName = text => text.replace(/[/\\:*?"<>|]/g, '-').slice(0, 80) || 'Untitled';
@@ -274,14 +274,15 @@ async function makeBackup() {
 
 // ---- Pages ----
 // Record is the tape machine and little else. The other tabs have the page to themselves, with a slim player
-// on top. The tracks and tuner pages have no tab: they open from the machine. With no session open, the start page shows.
+// on top. The tracks and tuner pages have no tab: they open from the machine.
+// Takes are in a menu, under the name of the one that is playing. With no session open, the start page shows.
 
 let active = false, player = null, writer = null, drawDeck = () => {};
-const TABS = { sessions: 'Sessions', record: 'Record', takes: 'Takes', lyrics: 'Lyrics' };
+const TABS = { sessions: 'Sessions', record: 'Record', lyrics: 'Lyrics' };
 const TAB_ICONS = {
   // A box of reels.
   sessions: 'M2.5 13.5h19v7.5h-19zM5.4 13.5a5.6 5.6 0 1 1 7.2 0M9 7.7a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3M13.6 4.1a5.6 5.6 0 0 1 5 9.4M9.5 17.2h5',
-  record: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4M12 3.5V10M4.6 16.2l5.7-3.2M19.4 16.2l-5.7-3.2', takes: 'M4 6h16M4 12h16M4 18h10',
+  record: 'M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4M12 3.5V10M4.6 16.2l5.7-3.2M19.4 16.2l-5.7-3.2',
   lyrics: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4',
 };
 const BIN = 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5';
@@ -325,9 +326,10 @@ function render() {
       song ? h('button.songname.serif', { 'aria-label': `${song.title}. Name and details`, onclick: () => songSheet(song) }, h('span', {}, song.title), h('i', {}, '▾')) : h('span.songname.serif', {}, 'Tuner')),
     tab === 'record' ? [h('div.machine.face', {}, deck.face, clickLamp(song)), h('div.machine.base', {}, deck.keys, soundDials(take)), deck.wave]
       : deck ? deck.slim : h('div.machine.strobes', {}, strobing.face),
-    h('main.panel', {}, { record: recordPanel, takes: takesPanel, tracks: tracksPanel, lyrics: lyricsPanel, tuner: tunerPanel }[tab](song, take)),
+    h('main.panel', {}, { record: recordPanel, tracks: tracksPanel, lyrics: lyricsPanel, tuner: tunerPanel }[tab](song, take)),
     song && h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': (['tracks', 'tuner'].includes(tab) ? 'record' : tab) === id ? 'page' : false, onclick: () => { if (id === 'sessions') open(null); else if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label)))].flat().filter(Boolean));
   drawDeck();
+  redrawTakes?.();
 }
 const clickTempo = song => song?.bpm || prefs.bpm;
 // A light on the machine, only when the click is on.
@@ -406,6 +408,7 @@ function settings() {
   let backup = null, busy = false;
   sheet('Settings', draw => [
     h('h2', {}, 'Your recordings'),
+    installNote(),
     h('p.soft', {}, 'They are kept only on this phone, in this app. Deleting the app deletes them, so save a backup to Files now and then.'),
     backup ? h('button.primary', { onclick: () => share(backup) }, 'Share or save backup')
       : h('button.accent', { disabled: busy || !(state.takes.length + state.songs.length), onclick: async () => { busy = true; draw(); try { backup = await makeBackup(); } catch (e) { console.error(e); toast('The backup was too big to make in one go. Share takes one at a time instead.'); } busy = false; draw(); } }, busy ? 'Preparing…' : 'Prepare a backup'),
@@ -731,9 +734,9 @@ function tapeDeck(take, slim) {
   canvas.addEventListener('pointercancel', () => { scrub = null; draw(); });
   canvas.addEventListener('keydown', e => { const by = { ArrowRight: 5, ArrowLeft: -5 }[e.key]; if (by) player.seek(player.time + by); });
   drawDeck = draw;
-  if (slim) return { slim: h('div.slim', {}, play, take ? h('div.grow', {}, canvas, h('div.row.soft.nums', {}, h('span.grow.name', {}, take.title), now)) : h('span.grow.soft', {}, 'No take on the machine'), rec) };
+  if (slim) return { slim: h('div.slim', {}, play, take ? h('div.grow', {}, canvas, h('div.row.soft.nums', {}, h('span.grow', {}, takesButton(take)), now)) : h('span.grow.soft', {}, 'No take on the machine'), rec) };
   return { face: spools, keys: h('div.deck', {}, rec, rewind, play, stop, loopButton),
-    wave: take ? h('div.wave', {}, canvas, h('div.row.soft.nums', {}, now, h('span.grow.name', {}, take.title), precise(total)), hint)
+    wave: take ? h('div.wave', {}, canvas, h('div.row.soft.nums', {}, now, takesButton(take), precise(total)), hint)
       : h('p.wave.soft.invite', {}, 'Press Record and hum it, strum it or sing it.') };
 }
 
@@ -782,20 +785,26 @@ async function saveEdit(take, edit, replace) {
   return made;
 }
 
-function takesPanel(song, take) {
-  const takes = takesIn(song?.id);
-  if (!takes.length) return [songFacts(song), h('div.empty', {}, h('b', {}, 'No takes yet'), 'Press Record. Your lyrics stay on screen while you sing.')].filter(Boolean);
-  return [songFacts(song), h('div.card', {}, takes.map(t => {
-    const here = t === take, facts = [when(t.created), state.listening.has(t.id) ? 'Listening…' : [t.key && keyName(t.key), t.bpm && `${t.bpm} BPM`, layersOf(t).length && `${layersOf(t).length + 1} layers`]].flat().filter(Boolean);
+let redrawTakes = null;
+const takesButton = take => h('button.takename', { 'aria-label': `${take.title}. Choose a take`, onclick: takesMenu }, h('span', {}, take.title), take.favorite && goldRecord(), h('i', {}, '▾'));
+function takesMenu() {
+  const close = () => document.querySelector('.takelist')?.closest('dialog').close();
+  const draw = sheet('Takes', () => takesList(close), () => { redrawTakes = null; });
+  // Kept up to date while it is open, and shut once there is nothing in it.
+  redrawTakes = () => takesIn(state.song).length ? draw() : close();
+}
+function takesList(close) {
+  return h('div.card.takelist', {}, takesIn(state.song).map(t => {
+    const here = t.id === state.take, facts = [when(t.created), state.listening.has(t.id) ? 'Listening…' : [t.key && keyName(t.key), t.bpm && `${t.bpm} BPM`, layersOf(t).length && `${layersOf(t).length + 1} layers`]].flat().filter(Boolean);
     return swipeRow(h(`div.take.row${here ? '.here' : ''}`, {},
-      h('button.item.grow', { 'aria-current': String(here), onclick: () => { if (!here) { state.take = t.id; render(); } } },
+      h('button.item.grow', { 'aria-current': String(here), onclick: () => { close(); if (!here) { state.take = t.id; render(); } } },
         h('span.row', {}, h('b.grow', {}, t.title, t.favorite && [' ', h('span', { role: 'img', 'aria-label': 'Favourite' }, goldRecord())]), h('span.soft.nums', {}, clock(fullLength(t)))),
         h('span.soft', {}, facts.join('  ·  ')),
         t.marks.length > 0 && h('span.strip', {}, spans(t).map(s => h('i', { style: `left:${s.start / t.duration * 100}%;width:${(s.end - s.start) / t.duration * 100}%;background:${SECTIONS[s.kind][1]}` })))),
       h('button.accent.more', { 'aria-label': `More for ${t.title}`, onclick: () => takeMenu(t) }, '•••')),
       h('button.fav', { onclick: () => toggleFavorite(t) }, goldRecord(), t.favorite ? 'Unfavourite' : 'Favourite'),
       h('button.bin', { onclick: () => { closeSwiped(); deleteTake(t); } }, icon(BIN), 'Delete'));
-  })), h('br'), installNote()].filter(Boolean);
+  }));
 }
 const toggleFavorite = take => { take.favorite = !take.favorite; saveTake(take); render(); };
 // A row that slides left to uncover its buttons. Up and down still scrolls the page.
