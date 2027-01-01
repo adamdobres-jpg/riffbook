@@ -448,7 +448,7 @@ dialog summary { min-height: 44px; display: flex; align-items: center; color: va
 .cut .icon svg { width: 20px; height: 20px; margin: 0; }
 .hush[aria-pressed=true] { color: #ff8a5c; text-shadow: 0 0 8px #ff6a3a; }
 .over { position: absolute; inset: 0 var(--side) 0 calc(var(--name) + var(--which)); pointer-events: none; }
-.head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ff4a2a; box-shadow: 0 0 5px #ff4a2a99; }
+.playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #ff4a2a; box-shadow: 0 0 5px #ff4a2a99; }
 .looped { position: absolute; top: 0; bottom: 0; background: #ffb54a33; box-shadow: inset 2px 0 #ffb54a, inset -2px 0 #ffb54a; }
 
 /* The light over the studio door */
