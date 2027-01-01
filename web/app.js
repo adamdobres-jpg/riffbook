@@ -7,7 +7,7 @@ import { chartPDF, chartText } from './chart.js';
 import { listenForLyrics } from './lyrics.js';
 import { loudest, renderEdit } from './edit.js';
 import { applyEffects, working } from './effects.js';
-import { rack } from './rack.js';
+import { fader, meter, rack } from './rack.js';
 import { openStudio } from './studio.js';
 import { ALL_KEYS, commonChords, keyName, mix, nextTitle, parseLyrics, resample, shiftKey, spans, toInt16, transposeSong, wavHeader, zip } from './music.js';
 
@@ -122,12 +122,27 @@ function moveTake(take, songId) {
   return saveTake(take);
 }
 async function removeTake(take) {
-  await db.deleteTake(take.id, layersOf(take).map(l => l.id));
+  await db.deleteTake(take.id, soundsOf(take));
   state.takes = state.takes.filter(t => t !== take);
 }
 
 const layersOf = take => take.layers || [];
-const fullLength = take => Math.max(take.duration, ...layersOf(take).map(l => l.offset + l.duration));
+// A channel is the take itself, or one of its layers. Each can have been played several times over: the one in use is
+// kept on the channel, and the rest wait in channel.others. take.sound is where the take's own sound is, once it has changed.
+const soundId = channel => channel.sound || channel.id;
+const soundsOf = take => [take, ...layersOf(take)].flatMap(c => [soundId(c), ...(c.others || []).map(o => o.id)]);
+// Lettered, so they are not mistaken for the numbered takes of the session.
+const letter = number => number > 26 ? String(number) : String.fromCharCode(64 + number);
+const channelTakes = channel => [{ ...soundOf(channel), chosen: true }, ...(channel.others || [])].sort((a, b) => a.number - b.number);
+const soundOf = c => ({ id: soundId(c), number: c.number || 1, offset: c.offset || 0, duration: c.duration, sampleRate: c.sampleRate, made: c.made || c.created, ...(c.peaks && { peaks: c.peaks }) });
+function chooseTake(take, channel, id) {
+  const next = channel.others?.find(o => o.id === id);
+  if (!next) return;
+  channel.others = [...channel.others.filter(o => o !== next), soundOf(channel)];
+  const { id: sound, ...rest } = next;
+  Object.assign(channel, rest, channel === take ? { sound } : { id: sound });
+}
+const fullLength = take => Math.max((take.offset || 0) + take.duration, ...layersOf(take).map(l => l.offset + l.duration));
 async function int16Of(audioId) {
   const parts = await db.getAudio(audioId), out = new Int16Array(parts.reduce((n, p) => n + p.byteLength / 2, 0));
   let at = 0;
@@ -136,7 +151,7 @@ async function int16Of(audioId) {
 }
 
 async function samplesOf(take, limit = Infinity) {
-  const parts = (await db.getAudio(take.id)).map(b => new Int16Array(b));
+  const parts = (await db.getAudio(soundId(take))).map(b => new Int16Array(b));
   const total = Math.min(limit, parts.reduce((n, p) => n + p.length, 0)), out = new Float32Array(total);
   let at = 0;
   for (const part of parts) for (let i = 0; i < part.length && at < total; i++) out[at++] = part[i] / 32768;
@@ -157,25 +172,40 @@ function withEffects(samples, rate, fx) {
 }
 // The take as it should sound: each channel through its effects, then mixed together.
 // kept: a Map that holds on to finished channels, so that only the one that changed is worked out again.
-async function wavOf(take, kept = new Map()) {
-  const layers = layersOf(take), volume = take.volume ?? 1;
-  if (layers.length || working(take.fx) || volume !== 1) {
-    const tracks = [{ id: take.id, sampleRate: take.sampleRate, offset: 0, duration: take.duration, volume, muted: take.muted && layers.length > 0, fx: take.fx }, ...layers], used = new Set();
-    const heard = [];
-    for (const t of tracks) {
-      if (t.muted || !t.volume) continue;
-      const on = working(t.fx), name = on && `${t.id} ${t.duration} ${JSON.stringify(t.fx)}`;
-      let samples = on && kept.get(name);
-      if (!samples) { samples = await int16Of(t.id); if (on) kept.set(name, samples = await withEffects(samples, t.sampleRate, t.fx)); }
+// solo: a Set of the only channels to hear. without: a channel to leave out. levels: a Map to fill with how loud each channel is.
+async function wavOf(take, { kept = new Map(), solo, without, levels } = {}) {
+  const layers = layersOf(take), volume = take.volume ?? 1, master = take.master ?? 1;
+  if (layers.length || working(take.fx) || volume !== 1 || master !== 1 || take.muted || take.offset || levels || without) {
+    const channels = [take, ...layers], used = new Set(), heard = [];
+    for (const c of channels) {
+      const id = soundId(c), loud = (c.volume ?? 1) * master;
+      if (c === without || !loud || (solo?.size ? !solo.has(c) : c.muted)) continue;
+      const on = working(c.fx), name = `${id} ${c.duration} ${on ? JSON.stringify(c.fx) : ''}`;
+      let samples = kept.get(name);
+      if (!samples) {
+        samples = await int16Of(id);
+        if (on) samples = await withEffects(samples, c.sampleRate, c.fx);
+        // Long recordings with no effects are quicker to read again than they are worth holding on to.
+        if (on || c.duration < 180) kept.set(name, samples);
+      }
       used.add(name);
-      heard.push({ sampleRate: t.sampleRate, offset: t.offset, volume: t.volume, samples });
+      heard.push({ sampleRate: c.sampleRate, offset: c.offset || 0, volume: loud, samples });
+      levels?.set(c, { from: c.offset || 0, loud: c.volume ?? 1, list: loudness(samples, c.sampleRate) });
     }
     for (const name of kept.keys()) if (!used.has(name)) kept.delete(name);
+    // Silence of the full length, so that muting a channel never makes the song shorter.
+    heard.push({ sampleRate: take.sampleRate, offset: 0, volume: 1, samples: new Int16Array(Math.ceil(fullLength(take) * take.sampleRate)) });
     const mixed = mix(heard, take.sampleRate, fullLength(take));
     return new Blob([wavHeader(mixed.byteLength, take.sampleRate), mixed], { type: 'audio/wav' });
   }
-  const parts = await db.getAudio(take.id);
+  const parts = await db.getAudio(soundId(take));
   return new Blob([wavHeader(parts.reduce((n, p) => n + p.byteLength, 0), take.sampleRate), ...parts], { type: 'audio/wav' });
+}
+// How loud a sound is, 25 times a second, for the meters.
+function loudness(samples, rate) {
+  const step = Math.round(rate / 25), levels = new Float32Array(Math.ceil(samples.length / step));
+  for (let n = 0; n < levels.length; n++) { let sum = 0; const end = Math.min(samples.length, (n + 1) * step); for (let i = n * step; i < end; i += 4) sum += samples[i] * samples[i]; levels[n] = Math.sqrt(sum / (step / 4)) / 32768; }
+  return levels;
 }
 const worker = new Worker('listen-worker.js', { type: 'module' });
 worker.onmessage = ({ data }) => {
@@ -295,6 +325,11 @@ async function makeBackup() {
   for (const take of state.takes) {
     const folder = `Songreel/${take.songId ? fileName(findSong(take.songId)?.title || 'Session') : 'Ideas'}`;
     files.push({ name: unique(folder, fileName(take.title), 'wav'), data: new Uint8Array(await (await wavOf(take)).arrayBuffer()) });
+    // The takes that are not in use are kept too, just as they were played.
+    for (const channel of [take, ...layersOf(take)]) for (const other of channel.others || []) {
+      const samples = await int16Of(other.id), name = fileName(`${take.title}, ${channelName(take, channel)}, take ${letter(other.number)}`);
+      files.push({ name: unique(folder, name, 'wav'), data: new Uint8Array(await new Blob([wavHeader(samples.byteLength, other.sampleRate), samples]).arrayBuffer()) });
+    }
   }
   return new File(zip(files), `Songreel backup ${new Date().toLocaleDateString('en-CA')}.zip`, { type: 'application/zip' });
 }
@@ -304,7 +339,7 @@ async function makeBackup() {
 // on top. The tuner has no tab: it opens from the machine.
 // Takes are in a menu, under the name of the one that is playing. With no session open, the start page shows.
 
-let active = false, player = null, writer = null, drawDeck = () => {};
+let active = false, player = null, writer = null, drawDeck = () => {}, drawMeters = () => {};
 const TABS = { sessions: 'Sessions', record: 'Record', mix: 'Mix', lyrics: 'Lyrics' };
 const TAB_ICONS = {
   // A box of reels.
@@ -335,7 +370,12 @@ function showTab(tab) {
   if (tab !== 'lyrics') writer?.stop();
   if (tab !== state.tab) { state.editing = false; scrollTo(0, 0); }
   if (tab !== 'tuner') stopTuner();
+  const before = state.tab;
   state.tab = tab;
+  state.channel = null;
+  // Solo is for listening while mixing. The channels' own levels are only worked out there.
+  if (tab === 'mix' && before !== 'mix') player?.load();
+  else if (tab !== 'mix' && player?.solo.size) { player.solo.clear(); player.load(); }
   if (tab === 'tuner') { player?.audio.pause(); startTuner(); }
   render();
 }
@@ -347,8 +387,9 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 function render() {
   const song = findSong(state.song), take = findTake(state.take);
-  if (player?.take !== take) { player?.close(); player = take ? new Player(take, () => drawDeck()) : null; }
+  if (player?.take !== take) { player?.close(); player = take ? new Player(take, () => { drawDeck(); drawMeters(); }) : null; }
   if (!song && state.tab !== 'tuner') { drawDeck = () => {}; app.replaceChildren(...startPage()); drawDeck(); return; }
+  drawMeters = () => {};
   const tab = state.tab, deck = tab === 'tuner' ? null : tapeDeck(take, tab !== 'record');
   if (!deck) drawDeck = () => {};
   app.replaceChildren(...[
@@ -688,7 +729,7 @@ function songSheet(song) {
 
 class Player {
   constructor(take, draw) {
-    this.take = take; this.draw = draw; this.loop = null; this.speed = 1; this.semitones = 0; this.levels = []; this.kept = new Map(); this.audio = new Audio(); this.audio.preload = 'auto';
+    this.take = take; this.draw = draw; this.loop = null; this.speed = 1; this.semitones = 0; this.levels = []; this.kept = new Map(); this.solo = new Set(); this.audio = new Audio(); this.audio.preload = 'auto';
     this.audio.preservesPitch = this.audio.webkitPreservesPitch = true;
     this.length = fullLength(take);
     this.load();
@@ -704,7 +745,7 @@ class Player {
     })();
   }
   async make() {
-    const blob = await wavOf(this.take, this.kept);
+    const blob = await wavOf(this.take, { kept: this.kept, solo: this.solo, levels: state.tab === 'mix' ? (this.channels = new Map()) : undefined });
     if (this.stale || this.closed) return;
     const at = this.time, playing = this.blob && !this.audio.paused;
     URL.revokeObjectURL(this.url);
@@ -721,12 +762,11 @@ class Player {
     if (playing) this.audio.play().catch(() => {});
     this.draw();
   }
-  // How loud it is, 25 times a second, for the meter.
   async measure(blob) {
-    const samples = new Int16Array(await blob.slice(44).arrayBuffer()), step = Math.round(this.take.sampleRate / 25), levels = new Float32Array(Math.ceil(samples.length / step));
-    for (let n = 0; n < levels.length; n++) { let sum = 0; const end = Math.min(samples.length, (n + 1) * step); for (let i = n * step; i < end; i += 4) sum += samples[i] * samples[i]; levels[n] = Math.sqrt(sum / (step / 4)) / 32768; }
+    const levels = loudness(new Int16Array(await blob.slice(44).arrayBuffer()), this.take.sampleRate);
     if (blob === this.blob) this.levels = levels;
   }
+  levelOf(channel) { const c = this.channels?.get(channel); return this.audio.paused || !c ? 0 : (c.list[Math.floor((this.time - c.from) * 25)] || 0) * c.loud; }
   get level() { return this.audio.paused ? 0 : this.levels[Math.floor(this.time * 25)] || 0; }
   setSpeed(speed) { this.speed = speed; this.audio.defaultPlaybackRate = this.audio.playbackRate = speed / (this.bend || 1); }
   setPitch(semitones) { this.semitones = semitones; return this.load(); }
@@ -863,18 +903,27 @@ async function deepEdit(take) {
 }
 // An edit is always stored as a new take, and the old one goes in the same step, so nothing can be lost halfway.
 async function saveEdit(take, edit, replace) {
-  const cut = async track => { const samples = await int16Of(track.id); return { id: crypto.randomUUID(), samples: renderEdit(samples, track.sampleRate, edit, track.offset || 0) }; };
-  const base = await cut({ id: take.id, sampleRate: take.sampleRate }), layers = [], sounds = [base];
-  for (const layer of layersOf(take)) {
-    const sound = await cut(layer);
-    sounds.push(sound);
-    layers.push({ ...layer, id: sound.id, offset: 0, duration: sound.samples.length / layer.sampleRate });
-  }
+  const sounds = [];
+  const cut = async (sound, how = edit) => {
+    const samples = renderEdit(await int16Of(sound.id), sound.sampleRate, how, sound.offset || 0), id = crypto.randomUUID();
+    sounds.push({ id, samples });
+    return { ...sound, id, offset: 0, duration: samples.length / sound.sampleRate };
+  };
+  // A take that is not in use may run on past the end of the song. Unless the end was cut, it keeps all of itself.
+  const last = edit.clips.at(-1), whole = last.to > fullLength(take) - 0.05;
+  const others = async channel => {
+    const made = [];
+    for (const o of channel.others || []) made.push(await cut(o, whole ? { ...edit, clips: edit.clips.with(-1, { ...last, to: Math.max(last.to, (o.offset || 0) + o.duration) }) } : edit));
+    return made;
+  };
+  await cut(soundOf(take));
+  const base = sounds[0], layers = [];
+  for (const layer of layersOf(take)) layers.push({ ...layer, ...await cut(soundOf(layer)), others: await others(layer) });
   let title = take.title;
   for (let n = 1; !replace && takesIn(take.songId).some(t => t.title === title); n++) title = `${take.title} edit${n > 1 ? ` ${n}` : ''}`;
   const peaks = [...loudest(base.samples, Math.floor(take.sampleRate / 20))], duration = base.samples.length / take.sampleRate;
-  const made = { ...take, id: base.id, title, layers, duration, marks: edit.marks, peaks: resample(peaks, Math.min(400, peaks.length)), ...(replace ? {} : { created: Date.now(), favorite: false }) };
-  await db.storeEdit(made, sounds, replace && [take.id, ...layersOf(take).map(l => l.id)]);
+  const made = { ...take, id: base.id, sound: undefined, offset: 0, others: await others(take), title, layers, duration, marks: edit.marks, peaks: resample(peaks, Math.min(400, peaks.length)), ...(replace ? {} : { created: Date.now(), favorite: false }) };
+  await db.storeEdit(made, sounds, replace && [take.id, ...soundsOf(take)]);
   state.takes = [...state.takes.filter(t => !replace || t !== take), made];
   return made;
 }
@@ -971,42 +1020,87 @@ function takeSheet(take) {
   }, () => { if (findTake(take.id)) render(); });
 }
 const needTake = what => h('div.empty', {}, h('b', {}, 'No tape on the machine'), `Record something, or pick a take, ${what}.`);
-const mixPanel = (song, take) => [take ? mixer(take) : needTake('then balance it and stack harmonies on it')];
+const mixPanel = (song, take) => {
+  if (!take) return [needTake('then balance it and stack harmonies on it')];
+  const channel = [take, ...layersOf(take)].find(c => c === state.channel);
+  return [channel ? channelPage(take, channel) : mixer(take)];
+};
+const channelName = (take, channel) => channel === take ? channel.channelName || 'Original' : channel.name;
+const mixChanged = take => { saveTake(take); player.load(); };
 
-// A small desk, with a channel for the take and one for each layer on it.
+// The desk: every channel standing side by side, and the master at the end.
 function mixer(take) {
-  const layers = layersOf(take), status = h('p.mixing', { role: 'status' });
-  const changed = () => { saveTake(take); player.load(); };
+  const layers = layersOf(take), meters = [], status = h('p.mixing', { role: 'status' });
   player.busy = on => { clearTimeout(player.slow); if (on) player.slow = setTimeout(() => { status.textContent = 'Mixing…'; }, 250); else status.textContent = ''; };
-  // One channel: a name on masking tape, a mute key, a fader and its effects.
-  const strip = (track, name, more) => {
-    const mute = layers.length > 0 && h('button.mute', { 'aria-pressed': String(!!track.muted), onclick: () => { track.muted = !track.muted; mute.setAttribute('aria-pressed', track.muted); changed(); } }, 'Mute');
-    return h('div.track', {}, h('div.row', {}, name, mute),
-      h('label.row', {}, h('span.soft', {}, 'Volume'), h('input.fader', { type: 'range', min: 0, max: 1.5, step: 0.05, value: track.volume ?? 1, onchange: e => { track.volume = +e.target.value; changed(); } })),
-      rack({ h, fit, dial }, track, state, changed, more));
+  const column = (label, value, change, level) => {
+    const needle = meter(), { el, text } = fader(label, value, change);
+    meters.push([needle, level]);
+    return [h('div.throw', {}, el, needle), text];
   };
-  return h('div.desk', {},
-    strip(take, h('span.tapename.grow', {}, layers.length ? 'Original' : take.title)),
-    layers.map(layer => strip(layer, h('input.tapename.grow', { type: 'text', value: layer.name, 'aria-label': 'Layer name', onchange: e => { layer.name = e.target.value.trim() || 'Layer'; saveTake(take); } }), () => {
-      const box = h('div.row'), draw = () => box.replaceChildren(h('div.grow', {}, stepper('Timing', Math.round(layer.offset * 1000), -500, 500, 10, v => { layer.offset = v / 1000; draw(); changed(); }, v => `${v} ms`)));
-      draw();
-      return [box, h('p.soft', {}, 'If it sounds early or late, adjust its timing. Headphones with a wire keep time best.'), h('button.danger', { 'aria-label': `Delete ${layer.name}`, onclick: async () => {
-        if (!await ask(`Delete “${layer.name}”?`, { text: 'The rest of the take is kept.', actions: [['Delete layer', true, 'danger']] })) return;
-        take.layers = layersOf(take).filter(l => l !== layer);
-        try { await db.put('takes', take); await db.deleteAudio(layer.id); } catch (error) { failed(error); }
-        player.load();
-        render();
-      } }, 'Delete layer')];
-    })),
-    h('div.track', {}, h('button.primary', { onclick: () => record(take.songId, take) }, '+ Record a layer'),
-      !layers.length && h('p.soft', { style: 'margin-top:8px' }, 'Sing a harmony or add a part while this take plays. Put headphones in first.'), status));
+  const effect = (channel, kind, short, long) => { const on = channel.fx?.[kind]?.on; return h(`button.send${on ? '.lit' : ''}`, { 'aria-label': `${long} on ${channelName(take, channel)}, ${on ? 'on' : 'off'}`, onclick: () => openChannel(channel, kind) }, h('i'), short); };
+  const openChannel = (channel, kind) => { state.channel = channel; state.rack = `${channel.id} ${kind}`; render(); scrollTo(0, 0); };
+  const strip = channel => {
+    const name = channelName(take, channel), all = channelTakes(channel), soloed = player.solo;
+    const flip = (label, letter, kind, on, act) => { const el = h(`button.flip.${kind}`, { 'aria-label': `${label} ${name}`, 'aria-pressed': String(on), onclick: () => el.setAttribute('aria-pressed', String(act())) }, letter); return el; };
+    return h('div.channel', { role: 'group', 'aria-label': name },
+      h('button.pick', { 'aria-label': `${name}, take ${letter(channel.number || 1)} of ${all.length}. Takes`, onclick: () => channelSheet(take, channel) }, h('span', {}, `Take ${letter(channel.number || 1)}`), h('i', {}, '▾')),
+      effect(channel, 'eq', 'EQ', 'Equalizer'), effect(channel, 'comp', 'Comp', 'Compressor'), effect(channel, 'reverb', 'Verb', 'Reverb'),
+      h('div.flips', {},
+        flip('Mute', 'M', 'mute', !!channel.muted, () => { channel.muted = !channel.muted; mixChanged(take); return channel.muted; }),
+        flip('Solo', 'S', 'solo', soloed.has(channel), () => { if (!soloed.delete(channel)) soloed.add(channel); player.load(); return soloed.has(channel); })),
+      column(`${name} volume`, channel.volume ?? 1, v => { channel.volume = v; mixChanged(take); }, () => player.levelOf(channel)),
+      h('button.tapename', { 'aria-label': `${name}. Name, timing and more`, onclick: () => openChannel(channel, 'more') }, name));
+  };
+  drawMeters = () => { for (const [el, level] of meters) el.show(level()); };
+  return h('div', {}, h('div.console', {},
+    h('div.lanes', {}, strip(take), layers.map(strip),
+      h('button.channel.add', { 'aria-label': 'Record a layer', onclick: () => record(take.songId, take) }, h('b', {}, '+'), h('span', {}, 'Record a layer'), !layers.length && h('small', {}, 'Sing a harmony or add a part while this plays. Headphones in first.'))),
+    h('div.channel.master', { role: 'group', 'aria-label': 'Master' }, column('Master volume', take.master ?? 1, v => { take.master = v; mixChanged(take); }, () => player.level), h('span.plate', {}, 'Master'))), status);
+}
+// One channel to itself, for its effects, its name and its timing.
+function channelPage(take, channel) {
+  const layer = channel !== take;
+  const more = () => {
+    const box = h('div.row'), draw = () => box.replaceChildren(h('div.grow', {}, stepper('Timing', Math.round((channel.offset || 0) * 1000), -500, 500, 10, v => { channel.offset = v / 1000; draw(); mixChanged(take); }, v => `${v} ms`)));
+    draw();
+    return [box, h('p.soft', {}, 'If this take sounds early or late, adjust its timing. Headphones with a wire keep time best.'), layer && h('button.danger', { 'aria-label': `Delete ${channel.name}`, onclick: async () => {
+      if (!await ask(`Delete “${channel.name}”?`, { text: channel.others?.length ? 'All of its takes go with it. The other channels are kept.' : 'The other channels are kept.', actions: [['Delete channel', true, 'danger']] })) return;
+      const gone = [channel.id, ...(channel.others || []).map(o => o.id)];
+      take.layers = layersOf(take).filter(l => l !== channel);
+      if (!take.layers.length) take.muted = false;
+      player.solo.delete(channel);
+      try { await db.put('takes', take); for (const id of gone) await db.deleteAudio(id); } catch (error) { failed(error); }
+      player.load();
+      state.channel = null;
+      render();
+    } }, 'Delete channel')].filter(Boolean);
+  };
+  return h('div.desk', {}, h('div.track', {}, h('div.row', {}, h('button.accent', { onclick: () => { state.channel = null; render(); } }, '‹ Mixer'),
+    h('input.tapename.grow', { type: 'text', value: channelName(take, channel), 'aria-label': 'Channel name', onchange: e => { const name = e.target.value.trim(); if (layer) channel.name = name || 'Layer'; else channel.channelName = name; saveTake(take); } })),
+    rack({ h, fit, dial }, channel, state, () => mixChanged(take), more)));
+}
+// Every take recorded on a channel. The one that is ticked plays, and the rest are kept.
+function channelSheet(take, channel) {
+  sheet(`${channelName(take, channel)} takes`, draw => [
+    h('div.card.choosetake', {}, channelTakes(channel).map(t => h('div.row', {},
+      h('button.grow', { 'aria-pressed': String(!!t.chosen), onclick: () => { chooseTake(take, channel, t.id); mixChanged(take); draw(); } }, h('i', {}, t.chosen ? '✓' : ''), h('b', {}, `Take ${letter(t.number)}`), h('span.soft.nums', {}, precise(t.duration))),
+      !t.chosen && h('button.danger', { 'aria-label': `Delete take ${letter(t.number)}`, onclick: async () => {
+        if (!await ask(`Delete take ${letter(t.number)}?`, { text: 'The other takes are kept.', actions: [['Delete take', true, 'danger']] })) return;
+        channel.others = channel.others.filter(o => o.id !== t.id);
+        try { await db.put('takes', take); await db.deleteAudio(t.id); } catch (error) { failed(error); }
+        draw();
+      } }, icon(BIN))))),
+    h('button.primary.another', { onclick: e => { e.target.closest('dialog').close(); record(take.songId, take, channel); } }, '●  Record another take'),
+    h('p.soft', {}, layersOf(take).length ? 'The other channels play while you record. Every take is kept, and you can switch between them even while it plays.' : 'Every take is kept, so you can try again and pick the best.'),
+  ], () => { if (!active) render(); });
 }
 const sectionChips = pick => h('div.chips', {}, Object.entries(SECTIONS).map(([kind, [label, color]]) => h('button', { style: `--c:${color}`, 'data-kind': kind, onclick: () => pick(kind) }, label)));
 
 // ---- Recording ----
 
 // Records a new take, or a layer on top of the take given.
-async function record(songId, over) {
+// again: a channel of that take to record once more, in place of a new layer.
+async function record(songId, over, again) {
   if (active) return;
   stopTuner();
   if (state.tab === 'tuner') { state.tab = 'record'; render(); }
@@ -1016,10 +1110,13 @@ async function record(songId, over) {
   writer?.abandon();
   writer = null;
   const song = findSong(songId);
-  const click = prefs.click && !over ? { bpm: song?.bpm || prefs.bpm, beats: song?.beats || prefs.beats, bars: prefs.bars, keepGoing: prefs.keepGoing } : null;
+  // Every other channel plays while one is recorded again. With no others there is the click, if it is on.
+  const alone = again && !layersOf(over).length, click = prefs.click && (!over || alone) ? { bpm: song?.bpm || prefs.bpm, beats: song?.beats || prefs.beats, bars: prefs.bars, keepGoing: prefs.keepGoing } : null;
   const take = newTake(songId, click ? { bpm: click.bpm, beats: click.beats } : {});
-  const layer = over && { id: take.id, name: `Layer ${layersOf(over).length + 1}`, offset: 0, volume: 1, duration: 0, sampleRate: 48000, recording: true };
-  const recording = new Recording(take.id, click, reason => finish(reason), over && player?.blob, { volume: prefs.backing, natural: prefs.natural });
+  const number = again && Math.max(...channelTakes(again).map(t => t.number)) + 1;
+  const layer = again ? { id: take.id, number, made: Date.now(), offset: 0, duration: 0, sampleRate: 48000, recording: true } : over && { id: take.id, name: `Layer ${layersOf(over).length + 1}`, offset: 0, volume: 1, duration: 0, sampleRate: 48000, recording: true };
+  const behind = alone ? null : again ? await wavOf(over, { without: again }).catch(() => player?.blob) : over && player?.blob;
+  const recording = new Recording(take.id, click, reason => finish(reason), behind, { volume: prefs.backing, natural: prefs.natural });
   let lock = null, frame = 0, ending = false;
 
   const time = h('div.time.nums', {}, '0:00.0'), wave = h('canvas.grow', { style: 'height:56px;width:0' }), warn = h('p.soft.warn', { style: 'text-align:center' });
@@ -1036,18 +1133,18 @@ async function record(songId, over) {
   const spools = reels(), lamp = key('record', 'Record', { class: 'rec down', disabled: true, 'aria-hidden': 'true' });
   const stop = key('stop', 'Stop', { 'aria-label': 'Stop and save', disabled: true, onclick: () => finish() });
   const idle = (icon, label) => key(icon, label, { disabled: true, 'aria-hidden': 'true' });
-  const backing = over && h('div.card.pad', {}, h('p.phones', {}, h('b', {}, 'Headphones in?'), ' Without them, the first take leaks into this one.'),
+  const backing = behind && h('div.card.pad', {}, h('p.phones', {}, h('b', {}, 'Headphones in?'), ' Without them, the first take leaks into this one.'),
     h('label.row', {}, 'Backing volume', h('input', { type: 'range', min: 0, max: 3, step: 0.1, value: prefs.backing, oninput: e => { prefs.backing = +e.target.value; recording.setBacking(prefs.backing); savePrefs(); } })));
   // Laid over the main screen with the machine in exactly the same place, so nothing seems to move.
   const screen = h('div.recorder', { role: 'dialog', 'aria-label': 'Recording' },
-    h('div.top', {}, h('button.accent', { onclick: discard }, 'Discard'), h('span.songname.serif', {}, h('span', {}, over ? `Layer on ${over.title}` : song?.title || 'New take')), h('span', { style: 'width:64px' })),
+    h('div.top', {}, h('button.accent', { onclick: discard }, 'Discard'), h('span.songname.serif', {}, h('span', {}, again ? `${again === over ? over.title : again.name}, take ${letter(number)}` : over ? `Layer on ${over.title}` : song?.title || 'New take')), h('span', { style: 'width:64px' })),
     h('div.machine.face', {}, spools), h('div.machine.base', {}, h('div.deck', {}, lamp, idle('rewind', 'Rewind'), idle('play', 'Play'), stop, idle('loop', 'Loop'))),
-    h('div.row.live', {}, time, wave), beats, warn, over ? backing : chips, song?.lyrics.trim() ? lyricSheet(song.lyrics) : h('div.gap'));
+    h('div.row.live', {}, time, wave), beats, warn, over ? backing || '' : chips, song?.lyrics.trim() ? lyricSheet(song.lyrics) : h('div.gap'));
   document.body.append(screen);
 
   function draw() {
-    const counting = (click || over) && recording.now < recording.downbeat;
-    time.textContent = counting ? (over ? 'Get ready' : 'Count-in') : precise(recording.seconds);
+    const counting = (click || behind) && recording.now < recording.downbeat;
+    time.textContent = counting ? (behind ? 'Get ready' : 'Count-in') : precise(recording.seconds);
     if (beats && recording.downbeat) {
       const beat = Math.floor((recording.now - recording.downbeat) * click.bpm / 60), on = ((beat % click.beats) + click.beats) % click.beats;
       [...beats.children].forEach((dot, i) => { dot.style.background = i === on ? (i ? 'var(--accent)' : 'var(--record)') : ''; });
@@ -1088,7 +1185,8 @@ async function record(songId, over) {
   async function dropAudio() {
     try {
       if (!over) return await db.deleteTake(take.id);
-      over.layers = layersOf(over).filter(l => l !== layer);
+      if (again) again.others = again.others?.filter(o => o !== layer);
+      else over.layers = layersOf(over).filter(l => l !== layer);
       await db.put('takes', over);
       await db.deleteAudio(layer.id);
     } catch (error) { failed(error); }
@@ -1104,6 +1202,11 @@ async function record(songId, over) {
     if (over) {
       layer.duration = recording.seconds;
       delete layer.recording;
+      if (again) {
+        if (again === over) layer.peaks = resample(recording.peaks, Math.min(400, recording.peaks.length));
+        chooseTake(over, again, layer.id);
+        again.muted = false;
+      }
       await saveTake(over);
       player?.load();
       showTab('mix');
@@ -1128,7 +1231,8 @@ async function record(songId, over) {
     // Saved now and marked unfinished, so it can be recovered if the app dies.
     if (over) {
       layer.sampleRate = recording.sampleRate;
-      over.layers = [...layersOf(over), layer];
+      if (again) again.others = [...(again.others || []), layer];
+      else over.layers = [...layersOf(over), layer];
       await db.put('takes', over);
     } else await db.put('takes', { ...take, recording: true });
     take.recording = true;
@@ -1197,8 +1301,9 @@ try {
   tidySessions();
   history.replaceState({ song: null }, '');
   render();
-  for (const take of state.takes) for (const layer of layersOf(take).filter(l => l.recording)) {
+  for (const take of state.takes) for (const layer of [take, ...layersOf(take)].flatMap(c => [...(c === take ? [] : [c]), ...(c.others || [])]).filter(l => l.recording)) {
     layer.duration = (await int16Of(layer.id)).length / layer.sampleRate;
+    if (take.others?.includes(layer)) layer.peaks = resample([...loudest(await int16Of(layer.id), Math.floor(layer.sampleRate / 20))], 400);
     delete layer.recording;
     await saveTake(take);
   }
