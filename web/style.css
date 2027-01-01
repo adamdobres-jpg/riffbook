@@ -560,3 +560,10 @@ dialog:has(.perk) .actions .primary { background: none; box-shadow: none; border
 .chosen { gap: 8px; margin-bottom: 8px; } .chosen b { font: 600 26px/1.2 var(--serif); overflow-wrap: anywhere; } .chosen button { flex: none; width: auto; min-height: 44px; padding: 0 14px; }
 .allkinds { max-height: 52vh; overflow: hidden auto; border-top: 1px solid var(--line); } .allkinds h2 { font-size: 13px; margin: 14px 0 7px; }
 .allkinds button { min-height: 42px; min-width: 46px; padding: 0 12px; border: 1px solid var(--line); border-radius: 21px; font-size: 16px; font-weight: 500; } .allkinds [aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: light-dark(#fff8ea, #2a1608); }
+
+/* The Writing Room, and how it works. */
+.roomhead { margin: 2px 4px 0; } .roomhead b { font-size: 23px; font-weight: 600; } .roomhead button { flex: none; min-height: 44px; }
+.sample { margin: 4px 0 16px; padding: 12px 14px 8px; border-radius: 12px; background: var(--card); } .sample .sheet, .sample p { margin: 0; }
+.steps { list-style: none; margin: 0 0 14px; padding: 0; counter-reset: step; } .steps li { counter-increment: step; position: relative; padding: 0 0 13px 40px; } .steps b, .steps span { display: block; } .steps b { font-size: 17px; font-weight: 600; }
+.steps li::before { content: counter(step); position: absolute; left: 0; top: 1px; width: 27px; height: 27px; border-radius: 50%; background: var(--accent); color: light-dark(#fff8ea, #2a1608); font: 700 15px/27px sans-serif; text-align: center; }
+.tapline.singing { color: var(--ink); text-align: center; }
