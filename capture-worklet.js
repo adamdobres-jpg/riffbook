@@ -19,7 +19,7 @@ class Capture extends AudioWorkletProcessor {
       this.buffer.set(channel, this.used);
       this.used += channel.length;
       if (this.used >= this.buffer.length) this.flush();
-    }
+    } else this.flush();
     return true;
   }
 }

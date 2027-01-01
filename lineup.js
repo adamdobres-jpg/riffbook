@@ -15,8 +15,9 @@ async function listen(progress, stopped) {
     node.port.onmessage = ({ data }) => { if (data.samples) parts.push(data); };
     const silence = context.createGain();
     silence.gain.value = 0;
-    mic.source.connect(node).connect(silence).connect(context.destination);
-    const wave = chirp(rate), buffer = context.createBuffer(1, wave.length, rate), first = Math.ceil((context.currentTime + 0.8) * rate), sent = [];
+    node.connect(silence).connect(context.destination);
+    mic.feed(node, context.currentTime + 1.3);
+    const wave = chirp(rate), buffer = context.createBuffer(1, wave.length, rate), first = Math.ceil((context.currentTime + 1.4) * rate), sent = [];
     buffer.copyToChannel(wave, 0);
     for (let i = 0; i < CHIRPS; i++) {
       const source = context.createBufferSource(), level = context.createGain(), frame = first + Math.round(i * GAP * rate);

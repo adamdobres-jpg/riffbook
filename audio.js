@@ -12,19 +12,23 @@ export function micProblem(error) {
 }
 
 // Which microphone to use, by name, since its id can change. Empty: whichever one the phone picks.
-let wanted = '';
-export const useMic = name => { wanted = name || ''; };
+let wanted = '', wantedId = '';
+export const useMic = name => { wanted = name || ''; wantedId = ''; };
 export const micName = stream => stream.getAudioTracks()[0]?.label || '';
+export const isWanted = stream => !wanted || micName(stream) === wanted;
 export const micsSeen = async () => [...new Set((await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.label && !/^(default|communications)$/.test(d.deviceId)).map(d => d.label))];
+// A microphone is always asked for by its id if one was picked. Without that the phone feels free to change to another.
 async function streamFrom(natural) {
-  const ask = more => { const { audio } = mic(natural); return navigator.mediaDevices.getUserMedia({ audio: { ...audio, ...more } }); };
-  const first = await ask();
-  if (!wanted || micName(first) === wanted) return first;
+  const ask = id => { const { audio } = mic(natural); return navigator.mediaDevices.getUserMedia({ audio: id ? { ...audio, deviceId: { exact: id } } : audio }); };
+  const drop = stream => stream.getTracks().forEach(t => t.stop());
+  if (!wanted) return ask();
+  if (wantedId) try { const stream = await ask(wantedId); if (isWanted(stream)) return stream; drop(stream); } catch (error) { console.error(error); }
   // The names are only told once a microphone is on, so the one that was asked for can only be found now.
-  const found = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).find(d => d.kind === 'audioinput' && d.label === wanted);
-  if (!found) return first;
-  first.getTracks().forEach(t => t.stop());
-  try { return await ask({ deviceId: { exact: found.deviceId } }); } catch (error) { console.error(error); return ask(); }
+  const first = await ask(), found = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).find(d => d.kind === 'audioinput' && d.label === wanted);
+  wantedId = found?.deviceId || '';
+  if (!wantedId) return first;
+  drop(first);
+  try { return await ask(wantedId); } catch (error) { console.error(error); return ask(); }
 }
 
 // iPhones turn playback down while they think a microphone is in use, so they are told as soon as it isn't.
@@ -39,7 +43,33 @@ export async function openMic(natural = true) {
   try {
     const stream = await streamFrom(natural);
     await resumed;
-    return { context, stream, source: context.createMediaStreamSource(stream), close() { stream.getTracks().forEach(t => t.stop()); if (context.state !== 'closed') context.close(); route('playback'); } };
+    const open = { context, stream, source: context.createMediaStreamSource(stream), closed: false,
+      close() { open.closed = true; open.stream.getTracks().forEach(t => t.stop()); if (context.state !== 'closed') context.close(); route('playback'); },
+      // Sends the sound to a node. Phones may change to another microphone when something starts to play, so until `till`, in
+      // the context's time, this keeps looking and goes back to the one that was picked. changed: called after going back.
+      async feed(node, till, changed) {
+        open.source.connect(node);
+        if (wantedId && context.currentTime < till) {
+          // Far too quiet to hear, but it is something playing, so the phone changes now and not once the music has begun.
+          const hum = context.createOscillator(), level = context.createGain();
+          hum.frequency.value = 200; level.gain.value = 0.0005;
+          hum.connect(level).connect(context.destination);
+          hum.start(); hum.stop(till);
+        }
+        for (let tries = 0; tries < 4 && !open.closed && context.currentTime < till;) {
+          await new Promise(r => setTimeout(r, 120));
+          if (open.closed || !wantedId || isWanted(open.stream)) continue;
+          tries++;
+          open.source.disconnect();
+          open.stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
+          try { open.stream = await streamFrom(natural); } catch (error) { console.error(error); if (!open.closed) changed?.(error); return; }
+          if (open.closed) return open.stream.getTracks().forEach(t => t.stop());
+          open.source = context.createMediaStreamSource(open.stream);
+          open.source.connect(node);
+          changed?.();
+        }
+      } };
+    return open;
   } catch (error) {
     context.close();
     route('playback');
@@ -72,7 +102,7 @@ export class Recording {
 
   async start() {
     this.mic = await openMic(this.natural);
-    const { context, source, stream } = this.mic;
+    const { context } = this.mic;
     await context.audioWorklet.addModule('capture-worklet.js');
     this.sampleRate = context.sampleRate;
     this.node = new AudioWorkletNode(context, 'capture', { channelCount: 1, channelCountMode: 'explicit' });
@@ -111,8 +141,10 @@ export class Recording {
     // The silent path to the output is what keeps the capture node running.
     const silence = context.createGain();
     silence.gain.value = 0;
-    source.connect(this.node).connect(silence).connect(context.destination);
-    stream.getTracks()[0].onended = () => this.onEnd('The microphone was taken away, so the take was stopped and saved.');
+    this.node.connect(silence).connect(context.destination);
+    const gone = () => this.onEnd('The microphone was taken away, so the take was stopped and saved.'), watch = error => error ? gone() : this.mic.stream.getTracks().forEach(t => { t.onended = gone; });
+    watch();
+    this.mic.feed(this.node, this.downbeat + (this.click || backing ? 1 : 0), watch);
     context.onstatechange = () => { if (!this.stopping && context.state !== 'running') this.onEnd('Recording was interrupted, so the take was stopped and saved.'); };
   }
 
@@ -122,9 +154,14 @@ export class Recording {
 
   receive({ samples, frame }) {
     if (!this.frames && frame < this.downbeat * this.sampleRate) this.aim();
+    // With nothing to keep time with, a take begins with the first sound there is.
+    if (!this.frames && !this.click && !this.backing) this.firstFrame = Math.max(frame, this.firstFrame);
     const skip = Math.max(0, this.firstFrame - frame);
     if (skip >= samples.length) return;
-    const kept = skip ? samples.slice(skip) : samples;
+    let kept = skip ? samples.slice(skip) : samples;
+    // While the microphone is being changed nothing arrives. Silence takes its place, so that what follows is still on time.
+    const missing = Math.min(frame + skip - this.firstFrame - this.frames, this.sampleRate * 10);
+    if (missing > 0) { const padded = new Float32Array(missing + kept.length); padded.set(kept, missing); kept = padded; }
     this.level = 0;
     for (const s of kept) {
       const size = Math.abs(s);
