@@ -567,3 +567,11 @@ dialog:has(.perk) .actions .primary { background: none; box-shadow: none; border
 .steps { list-style: none; margin: 0 0 14px; padding: 0; counter-reset: step; } .steps li { counter-increment: step; position: relative; padding: 0 0 13px 40px; } .steps b, .steps span { display: block; } .steps b { font-size: 17px; font-weight: 600; }
 .steps li::before { content: counter(step); position: absolute; left: 0; top: 1px; width: 27px; height: 27px; border-radius: 50%; background: var(--accent); color: light-dark(#fff8ea, #2a1608); font: 700 15px/27px sans-serif; text-align: center; }
 .tapline.singing { color: var(--ink); text-align: center; }
+
+/* Share, top left, and room for a finger on the small buttons. */
+.topshare { position: absolute; left: 8px; bottom: 4px; width: 42px; height: 44px; min-height: 0; padding: 0; display: grid; place-items: center; color: var(--accent); } .topshare .icon svg { margin: 0; }
+.multi .row { gap: 8px; } .multi .clock { margin-right: auto; } .speed.slowed { background: var(--accent); color: light-dark(#fff8ea, #2a1608); } .speed.slowed i { color: inherit !important; }
+.extras { margin-top: 8px; border-top: 1px solid var(--line); } .extras summary { justify-content: space-between; list-style: none; } .extras summary::-webkit-details-marker { display: none; } .extras summary i { font: 14px sans-serif; color: var(--accent); } .extras[open] summary i { rotate: 180deg; }
+.extras button, .stack button { display: block; min-height: 44px; text-align: left; } .primary.backingup { width: 100%; }
+/* They look the same size, but a tap that lands just outside still counts. */
+.tempo button { position: relative; } .tempo button::after { content: ""; position: absolute; inset: -6px -3px; }
