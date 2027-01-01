@@ -18,7 +18,7 @@ export async function openMic(natural = true) {
   try {
     const stream = await navigator.mediaDevices.getUserMedia(mic(natural));
     await resumed;
-    return { context, stream, source: context.createMediaStreamSource(stream), close() { stream.getTracks().forEach(t => t.stop()); context.close(); } };
+    return { context, stream, source: context.createMediaStreamSource(stream), close() { stream.getTracks().forEach(t => t.stop()); if (context.state !== 'closed') context.close(); } };
   } catch (error) {
     context.close();
     throw error;
