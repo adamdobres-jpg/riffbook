@@ -541,3 +541,14 @@ dialog:has(.perk) .actions .primary { background: none; box-shadow: none; border
 .tokeys { display: none; } .lane.on .tokeys { display: flex; align-items: center; gap: 5px; flex: none; min-height: 36px; margin-right: 8px; padding: 0 10px; border-radius: 8px; font-size: 14px; font-weight: 600; color: #2b1705; background: linear-gradient(#ffdc96, #f0a53d); } .tokeys svg { width: 20px; height: 20px; }
 @media (max-width: 350px) { .who .number { grid-template-columns: 13px 1fr; padding-left: 5px; } }
 .fetching { position: absolute; z-index: 2; left: 50%; bottom: 46px; translate: -50% 0; margin: 0; padding: 8px 14px; border-radius: 16px; font-size: 14px; color: #ffe9c4; background: #1a0f0ae6; pointer-events: none; white-space: nowrap; } .fetching[hidden] { display: none; }
+
+/* Lyrics that follow the recording */
+.followtools { margin: 4px 0 12px; } .followtools .option { background: var(--card); color: var(--accent); min-height: 42px; padding: 0 16px; font-weight: 600; }
+.sheet p { border-radius: 10px; transition: opacity .25s, background .25s; } .sheet b[role=button] { cursor: pointer; }
+.sheet.following p { opacity: .45; } .sheet p.now, .sheet.following p.now { opacity: 1; background: color-mix(in srgb, var(--accent) 15%, transparent); box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 15%, transparent); }
+.tapbar { position: fixed; inset: auto 0 var(--tabs); z-index: 5; padding: 12px 16px 6px; background: var(--bg); border-top: 1px solid var(--line); box-shadow: 0 -6px 20px #0003; }
+.tapline { width: 100%; min-height: 104px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; touch-action: manipulation; -webkit-user-select: none; user-select: none; } .tapline span { font-size: 14px; opacity: .9; } .tapline b { font: 600 21px/1.25 var(--serif); }
+.tapbar .row { justify-content: space-between; } .panel:has(.tapbar) { padding-bottom: 260px; }
+.singalong { margin: -4px 4px 12px; gap: 14px; } .singalong b { display: block; font-size: 16px; font-weight: 500; } .singalong .soft { font-size: 13.5px; display: block; }
+.dropdown .chordtype { margin: 10px 0; } .dropdown .chordtype input { margin: 0; flex: 1; width: 0; } .dropdown .chordtype button { width: auto; padding: 0 14px; } .dropdown .parts [aria-pressed=true] { background: color-mix(in srgb, var(--accent) 22%, var(--card)); }
+.toast button { pointer-events: auto; margin-left: 14px; color: inherit; text-decoration: underline; font-weight: 700; min-height: 0; padding: 4px 6px; }

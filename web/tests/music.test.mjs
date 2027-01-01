@@ -274,3 +274,54 @@ test('every recording the keyboard asks for is there', async () => {
   const { TAPES, FOLDERS } = await import('../keys.js');
   for (const kind of ['piano', 'bass']) assert.deepEqual(have(FOLDERS[kind]), wanted(TAPES[kind]));
 });
+
+test('timings stay with their lines', async () => {
+  const f = await import('../follow.js'), song = '[Verse]\n[Am]One little line\n\nTwo is next\nThree to go', rows = f.sungRows(song), saved = rows.map((r, i) => ({ text: r.text, time: i * 4 + 1 }));
+  assert.deepEqual(rows.map(r => r.index), [1, 3, 4]);
+  assert.deepEqual(f.timesFor(rows, saved), [1, 5, 9]);
+  assert.deepEqual(f.timesFor(f.sungRows(song.replace('Two is next', 'Something else')), saved), [1, 5, 9]);
+  assert.deepEqual(f.timesFor(f.sungRows(song.replace('Two', 'A new one\nTwo')), saved), [1, null, 5, 9]);
+  assert.deepEqual(f.timesFor(rows, undefined), [null, null, null]);
+  assert.deepEqual([0, 1, 4.9, 5, 99].map(t => f.rowAt([1, 5, 9], t)), [-1, 0, 0, 1, 2]);
+  assert.equal(f.rowAt([1, null, 9], 6), 0);
+  // The middle four seconds cut out, then the ends swapped over.
+  const cut = { clips: [{ from: 0, to: 4, fade: 0 }, { from: 8, to: 12, fade: 0 }], fadeOut: 0, marks: [] };
+  assert.deepEqual(f.moveTimes(saved, cut).map(s => s.time), [1, 5]);
+  assert.deepEqual(f.moveTimes(saved, { ...cut, clips: cut.clips.toReversed() }).map(s => [s.text, s.time]), [['Three to go', 1], ['One little line', 5]]);
+});
+
+test('chords go above the right words, and can be changed', async () => {
+  const f = await import('../follow.js'), song = '[Verse]\nOne two three four\n[G]Not timed\nFive six';
+  const rows = f.sungRows(song), made = f.placeChords(song, rows, [2, null, 6], [{ time: 0, name: 'Am' }, { time: 3.2, name: 'F' }, { time: 6.1, name: 'C' }, { time: 9, name: 'G' }], 10);
+  assert.equal(made, '[Verse]\n[Am]One two [F]three four\n[G]Not timed\n[C]Five six[G]');
+  assert.deepEqual(f.sungRows(made).map(r => r.text), rows.map(r => r.text));
+  assert.equal(f.changeChord(made, 1, 1, { name: 'Dm7' }).split('\n')[1], '[Am]One two [Dm7]three four');
+  assert.equal(f.changeChord(made, 1, 1, { by: -1 }).split('\n')[1], '[Am]One [F]two three four');
+  assert.equal(f.changeChord(made, 1, 0, null).split('\n')[1], 'One two [F]three four');
+  assert.equal(f.changeChord(made, 1, 0, { by: -1 }), made);
+});
+
+test('words heard while singing become lines, or find the ones already written', async () => {
+  const f = await import('../follow.js'), say = (text, from) => text.split(' ').map((word, i) => ({ word, time: from + i * 0.4 }));
+  const heard = [...say('i think im writing a song', 2), ...say('and its all about you', 7)];
+  assert.deepEqual(f.linesOf(heard), [{ text: 'I think im writing a song', time: 2 }, { text: 'And its all about you', time: 7 }]);
+  const found = f.matchHeard(f.sungRows("I think I'm writing a song\nAnd it's about you"), heard);
+  assert.deepEqual(found.map(r => r.time), [2, 7]);
+  assert.equal(f.matchHeard(f.sungRows('Nothing like it\nAt all whatsoever'), heard), null);
+});
+
+test('chords are heard in strumming, in and out of tune', async () => {
+  const { detectChords } = await import('../chords.js');
+  const names = [[9, true], [5, false], [0, false], [7, false], [2, true], [4, false]], long = 2;
+  for (const [cents, noise, strum] of [[0, 0, 0.02], [30, 0.02, 0.03], [-40, 0.01, 0.01]]) {
+    // The same strings are fretted again for the next chord, which stops what was ringing on them.
+    const song = new Float32Array(names.length * long * rate);
+    names.forEach(([root, minor], n) => { for (const hit of [0, 0.5, 1, 1.5]) [-24, -12, 0, minor ? 3 : 4, 7].forEach((step, k) => { const from = Math.round((n * long + hit + k * strum) * rate); pluck(60 + root % 12 + step + cents / 100, 0.9).forEach((v, i) => { if (from + i < (n + 1) * long * rate) song[from + i] += v * 0.5; }); }); });
+    for (let i = 0; i < song.length; i++) song[i] += (Math.sin(i * 12.9898) * 43758.5453 % 1) * noise;
+    const { chords, sure } = detectChords(song, rate);
+    assert.deepEqual(chords.map(c => [c.root, c.minor]), names, `${cents} cents out`);
+    chords.forEach((c, n) => assert.ok(Math.abs(c.time - n * long) < 0.3, `change ${n} at ${c.time}`));
+    assert.ok(sure > 0.7);
+  }
+  assert.deepEqual(detectChords(new Float32Array(rate * 3), rate).chords, []);
+});

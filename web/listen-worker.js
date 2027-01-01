@@ -1,3 +1,4 @@
 import { detectKey, detectTempo } from './music.js';
-onmessage = ({ data: { samples, sampleRate, id } }) =>
-  postMessage({ id, key: detectKey(samples, sampleRate), bpm: detectTempo(samples, sampleRate) });
+import { detectChords } from './chords.js';
+onmessage = ({ data: { samples, sampleRate, id, chords, key } }) =>
+  postMessage(chords ? detectChords(samples, sampleRate, key) : { id, key: detectKey(samples, sampleRate), bpm: detectTempo(samples, sampleRate) });

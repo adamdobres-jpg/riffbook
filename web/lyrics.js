@@ -1,8 +1,10 @@
 // Live Lyrics: writes down what is sung or spoken, using the browser's own speech recognition.
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
+export const canListen = () => !!Recognition;
+// patient: waits through any length of silence, as there is in a song.
 // onLine(text): a finished line. onPartial(text): the words so far. onEnd(problem): 'unavailable', 'blocked', 'offline', 'quiet' or nothing.
-export function listenForLyrics({ onLine, onPartial, onEnd }) {
+export function listenForLyrics({ onLine, onPartial, onEnd, patient }) {
   if (!Recognition) { onEnd('unavailable'); return null; }
   let ended = false, stopped = false, problem = '', heard = false, restarts = 0, session, partial = '';
   const finish = reason => { ended = stopped = true; onPartial(''); onEnd(reason); };
@@ -34,7 +36,7 @@ export function listenForLyrics({ onLine, onPartial, onEnd }) {
       if (problem) return finish(problem);
       if (stopped) return finish(heard ? '' : 'quiet');
       // It gives up after a silence. Carry on until told to stop, unless nothing is coming.
-      if (++restarts > 4) return finish(heard ? '' : 'quiet');
+      if (++restarts > 4 && !patient) return finish(heard ? '' : 'quiet');
       setTimeout(() => { if (stopped) finish(heard ? '' : 'quiet'); else begin(); }, 150);
     };
     try { session.start(); } catch (error) { console.error(error); problem = 'unavailable'; finish(problem); }
