@@ -7,6 +7,7 @@ import { ENDING, isSession, news, pack, unpack } from './trade.js';
 import { A4_RANGE, IN_TUNE, SIGNS, TUNINGS, Tuner, tunerFace } from './tuner.js';
 import { chartPDF, chartText } from './chart.js';
 import { canListen, listenForLyrics } from './lyrics.js';
+import { rhymer, wordAt } from './rhymes.js';
 import { isBackup, makeBackup, openBackup } from './backup.js';
 import { chordName, KINDS, plainKind, sameNotes, voicing } from './harmony.js';
 import { changeChord, linesOf, matchHeard, moveTimes, placeChords, rowAt, sungRows, takeApart, timesFor } from './follow.js';
@@ -550,6 +551,7 @@ const SHARE = 'M12 15V3.5M7.8 7.5L12 3.3l4.2 4.2M6.5 11H5v9.5h14V11h-1.5';
 const SCISSORS = 'M6 3.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M6 15.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M8.1 7.4L20 17M8.1 16.6L20 7';
 const PENCIL = 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4';
 const AROUND = 'M4.5 12a7.5 7.5 0 1 0 2.6-5.7M7.5 2.5v4.3h4.3';
+const FOLDER = 'M3 6.5h6.5l2 2.5H21v10.5H3z';
 const BIN = 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5';
 function icon(path) { const el = h('span.icon', { 'aria-hidden': 'true' }); el.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`; return el; }
 
@@ -565,7 +567,7 @@ function open(songId, takeId, { tab = ['mix', 'tuner', 'keys'].includes(state.ta
   if (songId !== state.song) { steps = []; undone = []; }
   if (step && songId !== state.song) history.pushState({ song: songId }, '');
   Object.assign(state, { song: songId, take: findTake(takeId)?.id ?? takesIn(songId)[0]?.id ?? null, editing: false });
-  if (!songId) { tidySessions(); state.search = ''; state.allSessions = false; }
+  if (!songId) { tidySessions(); state.search = ''; state.allSessions = false; state.folder = ''; }
   showTab(songId ? tab : 'record');
   scrollTo(0, 0);
 }
@@ -625,6 +627,28 @@ function recordPanel(song, take) {
 // ---- The start page: a new session, or one of the last few ----
 
 const RECENT = 3;
+// A folder is only a name that its sessions carry, so there is never an empty one to clear away.
+const folderOf = song => typeof song.folder === 'string' ? song.folder : '';
+const folders = () => [...new Set(state.songs.map(folderOf).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+// Typing a name that is there already, in any case, means that one.
+const folderNamed = name => { const plain = name.trim().slice(0, 40); return folders().find(f => f.toLowerCase() === plain.toLowerCase()) || plain; };
+// Filing isn't working on a song, so it doesn't bring it to the top of the list.
+const fileAway = (song, name) => { song.folder = name; return db.put('songs', song).catch(failed); };
+function folderSheet(song, then = render) {
+  const now = folderOf(song);
+  const pick = (e, name) => { e.target.closest('dialog').close(); if (name !== now) { fileAway(song, name); toast(name ? `“${song.title}” is in ${name}.` : `“${song.title}” is out of its folder.`); then(); } };
+  const choice = (name, label) => h(`button.choice${name === now ? '.ready' : ''}`, { 'aria-pressed': String(name === now), onclick: e => pick(e, name) }, h('b', {}, `${label}${name === now ? ' ✓' : ''}`));
+  const field = h('input.grow', { type: 'text', maxLength: 40, placeholder: 'New folder', 'aria-label': 'New folder', enterKeyHint: 'done', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); make(e); } } });
+  const make = e => { if (field.value.trim()) pick(e, folderNamed(field.value)); else field.focus(); };
+  sheet('Folder', () => [now && choice('', 'No folder'), folders().map(f => choice(f, f)), h('div.row.newfolder', {}, field, h('button.accent', { onclick: make }, 'Add'))], null, 'Cancel');
+}
+async function changeFolder(name) {
+  const inside = state.songs.filter(s => folderOf(s) === name);
+  const field = h('input', { type: 'text', maxLength: 40, value: name, 'aria-label': 'Folder name' });
+  const set = async (e, to) => { e.target.closest('dialog').close(); state.folder = to; for (const s of inside) await fileAway(s, to); render(); };
+  sheet('Edit folder', () => [field, h('button.primary.another', { onclick: e => field.value.trim() ? set(e, field.value.trim().toLowerCase() === name.toLowerCase() ? field.value.trim() : folderNamed(field.value)) : field.focus() }, 'Save'),
+    h('button.danger', { onclick: e => set(e, '') }, 'Remove folder'), h('p.soft', {}, `${inside.length === 1 ? 'Its session is' : `Its ${inside.length} sessions are`} kept.`)], null, 'Cancel');
+}
 const newSession = async () => open((await addSong()).id, null, { tab: 'record' });
 function startPage() {
   const activity = s => Math.max(s.updated || s.created, ...takesIn(s.id).map(t => t.created));
@@ -632,22 +656,26 @@ function startPage() {
   const row = s => {
     const takes = takesIn(s.id).length;
     return swipeRow(h('div.take.row', {}, h('button.item.grow', { onclick: () => open(s.id, null, { tab: 'record' }) }, h('b', {}, s.title),
-      h('span.soft', { style: 'display:block' }, [when(activity(s)), takes ? plural(takes, 'take') : s.lyrics.trim() ? 'Lyrics' : 'Empty', s.key && keyName(s.key)].filter(Boolean).join('  ·  '))), h('span.accent.go', { 'aria-hidden': 'true' }, '›')),
-    h('button.bin', { onclick: () => { closeSwiped(); deleteSong(s); } }, icon(BIN), 'Delete'));
+      h('span.soft', { style: 'display:block' }, [when(activity(s)), takes ? plural(takes, 'take') : s.lyrics.trim() ? 'Lyrics' : 'Empty', s.key && keyName(s.key), !state.folder && folderOf(s)].filter(Boolean).join('  ·  '))), h('span.accent.go', { 'aria-hidden': 'true' }, '›')),
+    h('button.tofolder', { onclick: () => { closeSwiped(); folderSheet(s); } }, icon(FOLDER), 'Folder'), h('button.bin', { onclick: () => { closeSwiped(); deleteSong(s); } }, icon(BIN), 'Delete'));
   };
   const draw = () => {
     const q = state.search.trim().toLowerCase(), has = (...t) => t.some(x => x.toLowerCase().includes(q)), all = state.allSessions;
-    const sessions = state.songs.filter(s => !q || has(s.title, s.lyrics)).sort((a, b) => activity(b) - activity(a)), shown = all ? sessions : sessions.slice(0, RECENT);
+    // A search looks everywhere, whichever folder is open.
+    if (!folders().includes(state.folder)) state.folder = '';
+    const inside = all && !q ? state.folder : '', sessions = state.songs.filter(s => (!q || has(s.title, s.lyrics)) && (!inside || folderOf(s) === inside)).sort((a, b) => activity(b) - activity(a)), shown = all ? sessions : sessions.slice(0, RECENT);
     const takes = q ? state.takes.filter(t => has(t.title, t.notes)) : [];
     list.replaceChildren(...[
+      all && !q && folders().length && h('div.chips.scroll.folders', { role: 'group', 'aria-label': 'Folders' }, ['', ...folders()].map(f => h('button', { 'aria-pressed': String(f === state.folder), onclick: () => { state.folder = f; draw(); } }, f || 'All'))),
       shown.length && h('div.card', {}, shown.map(row)),
       takes.length && [h('h2', {}, 'Takes'), h('div.card', {}, takes.map(t => h('button.item', { onclick: () => open(t.songId, t.id, { tab: 'record' }) }, h('b', {}, t.title), h('span.soft', { style: 'display:block' }, findSong(t.songId)?.title))))],
       q && !shown.length && !takes.length && h('p.soft', { style: 'padding:14px 4px' }, 'Nothing found. Try another word.'),
-      !all && sessions.length > RECENT && h('button.accent.moresessions', { onclick: () => { state.allSessions = true; render(); scrollTo(0, 0); } }, `More sessions (${sessions.length - RECENT})  ›`)].flat().filter(Boolean));
+      inside && h('div.row.infolder', {}, h('button.accent', { onclick: async () => { const song = blankSong(); song.folder = inside; state.songs.push(song); await saveSong(song); open(song.id, null, { tab: 'record' }); } }, '+  New session here'), h('button.accent', { onclick: () => changeFolder(inside) }, 'Edit folder')),
+      !all && (sessions.length > RECENT || folders().length) && h('button.accent.moresessions', { onclick: () => { state.allSessions = true; render(); scrollTo(0, 0); } }, folders().length ? 'All sessions and folders  ›' : `More sessions (${sessions.length - RECENT})  ›`)].flat().filter(Boolean));
   };
   draw();
   const tools = h('div.tools', {}, [['Import audio', () => pickFiles(null)], ['Settings', settings]].map(([label, act]) => h('button.accent', { onclick: act }, label)));
-  if (state.allSessions) return [h('div.top', {}, h('button.accent.back', { onclick: () => { state.allSessions = false; state.search = ''; render(); } }, '‹ Back'), h('span.songname.serif', {}, 'All sessions')),
+  if (state.allSessions) return [h('div.top', {}, h('button.accent.back', { onclick: () => { state.allSessions = false; state.search = ''; state.folder = ''; render(); } }, '‹ Back'), h('span.songname.serif', {}, 'All sessions')),
     h('input', { type: 'search', style: 'margin:8px 0 16px', placeholder: 'Titles, lyrics and notes', value: state.search, 'aria-label': 'Search', oninput: e => { state.search = e.target.value; draw(); } }), list];
   // A card over the tape machine, which waits behind it out of focus.
   const deck = tapeDeck(null, false), back = findSong(state.from), close = () => open(back.id);
@@ -1174,8 +1202,11 @@ function writingRoom() {
       step('Tap Follow along', 'Your recording plays, and you tap as each line starts, or just sing along. From then on, the words light up in time.'),
       step('Tap Smart Chords', 'It listens to your guitar or piano and puts the chords above your words.'),
       step('Tap any chord to change it', 'Hear it, swap it or pick from every kind. An arrow ▾ means it’s a best guess, so see what else it could be.')),
-    h('p.soft', {}, 'You need a recording for steps 2 and 3. Got a bass part? Name that track Bass, and the chords get more accurate.')]);
+    h('p.soft', {}, 'Stuck for a word? Tap Edit, then Rhymes. You need a recording for steps 2 and 3. Got a bass part? Name that track Bass, and the chords get more accurate.')]);
 }
+// The rhyming words are only fetched once somebody asks for a rhyme.
+let rhymeList = null;
+const rhymes = () => rhymeList ||= fetch('rhymes.txt').then(r => { if (!r.ok) throw new Error(`Rhymes: ${r.status}`); return r.text(); }).then(rhymer).catch(error => { rhymeList = null; throw error; });
 function lyricsPanel(song, take) {
   if (!prefs.roomSeen) requestAnimationFrame(() => { if (!prefs.roomSeen && state.tab === 'lyrics' && state.song && !active && !tapping && !document.querySelector('dialog[open]')) writingRoom(); });
   if (tapping && tapping.take !== take) endTiming();
@@ -1187,9 +1218,34 @@ function lyricsPanel(song, take) {
     oninput: () => { song.lyrics = box.value; clearTimeout(timer); timer = setTimeout(() => saveLyrics(song), 300); }, onblur: () => saveLyrics(song) });
   const insert = text => { const at = box.selectionEnd; box.setRangeText(text, box.selectionStart, at, 'end'); box.dispatchEvent(new Event('input')); box.focus(); };
   // Holding on to the focus keeps the keyboard up.
-  const chip = (label, text) => h('button', { onpointerdown: e => e.preventDefault(), onclick: () => insert(text) }, label);
-  return [h('div.row.head', {}, h('h2', {}, 'Lyrics'), flip),
-    h('div.chips.scroll', {}, commonChords(shiftKey(song.key, -song.capo) || { tonic: 0, minor: false }).map(c => chip(c, `[${c}]`)), h('button', { onclick: () => allChords(song, null, name => insert(`[${name}]`)) }, 'All chords…'), ['Verse', 'Chorus', 'Bridge'].map(x => chip(x, `\n[${x}]\n`))), box];
+  const press = (label, act) => h('button', { onpointerdown: e => e.preventDefault(), onclick: act }, label), chip = (label, text) => press(label, () => insert(text));
+  const strip = h('div.chips.scroll', {}), usual = [press('Rhymes', () => rhymeWith()), ...commonChords(shiftKey(song.key, -song.capo) || { tonic: 0, minor: false }).map(c => chip(c, `[${c}]`)), h('button', { onclick: () => allChords(song, null, name => insert(`[${name}]`)) }, 'All chords…'), ...['Verse', 'Chorus', 'Bridge'].map(x => chip(x, `\n[${x}]\n`))];
+  // Rhymes take the place of the chords for as long as they are wanted. They are for the word at the cursor, and tapping another word changes it.
+  const fill = (...inside) => { strip.replaceChildren(...inside); strip.scrollLeft = 0; };
+  let rhyming = false, tried = null, finding = 0;
+  const shut = () => { rhyming = false; finding++; fill(...usual); };
+  async function rhymeWith() {
+    const word = wordAt(box.value, box.selectionStart), ask = ++finding;
+    rhyming = true; tried = null;
+    const shutter = h('button.shutrhymes', { 'aria-label': 'Close rhymes', onpointerdown: e => e.preventDefault(), onclick: shut }, '✕');
+    if (!word) return fill(shutter, h('span.soft', {}, 'Write a line first, then rhyme with it.'));
+    let find;
+    try { find = await rhymes(); } catch (error) { console.error(error); if (ask === finding) { shut(); toast('The rhymes need the internet the first time. Try again when you’re connected.'); } return; }
+    if (ask !== finding) return;
+    const { exact, near } = find(word), put = w => press(w, () => useRhyme(w));
+    fill(shutter, h('span.soft', {}, exact.length ? 'Rhymes with ' : near.length ? 'Nothing quite rhymes with ' : 'No rhymes for ', h('b', {}, word)), ...exact.slice(0, 60).map(put), ...(near.length ? [h('span.soft', {}, 'Nearly'), ...near.slice(0, 30).map(put)] : []));
+  }
+  // Tapping one after another tries each in the same place.
+  function useRhyme(word) {
+    if (tried && box.selectionEnd === tried.to && box.value.slice(tried.from, tried.to) === tried.text) box.setSelectionRange(tried.from, tried.to);
+    const from = box.selectionStart, before = box.value.slice(0, from), line = before.slice(before.lastIndexOf('\n') + 1);
+    const text = tried?.from === from && box.selectionEnd > from ? tried.text.replace(/\S+$/, word) : (line && !/\s$/.test(line) ? ' ' : '') + word;
+    insert(text);
+    tried = { from, to: from + text.length, text };
+  }
+  box.addEventListener('pointerup', () => { if (rhyming) setTimeout(rhymeWith, 30); });
+  fill(...usual);
+  return [h('div.row.head', {}, h('h2', {}, 'Lyrics'), flip), strip, box];
 }
 // Writes down what you sing or say, underneath what is already there.
 function lyricMic(song) {
@@ -1253,6 +1309,7 @@ function songSheet(song) {
       h('div.row', {}, h('span.grow', {}, 'Transpose'), h('button.accent', { onclick: () => set(transposeSong(song, -1)) }, 'Down'), h('button.accent', { style: 'padding:0 12px', onclick: () => set(transposeSong(song, 1)) }, 'Up')),
       h('details.extras', {}, h('summary', {}, 'More', h('i', { 'aria-hidden': 'true' }, '▾')),
         take?.songId === song.id && h('button.accent', { onclick: e => { e.target.closest('dialog').close(); takeMenu(take); } }, 'This take: notes, move or delete'),
+        h('button.accent', { onclick: () => folderSheet(song, draw) }, folderOf(song) ? `Folder: ${folderOf(song)}` : 'Put in a folder'),
         h('button.accent', { onclick: () => pickFiles(song.id) }, 'Import audio into this session'),
         h('button.danger', { onclick: e => { e.target.closest('dialog').close(); deleteSong(song); } }, 'Delete session'))];
   }, () => { if (findSong(song.id)) render(); });

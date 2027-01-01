@@ -384,3 +384,16 @@ test('a backup brings everything back, and a broken one is turned away', async (
   const short = await openBackup(await makeBackup(about, ['a', 'b'], async id => sounds[id]));
   assert.deepEqual([short.takes.length, short.missing], [0, 1]);
 });
+
+test('rhymes, near rhymes, and words nobody listed', async () => {
+  const { readFileSync } = await import('node:fs'), { rhymer, wordAt } = await import('../rhymes.js'), find = rhymer(readFileSync(new URL('../rhymes.txt', import.meta.url), 'utf8'));
+  const light = find('Light,');
+  for (const w of ['night', 'right', 'tonight']) assert.ok(light.exact.includes(w), w);
+  assert.ok(!light.exact.includes('light') && !light.exact.some(w => light.near.includes(w)));
+  assert.ok(find('time').near.includes('fine') && !find('time').exact.includes('fine'));
+  assert.ok(find('runnin’').exact.includes('stunning'));
+  assert.ok(find('Alabama').exact.includes('mama'));
+  assert.deepEqual([find('zzz').exact, find('').exact], [[], []]);
+  const song = '[Verse]\n[Am]Walking in the [F]light\n\n[C]';
+  assert.deepEqual([song.length, 20, song.indexOf('light') + 5, 2, 0].map(at => wordAt(song, at)), ['light', 'in', 'light', '', '']);
+});
