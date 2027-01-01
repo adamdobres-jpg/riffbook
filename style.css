@@ -575,3 +575,8 @@ dialog:has(.perk) .actions .primary { background: none; box-shadow: none; border
 .extras button, .stack button { display: block; min-height: 44px; text-align: left; } .primary.backingup { width: 100%; }
 /* They look the same size, but a tap that lands just outside still counts. */
 .tempo button { position: relative; } .tempo button::after { content: ""; position: absolute; inset: -6px -3px; }
+
+/* Folders, and rhymes in place of the chords above the lyrics. */
+.tofolder { background: #6b4226; } .folders [aria-pressed=true] { background: var(--accent); color: light-dark(#fff8ea, #2a1608); }
+.infolder { justify-content: space-between; margin-top: 8px; } .newfolder { margin-top: 10px; } .newfolder input { margin: 0; width: 0; } .newfolder button { flex: none; min-height: 44px; padding: 0 12px; }
+.chips.scroll > span { flex: none; align-self: center; font-size: 15px; } .chips.scroll > span b { color: var(--ink); } .chips .shutrhymes { padding: 0; width: 44px; background: none; color: var(--soft); }
