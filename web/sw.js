@@ -1,6 +1,6 @@
 // Opens instantly and works offline. New versions download in the background and appear the next time you open it.
 const CACHE = 'riffbook-shell';
-const FILES = ['./', 'app.js', 'audio.js', 'db.js', 'music.js', 'tape.js', 'chart.js', 'strobe.js', 'lyrics.js', 'edit.js', 'studio.js', 'mp3-worker.js', 'vendor/lamejs.js', 'capture-worklet.js', 'listen-worker.js', 'style.css', 'fonts/jost.woff2', 'fonts/yellowtail.woff2', 'fonts/kalam.woff2', 'manifest.webmanifest', 'icon-180.png', 'privacy.html', 'support.html', 'icon-512.png'];
+const FILES = ['./', 'app.js', 'audio.js', 'db.js', 'music.js', 'tape.js', 'logo.js', 'chart.js', 'strobe.js', 'lyrics.js', 'edit.js', 'studio.js', 'mp3-worker.js', 'vendor/lamejs.js', 'capture-worklet.js', 'listen-worker.js', 'style.css', 'fonts/jost.woff2', 'fonts/yellowtail.woff2', 'fonts/kalam.woff2', 'manifest.webmanifest', 'icon-180.png', 'privacy.html', 'support.html', 'icon-512.png'];
 
 // The whole set is fetched together, so old and new files are never mixed.
 const refresh = async () => (await caches.open(CACHE)).addAll(FILES.map(f => new Request(f, { cache: 'no-cache' })));
