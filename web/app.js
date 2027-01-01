@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import { logo } from './logo.js';
-import { Recording, micProblem, openMic } from './audio.js';
+import { Recording, micName, micProblem, micsSeen, openMic, useMic } from './audio.js';
 import { FINISHES, goldRecord, key, machine, metronomeArt, shareArt, studioMic } from './tape.js';
 import { A4_RANGE, Strobe, strobeArt, strobeFace } from './strobe.js';
 import { chartPDF, chartText } from './chart.js';
@@ -24,6 +24,7 @@ const state = { songs: [], takes: [], listening: new Set(), song: null, take: nu
 const prefs = { click: false, bpm: 100, beats: 4, bars: 1, keepGoing: false, a4: 440, finish: 'cream', backing: 1.6, natural: true, plus: false, ...JSON.parse(localStorage.getItem('prefs') || '{}') };
 // The tuner once had buttons for other pitches. Anyone left on one starts again from 440.
 if (!prefs.standardPitch) { prefs.a4 = 440; prefs.standardPitch = true; }
+useMic(prefs.mic);
 const savePrefs = () => localStorage.setItem('prefs', JSON.stringify(prefs));
 const dress = () => { document.documentElement.dataset.finish = prefs.finish; };
 dress();
@@ -529,6 +530,7 @@ function settings() {
       h('i', { style: `background:linear-gradient(135deg,${f.face})` }), f.label))),
     h('h2', {}, 'Recording'), toggle('Natural dynamics', prefs.natural, v => { prefs.natural = v; savePrefs(); draw(); }),
     h('p.soft', {}, prefs.natural ? 'Quiet stays quiet and loud stays loud. Best for music.' : 'Your phone evens out the volume and cuts noise. Best for speech.'),
+    h('button.accent', { onclick: e => { e.target.closest('dialog').close(); pickMic(); } }, `Microphone: ${prefs.mic || 'Automatic'}`),
     h('button.accent', { onclick: e => { e.target.closest('dialog').close(); soundCheck(); } }, 'Line up layers with your headphones'),
     h('h2', {}, 'Tuner'), stepper('A4', prefs.a4, ...A4_RANGE, 1, v => { prefs.a4 = v; savePrefs(); draw(); }, v => `${v} Hz`),
     h('h2', {}, 'Songreel Plus'), toggle('Preview Plus', prefs.plus, v => { prefs.plus = v; savePrefs(); draw(); }),
@@ -1164,6 +1166,27 @@ const sectionChips = pick => h('div.chips', {}, Object.entries(SECTIONS).map(([k
 
 // Records a new take, or a layer on top of the take given.
 const soundCheck = after => { player?.audio.pause(); stopTuner(); lineUp({ h, sheet, stepper, prefs, save: savePrefs, after }); };
+// The phone only tells the names of its microphones while one is on, so it is turned on for a moment to ask.
+async function pickMic() {
+  if (active) return;
+  player?.audio.pause();
+  stopTuner();
+  let names, problem = '';
+  const look = async () => {
+    try { const mic = await openMic(prefs.natural); try { names = await micsSeen(); } finally { mic.close(); } } catch (error) { console.error(error); names = []; problem = micProblem(error); }
+    draw();
+  };
+  const pick = name => { if (name === (prefs.mic || '')) return; prefs.mic = name; useMic(name); savePrefs(); draw(); };
+  const choice = (name, label, about) => { const on = name === (prefs.mic || ''); return h(`button.choice${on ? '.ready' : ''}`, { 'aria-pressed': String(on), onclick: () => pick(name) }, h('b', {}, `${label}${on ? ' ✓' : ''}`), about && h('span.soft', {}, about)); };
+  const draw = sheet('Microphone', () => [
+    problem ? h('p.warn', { role: 'alert' }, problem) : !names ? h('p.soft', { role: 'status' }, 'Looking for microphones…') : [
+      choice('', 'Automatic', 'Your phone picks. With headphones in, that’s often the one on the headphones.'),
+      names.map(name => choice(name, name)),
+      prefs.mic && !names.includes(prefs.mic) && choice(prefs.mic, prefs.mic, 'Not connected, so your phone picks for now.'),
+      h('p.soft', {}, 'The phone’s own microphone usually sounds fuller than one on headphones. After changing this, do the sound check again before recording a layer.'),
+      h('p.soft', {}, 'If the sound moves from your headphones to the speaker, go back to Automatic. Some phones do that with Bluetooth.')]]);
+  await look();
+}
 // again: a channel of that take to record once more, in place of a new layer.
 async function record(songId, over, again) {
   if (active) return;
@@ -1190,7 +1213,7 @@ async function record(songId, over, again) {
   const recording = new Recording(take.id, click, reason => finish(reason), behind, { volume: prefs.backing, natural: prefs.natural, lag: prefs.lag });
   let lock = null, frame = 0, ending = false;
 
-  const time = h('div.time.nums', {}, '0:00.0'), wave = h('canvas.grow', { style: 'height:56px;width:0' }), warn = h('p.soft.warn', { style: 'text-align:center' });
+  const time = h('div.time.nums', {}, '0:00.0'), wave = h('canvas.grow', { style: 'height:56px;width:0' }), warn = h('p.soft.warn', { style: 'text-align:center' }), using = h('p.soft.using');
   const beats = click && h('div.beats', { 'aria-hidden': 'true' }, Array.from({ length: click.beats }, () => h('i')));
   const chips = sectionChips(kind => {
     let at = recording.seconds;
@@ -1210,7 +1233,7 @@ async function record(songId, over, again) {
   const screen = h('div.recorder', { role: 'dialog', 'aria-label': 'Recording' },
     h('div.top', {}, h('button.accent', { onclick: discard }, 'Discard'), h('span.songname.serif', {}, h('span', {}, again ? `${again === over ? over.title : again.name}, take ${letter(number)}` : over ? `Layer on ${over.title}` : song?.title || 'New take')), h('span', { style: 'width:64px' })),
     h('div.machine.face', {}, spools), h('div.machine.base', {}, h('div.deck', {}, lamp, idle('rewind', 'Rewind'), idle('play', 'Play'), stop, idle('loop', 'Loop'))),
-    h('div.row.live', {}, time, wave), beats, warn, over ? backing || '' : chips, song?.lyrics.trim() ? lyricSheet(song.lyrics) : h('div.gap'));
+    h('div.row.live', {}, time, wave), using, beats, warn, over ? backing || '' : chips, song?.lyrics.trim() ? lyricSheet(song.lyrics) : h('div.gap'));
   document.body.append(screen);
 
   function draw() {
@@ -1302,6 +1325,7 @@ async function record(songId, over, again) {
     await recording.start();
     if (ending) { recording.mic?.close(); return; }
     take.sampleRate = recording.sampleRate;
+    using.textContent = micName(recording.mic.stream);
     // Saved now and marked unfinished, so it can be recovered if the app dies.
     if (over) {
       layer.sampleRate = recording.sampleRate;

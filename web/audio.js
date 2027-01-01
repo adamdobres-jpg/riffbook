@@ -11,6 +11,22 @@ export function micProblem(error) {
   return 'The microphone couldn’t start. ' + (error?.message || '');
 }
 
+// Which microphone to use, by name, since its id can change. Empty: whichever one the phone picks.
+let wanted = '';
+export const useMic = name => { wanted = name || ''; };
+export const micName = stream => stream.getAudioTracks()[0]?.label || '';
+export const micsSeen = async () => [...new Set((await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.label && !/^(default|communications)$/.test(d.deviceId)).map(d => d.label))];
+async function streamFrom(natural) {
+  const ask = more => { const { audio } = mic(natural); return navigator.mediaDevices.getUserMedia({ audio: { ...audio, ...more } }); };
+  const first = await ask();
+  if (!wanted || micName(first) === wanted) return first;
+  // The names are only told once a microphone is on, so the one that was asked for can only be found now.
+  const found = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).find(d => d.kind === 'audioinput' && d.label === wanted);
+  if (!found) return first;
+  first.getTracks().forEach(t => t.stop());
+  try { return await ask({ deviceId: { exact: found.deviceId } }); } catch (error) { console.error(error); return ask(); }
+}
+
 // iPhones turn playback down while they think a microphone is in use, so they are told as soon as it isn't.
 const route = type => { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch {} };
 
@@ -21,7 +37,7 @@ export async function openMic(natural = true) {
   const context = new (window.AudioContext || window.webkitAudioContext)();
   const resumed = context.resume();
   try {
-    const stream = await navigator.mediaDevices.getUserMedia(mic(natural));
+    const stream = await streamFrom(natural);
     await resumed;
     return { context, stream, source: context.createMediaStreamSource(stream), close() { stream.getTracks().forEach(t => t.stop()); if (context.state !== 'closed') context.close(); route('playback'); } };
   } catch (error) {
