@@ -540,3 +540,4 @@ body:has(.recorder) .pitch { pointer-events: none; opacity: .5; }
 dialog:has(.perk) .actions .primary { background: none; box-shadow: none; border: 0; color: var(--accent); }
 .tokeys { display: none; } .lane.on .tokeys { display: flex; align-items: center; gap: 5px; flex: none; min-height: 36px; margin-right: 8px; padding: 0 10px; border-radius: 8px; font-size: 14px; font-weight: 600; color: #2b1705; background: linear-gradient(#ffdc96, #f0a53d); } .tokeys svg { width: 20px; height: 20px; }
 @media (max-width: 350px) { .who .number { grid-template-columns: 13px 1fr; padding-left: 5px; } }
+.fetching { position: absolute; z-index: 2; left: 50%; bottom: 46px; translate: -50% 0; margin: 0; padding: 8px 14px; border-radius: 16px; font-size: 14px; color: #ffe9c4; background: #1a0f0ae6; pointer-events: none; white-space: nowrap; } .fetching[hidden] { display: none; }

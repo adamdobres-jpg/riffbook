@@ -1463,7 +1463,20 @@ function partName(take, track, name) {
 }
 function openKeys() {
   if (keys || active) return;
-  const context = openPlayer(), instrument = new Instrument(context), bed = keybed({ h, instrument }), upper = keybed({ h, instrument });
+  const context = openPlayer(), instrument = new Instrument(context), wait = h('p.fetching', { role: 'status', hidden: true });
+  // The recordings for the keys on show come first.
+  let asks = 0, slow = 0;
+  const shown = async notes => {
+    const ask = ++asks, kind = instrument.kind;
+    clearTimeout(slow);
+    slow = setTimeout(() => { wait.textContent = `Getting the ${kind === 'bass' ? 'bass' : 'grand piano'}…`; wait.hidden = false; }, 350);
+    const all = await instrument.load(notes, kind);
+    if (ask !== asks) return;
+    clearTimeout(slow);
+    wait.hidden = true;
+    if (!all && keys?.instrument === instrument) toast('The full sound needs the internet the first time. A simpler one will do until then.');
+  };
+  const bed = keybed({ h, instrument, shown: () => shown([...panel.querySelectorAll('.keybed [data-midi]')].map(k => +k.dataset.midi)) }), upper = keybed({ h, instrument });
   // A part of its own, not another go at the singing or at a different instrument.
   const fresh = () => { const take = findTake(state.take), on = tracksOf(take); if (take && on.has(state.track)) aimAt(freeTrack(on)); };
   const aimAt = n => {
@@ -1497,7 +1510,7 @@ function openKeys() {
   tapped(down, () => { show(bed.first - 12); draw(); });
   tapped(up, () => { show(bed.first + 12); draw(); });
   const panel = h('section.keys', { 'aria-label': 'Keyboard' }, h('div.keybar', {}, h('div.row.keytop', {}, kinds, where),
-    h('div.row.keytools', {}, down, up, pitch, extra)), h('div.upper', {}, upper.el), bed.el);
+    h('div.row.keytools', {}, down, up, pitch, extra)), h('div.upper', {}, upper.el), bed.el, wait);
   keys = { context, out: instrument.out, panel, instrument, get name() { return SOUNDS[instrument.kind].name; },
     refresh() { where.textContent = `Track ${state.track} ▾`; },
     close() { bed.close(); upper.close(); context.close(); panel.remove(); document.body.classList.remove('haskeys'); } };
