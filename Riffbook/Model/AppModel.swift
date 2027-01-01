@@ -28,7 +28,7 @@ final class AppModel {
             library = try store.load()
         } catch {
             isLocked = true
-            alert = "Your library couldn't be opened, so nothing will be saved over it. Close Riffbook and try again. (\(error.localizedDescription))"
+            alert = "Your library couldn't be opened, so nothing will be saved over it. Close Songreel and try again. (\(error.localizedDescription))"
             return
         }
         // Listed now, before a new recording can appear in the folder and look like a stray.
@@ -161,7 +161,7 @@ final class AppModel {
             }
             if await !adopt([target], songID: songID) {
                 deleteAudio(target.lastPathComponent)
-                alert = "“\(url.lastPathComponent)” isn't audio that Riffbook can open."
+                alert = "“\(url.lastPathComponent)” isn't audio that Songreel can open."
             }
         }
     }

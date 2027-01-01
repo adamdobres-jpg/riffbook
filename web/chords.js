@@ -10,7 +10,7 @@ const IN_MAJOR = [[0, false], [2, true], [4, true], [5, false], [7, false], [9, 
 
 // The kinds worth listening for. Rarer ones are a tap away, since guessing at them does more harm than good.
 // cost: how much better than a plainer chord each has to fit.
-const HEARD = Object.entries({ '': 0, m: 0, 7: 0.01, m7: 0.01, maj7: 0.01, sus2: 0.02, sus4: 0.02, add9: 0.02, 'm(add9)': 0.03, 6: 0.03, m6: 0.03, '7sus4': 0.03, 9: 0.025, maj9: 0.025, m9: 0.025, '6/9': 0.04, '7b9': 0.04, '7#9': 0.04, 'm(maj7)': 0.04, dim: 0.02, dim7: 0.02, m7b5: 0.015, aug: 0.03 })
+const HEARD = Object.entries({ '': 0, m: 0, 5: 0.02, 7: 0.01, m7: 0.01, maj7: 0.01, sus2: 0.02, sus4: 0.02, add9: 0.02, 'm(add9)': 0.03, 6: 0.03, m6: 0.03, '7sus4': 0.03, 9: 0.025, maj9: 0.025, m9: 0.025, '6/9': 0.04, '7b9': 0.04, '7#9': 0.04, 'm(maj7)': 0.04, dim: 0.02, dim7: 0.02, m7b5: 0.015, aug: 0.03 })
   .flatMap(([kind, cost]) => [...Array(12).keys()].map(root => ({ root, kind, cost, notes: [...new Set(stepsOf(kind).map(s => wrap(root + s)))] })));
 const SCALE = [0, 2, 4, 5, 7, 9, 11];
 
@@ -67,8 +67,10 @@ export function detectChords(input, sampleRate, key = null, bass = null) {
     if (loud < loudest * 0.02) return null;
     const notes = new Float64Array(12), low = new Float64Array(12);
     for (const [pitch, value] of peaks) { const pc = wrap(Math.round(pitch - off)), size = Math.sqrt(value); notes[pc] += size; if (pitch < 55) low[pc] += size; }
-    const long = Math.hypot(...notes) || 1, deep = Math.max(...low) || 1;
-    sounds[n] = { notes: notes.map(v => v / long), low: low.map(v => v / deep), loud };
+    const long = Math.hypot(...notes) || 1, deep = Math.max(...low) || 1, top = peaks.reduce((n, [, value]) => Math.max(n, value), 0);
+    // The lowest string that is really sounding, which more often than not is the root.
+    const lowest = peaks.find(([pitch, value]) => pitch < 57 && value > top * 0.2), deepest = lowest ? [wrap(Math.round(lowest[0] - off)), lowest[0]] : null;
+    sounds[n] = { notes: notes.map(v => v / long), low: low.map(v => v / deep), deepest };
     return SHAPES.map((s, i) => (under[n] === null ? 0 : under[n] === s.root ? 0.12 : s.notes.includes(under[n]) ? 0.05 : 0) + s.notes.reduce((n, pc) => n + notes[pc], 0) / long / Math.sqrt(3) + 0.08 * low[s.root] / deep + belongs[i]);
   });
   // The likeliest run of chords, where every change has to earn its place.
@@ -96,17 +98,21 @@ export function detectChords(input, sampleRate, key = null, bass = null) {
   // One stretch of sound, as the chords that fit it, best first.
   const name = (from, to) => {
     const notes = new Float64Array(12), low = new Float64Array(12), played = new Float64Array(12);
-    let bassed = 0;
+    const floor = new Float64Array(12);
+    let bassed = 0, bottom = Infinity, floored = 0;
+    for (let i = from; i < to; i++) if (sounds[i]?.deepest) bottom = Math.min(bottom, sounds[i].deepest[1]);
     for (let i = from; i < to; i++) {
       // The strum itself is a blur of old strings and new ones.
       if (sounds[i] && (i >= from + 3 || to - from < 8)) for (let pc = 0; pc < 12; pc++) { notes[pc] += sounds[i].notes[pc]; low[pc] += sounds[i].low[pc]; }
+      // While picking, the thumb leaves gaps, so only what comes near the bottom counts.
+      if (sounds[i]?.deepest && sounds[i].deepest[1] < bottom + 5) { floor[sounds[i].deepest[0]]++; floored++; }
       // A bass player says what the chord is on the first beat, and may wander after that.
       if (under[i] !== null) { const weight = i < from + 8 ? 2 : 1; played[under[i]] += weight; bassed += weight; }
     }
     const long = Math.hypot(...notes) || 1, deep = Math.max(...low) || 1, main = bassed > 3 ? played.indexOf(Math.max(...played)) : -1, firm = main >= 0 && played[main] / bassed > 0.6;
     const ranked = HEARD.map(s => ({ ...s, score: s.notes.reduce((n, pc) => n + notes[pc], 0) / long / Math.sqrt(s.notes.length) - s.cost + 0.05 * low[s.root] / deep
-      + (bassed > 3 ? 0.14 * played[s.root] / bassed : 0) + (scale && s.notes.every(pc => scale.has(pc)) ? 0.02 : 0) })).sort((a, b) => b.score - a.score);
-    return ranked.map(({ root, kind, score }) => ({ root, kind, bass: firm && main !== root ? main : null, score }));
+      + (bassed > 3 ? 0.14 * played[s.root] / bassed : floored ? 0.08 * floor[s.root] / floored : 0) + (scale && s.notes.every(pc => scale.has(pc)) ? 0.02 : 0) })).sort((a, b) => b.score - a.score);
+    return ranked.map(({ root, kind, notes, score }) => ({ root, kind, notes, bass: firm && main !== root ? main : null, score }));
   };
   // A chord that only changes its colour, as Dsus4 does on its way to D, was one chord as far as the changes go. Looks for where it turned.
   const turns = (from, to) => {
@@ -115,7 +121,9 @@ export function detectChords(input, sampleRate, key = null, bass = null) {
     let best = null;
     for (let i = from + 8; i <= to - 8; i += 2) {
       const [a, b] = [name(from, i), name(i, to)], gain = a[0].score - scoreOf(a, whole) + b[0].score - scoreOf(b, whole);
-      if (a[0].root === b[0].root && a[0].kind !== b[0].kind && gain > 0.07 && gain > (best?.gain ?? 0)) best = { at: i, gain };
+      // A picked chord is only its first few notes to begin with. That isn't another chord, unless it goes on for a while.
+      const growing = a[0].notes.every(pc => b[0].notes.includes(pc)) && (a[0].kind === '5' || i - from < 15);
+      if (a[0].root === b[0].root && a[0].kind !== b[0].kind && !growing && gain > 0.07 && gain > (best?.gain ?? 0)) best = { at: i, gain };
     }
     return best ? [...turns(from, best.at), ...turns(best.at, to)] : [from];
   };

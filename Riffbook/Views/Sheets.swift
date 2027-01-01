@@ -167,7 +167,7 @@ struct SettingsView: View {
                 Section {
                     LabeledContent("Your recordings", value: "Files app")
                 } footer: {
-                    Text("Every take is in On My iPhone, in the Riffbook folder. Audio you put there appears in Ideas next time the app starts.")
+                    Text("Every take is in On My iPhone, in the Songreel folder. Audio you put there appears in Ideas next time the app starts.")
                 }
                 Section {
                     Link("Help", destination: Links.support)

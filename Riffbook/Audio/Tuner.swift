@@ -14,7 +14,7 @@ final class Tuner {
     func start() async {
         guard engine == nil else { return }
         guard await AVAudioApplication.requestRecordPermission() else {
-            problem = "Riffbook needs the microphone to hear your instrument. Turn it on in Settings."
+            problem = "Songreel needs the microphone to hear your instrument. Turn it on in Settings."
             return
         }
         guard !Task.isCancelled else { return }

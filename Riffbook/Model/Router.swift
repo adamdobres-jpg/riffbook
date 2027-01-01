@@ -54,7 +54,7 @@ final class Router {
 /// Lets the Action button, Siri, Shortcuts and Spotlight start a recording.
 struct RecordIdeaIntent: AppIntent {
     static let title: LocalizedStringResource = "Record an Idea"
-    static let description = IntentDescription("Opens Riffbook and starts recording straight away.")
+    static let description = IntentDescription("Opens Songreel and starts recording straight away.")
     static let openAppWhenRun = true
 
     @MainActor

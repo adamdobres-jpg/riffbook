@@ -51,7 +51,7 @@ struct LibraryView: View {
             }
         }
         .searchable(text: $search, prompt: "Titles, lyrics and notes")
-        .navigationTitle("Riffbook")
+        .navigationTitle("Songreel")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Settings", systemImage: "gearshape") { showsSettings = true }

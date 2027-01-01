@@ -31,7 +31,7 @@ struct RecorderView: View {
                 ContentUnavailableView {
                     Label("The microphone is off", systemImage: "mic.slash")
                 } description: {
-                    Text("Riffbook needs it to record. You can turn it on in Settings.")
+                    Text("Songreel needs it to record. You can turn it on in Settings.")
                 } actions: {
                     Button("Open Settings") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }

@@ -5,7 +5,7 @@ Everything here is ready to paste into App Store Connect.
 ## Name (30 characters at most)
 
 ```
-Riffbook: Song Idea Recorder
+Songreel: Song Idea Recorder
 ```
 
 ## Subtitle (30 at most)
@@ -17,7 +17,7 @@ Voice memos for songwriters
 ## Promotional text (170 at most; can be changed at any time without a review)
 
 ```
-Hum it, strum it, sing it. Riffbook catches the idea, works out the key and tempo, and keeps every take with its song. Try it free for 7 days.
+Hum it, strum it, sing it. Songreel catches the idea, works out the key and tempo, and keeps every take with its song. Try it free for 7 days.
 ```
 
 ## Keywords (100 at most, no spaces needed)
@@ -29,7 +29,7 @@ songwriting,lyrics,chords,tuner,metronome,guitar,demo,takes,harmony,loop,transpo
 ## Description (4,000 at most)
 
 ```
-Songs turn up when you're washing up, waiting for a bus or half asleep. Riffbook catches them before they go.
+Songs turn up when you're washing up, waiting for a bus or half asleep. Songreel catches them before they go.
 
 It's a voice recorder made for musicians. Press once and you're recording. Press again and your idea is saved, with its key and tempo worked out for you.
 
@@ -61,8 +61,8 @@ AND THE REST
 YOURS, AND PRIVATE
 No account and no tracking. Your recordings stay on your iPhone unless you share them.
 
-RIFFBOOK SUBSCRIPTION
-Riffbook is free for 7 days, then needs a monthly or yearly subscription to make new recordings. The price is shown before you subscribe. If you stop, everything you've made is still yours to play, edit and share.
+SONGREEL SUBSCRIPTION
+Songreel is free for 7 days, then needs a monthly or yearly subscription to make new recordings. The price is shown before you subscribe. If you stop, everything you've made is still yours to play, edit and share.
 
 Payment is charged to your Apple Account when the free trial ends, unless you cancel at least 24 hours before then. Subscriptions renew automatically unless cancelled at least 24 hours before the end of the current period. You can manage or cancel your subscription in your Apple Account settings.
 
@@ -73,7 +73,7 @@ Privacy Policy: https://adamdobres-jpg.github.io/riffbook/privacy.html
 ## What's New (first version)
 
 ```
-The first version of Riffbook. Thanks for trying it.
+The first version of Songreel. Thanks for trying it.
 ```
 
 ## Other fields
@@ -95,7 +95,7 @@ No account is needed. Tapping the red Record button opens the subscription scree
 
 ## Subscription setup
 
-In App Store Connect, open the app, then **Subscriptions**, and create one group called **Riffbook**. Add these two. The product IDs must match exactly, because the app looks for them.
+In App Store Connect, open the app, then **Subscriptions**, and create one group called **Songreel**. Add these two. The product IDs must match exactly, because the app looks for them.
 
 | | Yearly | Monthly |
 | --- | --- | --- |
