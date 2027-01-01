@@ -440,25 +440,22 @@ const keyPicker = (key, change) => h('label.row.line', {}, 'Key', h('select', { 
 const toggle = (label, on, change) => h('label.row.line', {}, h('span.grow', {}, label), h('input', { type: 'checkbox', checked: on, onchange: e => change(e.target.checked) }));
 
 // A little metronome that turns the click on and off, and swings in time while it is on.
-// The strip beneath it sets the tempo, whether it is on or not, and its arrow opens the rest.
+// The strip beneath it sets the tempo, whether it is on or not, and the drawer under that holds the rest.
 function clickSwitch(song) {
   const name = h('span.reading', {}, 'Click'), metronome = h('button.metronome', { role: 'switch', 'aria-label': 'Click', onclick: flick }, metronomeArt(), name);
-  const tempo = h('button.bpm.nums', { onclick: unfold }), tap = h('button.tap', { onpointerdown: e => tapTempo(e, set), onclick: e => { if (!e.detail) tapTempo(e, set); } }, 'Tap');
-  const arrow = h('button.arrow', { 'aria-label': 'Click options', onclick: unfold }, icon('M6 9.5l6 6 6-6'));
+  const tempo = h('button.bpm.nums', { onclick: () => box.slide(!state.clickOpen) }), tap = h('button.tap', { onpointerdown: e => tapTempo(e, set), onclick: e => { if (!e.detail) tapTempo(e, set); } }, 'Tap');
   const choices = (label, options, now, pick) => h('div.choices', { role: 'group', 'aria-label': label }, options.map(([value, text]) => h('button', { 'aria-pressed': String(value === now), onclick: () => pick(value) }, text)));
   let saving;
   // When it clicks: never, only to count you in, or right through the take.
   const drawMore = () => {
     const beats = song.beats || prefs.beats, setBeats = by => { song.beats = Math.min(12, Math.max(2, beats + by)); saveSong(song); drawMore(); };
-    more.hidden = !state.clickOpen;
-    arrow.setAttribute('aria-expanded', String(!!state.clickOpen));
+    box.label(prefs.click ? `Click · ${prefs.keepGoing ? 'Whole take' : 'Count-off only'}` : 'Click options');
     more.replaceChildren(
       choices('When to click', [['off', 'Off'], ['in', 'Count-off only'], ['all', 'Whole take']], !prefs.click ? 'off' : prefs.keepGoing ? 'all' : 'in', when => { if (when !== 'off') prefs.keepGoing = when === 'all'; turn(when !== 'off'); }),
       h('div.row', {}, h('span.grow', {}, 'Count-off'), choices('Count-off', [[1, '1 bar'], [2, '2 bars']], prefs.bars, bars => { prefs.bars = bars; savePrefs(); drawMore(); })),
       h('div.row', {}, h('span.grow', {}, 'Beats in a bar'), h('button.nudge', { 'aria-label': 'Fewer beats', onclick: () => setBeats(-1) }, '−'), h('b.nums', {}, String(beats)), h('button.nudge', { 'aria-label': 'More beats', onclick: () => setBeats(1) }, '+')),
       ...(prefs.click && prefs.keepGoing ? [h('p', {}, 'Wear headphones, or the click ends up in your take.')] : []));
   };
-  function unfold() { state.clickOpen = !state.clickOpen; drawMore(); }
   const show = () => {
     metronome.setAttribute('aria-checked', String(prefs.click));
     metronome.style.setProperty('--beat', `${60 / clickTempo(song)}s`);
@@ -479,7 +476,7 @@ function clickSwitch(song) {
     return h('button.nudge', { 'aria-label': label, onclick: e => { if (!e.detail) go(); }, oncontextmenu: e => e.preventDefault(),
       onpointerdown: e => { e.target.setPointerCapture(e.pointerId); go(); wait = setTimeout(() => { run = setInterval(go, 70); }, 400); }, onpointerup: stop, onpointercancel: stop }, sign);
   };
-  const strip = h('div.tempo', { role: 'group', 'aria-label': 'Tempo' }, nudge(-1, 'Slower', '−'), tempo, nudge(1, 'Faster', '+'), tap, arrow), more = h('div.clickmore');
+  const strip = h('div.tempo', { role: 'group', 'aria-label': 'Tempo' }, nudge(-1, 'Slower', '−'), tempo, nudge(1, 'Faster', '+'), tap), more = h('div.clickmore'), box = drawer(more);
   function flick() { turn(!prefs.click); }
   function turn(on) {
     prefs.click = on;
@@ -491,7 +488,65 @@ function clickSwitch(song) {
   }
   show();
   drawMore();
-  return [h('div.dial', {}, metronome), [strip, more]];
+  return [h('div.dial', {}, metronome), [strip, box.el]];
+}
+// The wooden drawer at the foot of the machine, holding the click's options. Tap its front or pull it.
+function drawer(content) {
+  const plate = h('span.plate'), inside = h('div.inside', {}, content);
+  const front = h('button.front', { 'aria-label': 'Click options', onclick: () => { if (!pulled) slide(!state.clickOpen); pulled = false; } }, h('i'), plate, h('i'));
+  const el = h('div.drawer', {}, inside, front);
+  let pull = null, pulled = false;
+  // How far out it is, from 0 to 1. Once fully open it fits whatever it holds.
+  const reach = share => {
+    inside.style.height = `${inside.offsetHeight}px`;
+    inside.offsetHeight; // so that it slides from where it is
+    inside.style.height = `${share * content.offsetHeight}px`;
+    el.classList.toggle('open', share > 0);
+  };
+  inside.addEventListener('transitionend', e => { if (e.target === inside && state.clickOpen && !pull) inside.style.height = 'auto'; });
+  const seen = () => { if (!prefs.drawerSeen) { prefs.drawerSeen = true; savePrefs(); } };
+  // On a short screen the open drawer can run off the foot of it, and its front has to be in reach to push it shut.
+  const keepInReach = () => { if (state.clickOpen && front.isConnected) front.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+  function slide(open) {
+    state.clickOpen = open;
+    seen();
+    reach(open ? 1 : 0);
+    content.inert = !open;
+    front.setAttribute('aria-expanded', String(open));
+    setTimeout(keepInReach, 340);
+  }
+  front.addEventListener('pointerdown', e => {
+    pulled = false;
+    pull = { y: e.clientY, from: state.clickOpen ? 1 : 0, at: state.clickOpen ? 1 : 0 };
+    front.setPointerCapture(e.pointerId);
+  });
+  front.addEventListener('pointermove', e => {
+    if (!pull || !pulled && Math.abs(e.clientY - pull.y) < 6) return;
+    pulled = true;
+    el.classList.add('pulling');
+    reach(pull.at = Math.min(1, Math.max(0, pull.from + (e.clientY - pull.y) / content.offsetHeight)));
+  });
+  const letGo = () => {
+    if (!pull) return;
+    const { from, at } = pull;
+    pull = null;
+    el.classList.remove('pulling');
+    if (pulled) slide(from ? at > 0.75 : at > 0.25);
+  };
+  front.addEventListener('pointerup', letGo);
+  front.addEventListener('pointercancel', letGo);
+  inside.style.height = state.clickOpen ? 'auto' : '0';
+  el.classList.toggle('open', !!state.clickOpen);
+  content.inert = !state.clickOpen;
+  front.setAttribute('aria-expanded', String(!!state.clickOpen));
+  // The first time the machine is seen, the drawer slides open a little and shuts again, to show that it is there.
+  if (!prefs.drawerSeen && !matchMedia('(prefers-reduced-motion: reduce)').matches) setTimeout(() => {
+    if (!el.isConnected || prefs.drawerSeen || pull || document.querySelector('dialog, .recorder')) return;
+    seen();
+    reach(0.45);
+    setTimeout(() => { if (!state.clickOpen && !pull) reach(0); }, 900);
+  }, 900);
+  return { el, slide, label: text => { plate.textContent = text; front.setAttribute('aria-label', text); setTimeout(keepInReach); } };
 }
 // A small dial. Drag it to turn it, or tap its left or right side for one step. Its name gives way to the setting once it is turned, and tapping that puts it back.
 // turn(value) runs as it moves, and settle(value) once it has stopped.
