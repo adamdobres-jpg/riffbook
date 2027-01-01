@@ -223,8 +223,14 @@ export class Instrument {
 const BLACK = new Set([1, 3, 6, 8, 10]);
 // The keys themselves. Lower down a key is louder, as on a real one it is easier to lean on. Sliding plays what is slid over.
 // shown: told which notes are on it.
-// Big keys are for big fingers: five to a row on a phone, rather than seven.
-export function keybed({ h, instrument, shown, big = () => false, built }) {
+// How wide a white key is, about, and the fewest to a row. A phone held upright has 9, 7, 5 or 4 of them.
+export const KEY_SIZES = {
+  small: { label: 'Small', about: 'The most notes at once', wide: 43, least: 7 },
+  medium: { label: 'Medium', about: 'About an octave in each row', wide: 54, least: 6 },
+  large: { label: 'Large', about: 'Room for most fingers', wide: 72, least: 5 },
+  huge: { label: 'Extra large', about: 'For the biggest fingers', wide: 93, least: 4 },
+};
+export function keybed({ h, instrument, shown, size, built }) {
   const el = h('div.keybed', { role: 'group', 'aria-label': 'Keyboard' }), fingers = new Map();
   let first = 60, whites = 0, later = 0;
   const keyAt = (x, y) => { const key = document.elementFromPoint(x, y)?.closest?.('.ivory, .ebony'); return key && el.contains(key) ? key : null; };
@@ -251,7 +257,7 @@ export function keybed({ h, instrument, shown, big = () => false, built }) {
   // A long press would otherwise bring up the phone's own menu.
   el.addEventListener('contextmenu', e => e.preventDefault());
   el.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
-  const fit = () => { const wide = el.clientWidth || innerWidth; return big() ? Math.max(5, Math.round(wide / 72)) : Math.max(7, Math.round(wide / 43)); };
+  const fit = () => { const { wide, least } = KEY_SIZES[size()]; return Math.max(least, Math.round((el.clientWidth || innerWidth) / wide)); };
   const names = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
   const build = () => {
     fingers.clear(); instrument.quiet();
@@ -269,7 +275,7 @@ export function keybed({ h, instrument, shown, big = () => false, built }) {
     clearTimeout(later);
     later = setTimeout(() => shown?.(keys.map(k => +k.dataset.midi)), 60);
   };
-  const size = new ResizeObserver(() => { if (el.clientWidth && fit() !== whites) build(); });
-  size.observe(el);
-  return { el, show(from) { first = from; build(); }, get first() { return first; }, close() { clearTimeout(later); size.disconnect(); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); instrument.quiet(); } };
+  const watch = new ResizeObserver(() => { if (el.clientWidth && fit() !== whites) build(); });
+  watch.observe(el);
+  return { el, show(from) { first = from; build(); }, get first() { return first; }, close() { clearTimeout(later); watch.disconnect(); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); instrument.quiet(); } };
 }

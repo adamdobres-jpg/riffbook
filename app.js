@@ -2,7 +2,7 @@ import * as db from './db.js';
 import { logo } from './logo.js';
 import { Recording, isWanted, micName, micProblem, micsSeen, openMic, openPlayer, useMic } from './audio.js';
 import { FINISHES, goldRecord, key, machine, metronomeArt, shareArt, studioMic } from './tape.js';
-import { Instrument, SOUNDS, keybed } from './keys.js';
+import { Instrument, KEY_SIZES, SOUNDS, keybed } from './keys.js';
 import { ENDING, isSession, news, pack, unpack } from './trade.js';
 import { A4_RANGE, IN_TUNE, SIGNS, TUNINGS, Tuner, tunerFace } from './tuner.js';
 import { chartPDF, chartText } from './chart.js';
@@ -23,9 +23,10 @@ const SECTIONS = {
 };
 const app = document.getElementById('app');
 const state = { songs: [], takes: [], listening: new Set(), song: null, take: null, tab: 'record', editing: false, search: '' };
-const prefs = { click: false, bpm: 100, beats: 4, bars: 1, keepGoing: false, a4: 440, finish: 'cream', backing: 1.6, natural: true, plus: false, bigKeys: true, ...JSON.parse(localStorage.getItem('prefs') || '{}') };
+const prefs = { click: false, bpm: 100, beats: 4, bars: 1, keepGoing: false, a4: 440, finish: 'cream', backing: 1.6, natural: true, plus: false, keySize: 'large', ...JSON.parse(localStorage.getItem('prefs') || '{}') };
 // The tuner once had buttons for other pitches. Anyone left on one starts again from 440.
 if (!prefs.standardPitch) { prefs.a4 = 440; prefs.standardPitch = true; }
+if (!KEY_SIZES[prefs.keySize]) prefs.keySize = 'large';
 useMic(prefs.mic);
 const savePrefs = () => localStorage.setItem('prefs', JSON.stringify(prefs));
 const dress = () => { document.documentElement.dataset.finish = prefs.finish; };
@@ -1475,7 +1476,7 @@ function openKeys() {
     wait.hidden = true;
     if (!all && keys?.instrument === instrument) toast('The full sound needs the internet the first time. A simpler one will do until then.');
   };
-  const big = () => prefs.bigKeys, upper = keybed({ h, instrument, big }), bed = keybed({ h, instrument, big, built: next => upper.show(next), shown: () => shown([...panel.querySelectorAll('.keybed [data-midi]')].map(k => +k.dataset.midi)) });
+  const size = () => prefs.keySize, upper = keybed({ h, instrument, size }), bed = keybed({ h, instrument, size, built: next => upper.show(next), shown: () => shown([...panel.querySelectorAll('.keybed [data-midi]')].map(k => +k.dataset.midi)) });
   // A part of its own, not another go at the singing or at a different instrument.
   const fresh = () => { const take = findTake(state.take), on = tracksOf(take); if (take && on.has(state.track)) aimAt(freeTrack(on)); };
   const aimAt = n => {
@@ -1491,14 +1492,14 @@ function openKeys() {
     const take = findTake(state.take), on = tracksOf(take), size = machineSize(findSong(state.song), on);
     dropDown(where, Array.from({ length: size }, (_, i) => [i + 1, `Track ${i + 1}`, on.has(i + 1) ? `${channelName(take, on.get(i + 1))}. Adds a take` : findSong(state.song)?.names?.[i + 1] || 'Empty']), state.track, n => { state.track = n; render(); });
   } });
-  const show = from => bed.show(from), size = h('button.extra.size', {}, 'Big keys');
+  const show = from => bed.show(from), sizes = h('button.pitch.size', { 'aria-haspopup': 'menu', onclick: () => dropDown(sizes, Object.entries(KEY_SIZES).map(([id, { label, about }]) => [id, label, about]), prefs.keySize, id => { prefs.keySize = id; savePrefs(); show(bed.first); draw(); }) }, 'Size ▾');
   const kinds = h('div.kinds', { role: 'group', 'aria-label': 'Instrument' });
   const firsts = {}, locked = kind => kind !== 'piano' && !prefs.plus;
   const draw = () => {
     const { kind } = instrument, { low, high, extra: word } = SOUNDS[kind], lit = kind === 'organ' ? instrument.spin : instrument.sustain;
     kinds.replaceChildren(...Object.entries(SOUNDS).map(([id, s]) => h(`button${locked(id) ? '.locked' : ''}`, { 'aria-pressed': String(id === kind), onclick: () => locked(id) ? proSheet('Bass and organ', () => choose(id)) : choose(id) }, s.label, locked(id) && proTag())));
     instrument.a4 = prefs.a4; pitch.textContent = `A ${prefs.a4} ▾`; pitch.setAttribute('aria-label', `Tuned to A ${prefs.a4}. Change`);
-    size.setAttribute('aria-pressed', String(prefs.bigKeys));
+    sizes.setAttribute('aria-label', `Key size: ${KEY_SIZES[prefs.keySize].label}. Change`);
     extra.hidden = !word; extra.textContent = word || ''; extra.setAttribute('aria-pressed', String(lit));
     down.disabled = bed.first <= low; up.disabled = bed.first + 12 > high;
   };
@@ -1506,11 +1507,10 @@ function openKeys() {
   // Answers a second finger while others hold keys down, when a phone sends no click. A click with no finger is a keyboard's.
   const tapped = (button, fn) => { button.addEventListener('pointerdown', e => { e.preventDefault(); if (!button.disabled) fn(); }); button.addEventListener('click', e => { if (!e.detail) fn(); }); };
   tapped(extra, () => { if (instrument.kind === 'organ') instrument.setSpin(!instrument.spin); else instrument.setSustain(!instrument.sustain); draw(); });
-  tapped(size, () => { prefs.bigKeys = !prefs.bigKeys; savePrefs(); show(bed.first); draw(); });
   tapped(down, () => { show(bed.first - 12); draw(); });
   tapped(up, () => { show(bed.first + 12); draw(); });
   const panel = h('section.keys', { 'aria-label': 'Keyboard' }, h('div.keybar', {}, h('div.row.keytop', {}, kinds, where),
-    h('div.row.keytools', {}, down, up, pitch, size, extra)), h('div.upper', {}, upper.el), bed.el, wait);
+    h('div.row.keytools', {}, down, up, pitch, sizes, extra)), h('div.upper', {}, upper.el), bed.el, wait);
   keys = { context, out: instrument.out, panel, instrument, get name() { return SOUNDS[instrument.kind].name; },
     refresh() { where.textContent = `Track ${state.track} ▾`; },
     close() { bed.close(); upper.close(); context.close(); panel.remove(); document.body.classList.remove('haskeys'); } };
