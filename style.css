@@ -109,6 +109,36 @@ dialog p { margin-bottom: 12px; }
 input[type=text].tapename { background: linear-gradient(#f3e9c9, #e6d9b1); border: 0; border-radius: 1px; padding: 9px 14px; width: 0; }
 .mute { flex: none; width: 58px; min-height: 42px; border-radius: 5px; font-size: 14px; font-weight: 600; color: #26241f; background: linear-gradient(#f6efdd, #cfc5aa); box-shadow: inset 0 1px 0 #fff, 0 3px 0 #0e0f0f; }
 .mute[aria-pressed=true] { background: linear-gradient(#e2473a, #f4675a); color: #fff; transform: translateY(2px); box-shadow: 0 1px 0 #0e0f0f, 0 0 12px #f4513fa0; }
+/* The mixer */
+.console { display: flex; gap: 0; margin: 0 -8px; height: 420px; height: clamp(400px, calc(100dvh - var(--top) - 158px - env(safe-area-inset-bottom)), 620px); border-radius: 12px; overflow: hidden; border: 1px solid #0b0c0d; background: repeating-linear-gradient(0deg, #fff1 0 1px, #0000 1px 3px), linear-gradient(#43372d, #2a211a); color: #f4e9d4; box-shadow: inset 0 1px 0 #fff3, 0 6px 18px #0003; }
+.lanes { flex: 1; min-width: 0; display: flex; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.channel { flex: 1 0 76px; max-width: 104px; min-width: 0; display: flex; flex-direction: column; gap: 5px; padding: 8px 6px 9px; border-right: 1px solid #0a0b0b; box-shadow: inset -1px 0 0 #0000, inset 1px 0 0 #fff1; }
+.channel .send { flex: none; width: 100%; min-height: 34px; font-size: 13px; gap: 6px; }
+.pick { flex: none; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 36px; border-radius: 6px; font-size: 13.5px; font-weight: 600; color: #ffc56a; background: #120d0a; box-shadow: inset 0 1px 4px #000, 0 1px 0 #fff2; white-space: nowrap; }
+.pick i { font: 10px sans-serif; }
+.flips { flex: none; display: flex; gap: 5px; }
+.flip { flex: 1; min-height: 34px; border-radius: 5px; font-size: 14px; font-weight: 700; color: #26241f; background: linear-gradient(#f6efdd, #cfc5aa); box-shadow: inset 0 1px 0 #fff, 0 2px 0 #0e0f0f; }
+.flip.mute[aria-pressed=true] { color: #fff; background: linear-gradient(#e2473a, #f4675a); box-shadow: 0 0 10px #f4513fa0; }
+.flip.solo[aria-pressed=true] { background: linear-gradient(#ffc12e, #ffdd72); box-shadow: 0 0 10px #ffc12ea0; }
+.throw { flex: 1; min-height: 90px; display: flex; justify-content: center; gap: 5px; margin-top: 4px; }
+.slot-fader { --cap: 40px; position: relative; flex: none; width: 42px; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  background: linear-gradient(#0a0a0a, #0a0a0a) center / 5px 100% no-repeat, repeating-linear-gradient(#fff3 0 1px, #0000 1px calc((100% - var(--cap)) / 10)) 0 calc(var(--cap) / 2) / 100% calc(100% - var(--cap) + 1px) no-repeat; }
+.slot-fader::before { content: ""; position: absolute; inset-inline: 0; height: 2px; bottom: calc(var(--cap) / 2 + (100% - var(--cap)) * var(--unity) - 1px); background: #ffb65c; }
+.cap { position: absolute; left: 7px; right: 7px; height: var(--cap); bottom: calc((100% - var(--cap)) * var(--at)); border-radius: 4px; border: 1px solid #000; background: linear-gradient(#0000 46%, #111 46% 54%, #0000 54%), linear-gradient(#8b9092, #f4f5f5 30%, #c0c5c6 70%, #6d7375); box-shadow: 0 4px 6px #000b; }
+.level { flex: none; width: 8px; border-radius: 3px; overflow: hidden; background: #0c0907; box-shadow: inset 0 0 3px #000; }
+.level i { display: block; height: 100%; background: linear-gradient(#ff4a36 8%, #ffc12e 20%, #7fd65f 42%, #3f9d4a); transition: clip-path .09s linear; }
+.decibels { flex: none; text-align: center; font-size: 12.5px; line-height: 1.2; color: #d8cbb4; }
+.channel .tapename { flex: none; width: 100%; min-height: 36px; padding: 5px 4px; font-size: 15.5px; line-height: 1.1; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.channel.add { max-width: none; align-items: center; justify-content: center; color: #d8cbb4; font-size: 13.5px; line-height: 1.25; text-align: center; border: 0; }
+.channel.add b { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; font-size: 27px; font-weight: 500; line-height: 1; color: #fff8ea; background: linear-gradient(#c4551a, #9c3a09); box-shadow: 0 2px 0 #6d2806; }
+.channel.add small { max-width: 190px; margin-top: 6px; font-size: 13px; color: #b5a78f; }
+.channel.master { flex: none; width: 66px; border: 0; border-left: 2px solid #0a0b0b; background: #0000002e; }
+.channel.master .plate { flex: none; min-height: 36px; display: grid; place-items: center; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #ffc56a; }
+.choosetake .row { gap: 0; } .choosetake .row + .row { border-top: 1px solid var(--line); }
+.choosetake button { min-height: 52px; } .choosetake .grow { display: flex; align-items: center; gap: 10px; padding: 0 14px; text-align: left; color: var(--ink); }
+.choosetake .grow i { width: 18px; font: 700 17px sans-serif; color: var(--accent); } .choosetake b { flex: 1; font-weight: 600; } .choosetake [aria-pressed=true] b { color: var(--accent); }
+.choosetake .danger { flex: none; width: 50px; } .choosetake .icon svg { margin: 0 auto; }
+.another { width: 100%; margin: 14px 0 10px; }
 /* Effects on a channel */
 .sends { display: flex; gap: 7px; margin-top: 4px; }
 .send { flex: 1 1 0; min-height: 42px; padding: 0 4px; display: flex; align-items: center; justify-content: center; gap: 7px; border-radius: 6px; font-size: 14.5px; font-weight: 600; color: #e9dec8; background: linear-gradient(#5a4b3d, #3b3027); border: 1px solid #0b0c0d; box-shadow: inset 0 1px 0 #fff3, 0 2px 0 #0e0f0f; }

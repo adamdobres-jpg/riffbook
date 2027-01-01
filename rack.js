@@ -98,3 +98,42 @@ export function rack({ h, fit, dial }, track, state, changed, more) {
   draw();
   return el;
 }
+
+// The upright fader of a channel. Even steps of it sound even, and it is at 0 dB four fifths of the way up.
+const TOP = 1.5, gainAt = place => TOP * place * place, placeOf = gain => Math.sqrt(gain / TOP), decibels = gain => gain < 0.002 ? '−∞' : `${gain > 1.005 ? '+' : gain < 0.995 ? '−' : ''}${Math.abs(20 * Math.log10(gain)).toFixed(1)}`;
+export function fader(label, gain, change) {
+  const make = (tag, name) => { const el = document.createElement(tag); el.className = name; return el; };
+  const el = make('div', 'slot-fader'), cap = make('i', 'cap'), text = make('span', 'decibels nums');
+  let place = placeOf(gain), drag = null, wait, tapped = 0;
+  Object.assign(el, { tabIndex: 0 });
+  for (const [k, v] of Object.entries({ role: 'slider', 'aria-label': label, 'aria-orientation': 'vertical', 'aria-valuemin': 0, 'aria-valuemax': 100 })) el.setAttribute(k, v);
+  el.style.setProperty('--unity', placeOf(1));
+  el.append(cap);
+  const show = () => { el.style.setProperty('--at', place); text.textContent = decibels(gainAt(place)); el.setAttribute('aria-valuenow', Math.round(place * 100)); el.setAttribute('aria-valuetext', `${text.textContent} dB`); };
+  const set = to => { place = Math.min(1, Math.max(0, to)); if (Math.abs(place - placeOf(1)) < 0.012) place = placeOf(1); show(); };
+  const settle = () => { clearTimeout(wait); wait = setTimeout(() => change(+gainAt(place).toFixed(4)), 60); };
+  // It moves by as much as the finger does, so touching it never makes it jump. Two taps put it back to 0 dB.
+  el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); drag = { y: e.clientY, from: place, moved: false }; });
+  el.addEventListener('pointermove', e => { if (!drag) return; const by = drag.y - e.clientY; if (Math.abs(by) > 3) drag.moved = true; if (drag.moved) set(drag.from + by / (el.clientHeight - cap.offsetHeight)); });
+  const drop = e => {
+    if (!drag) return;
+    if (drag.moved) settle();
+    else if (e.timeStamp - tapped < 350) { set(placeOf(1)); settle(); } else tapped = e.timeStamp;
+    drag = null;
+  };
+  el.addEventListener('pointerup', drop);
+  el.addEventListener('pointercancel', drop);
+  el.addEventListener('keydown', e => { const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (by) { e.preventDefault(); set(place + by * 0.02); settle(); } });
+  show();
+  return { el, text };
+}
+// A level meter, from -45 dB at the foot to 0 dB at the top.
+export function meter() {
+  const el = document.createElement('div');
+  el.className = 'level';
+  el.setAttribute('aria-hidden', 'true');
+  el.append(document.createElement('i'));
+  el.show = level => { el.firstChild.style.clipPath = `inset(${(100 - Math.min(1, Math.max(0, 1 + (20 * Math.log10(level + 1e-6) + 3) / 45)) * 100).toFixed(1)}% 0 0 0)`; };
+  el.show(0);
+  return el;
+}
