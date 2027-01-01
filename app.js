@@ -622,7 +622,7 @@ function brand() {
 }
 // Swiping right from near the left edge goes back to the sessions. The very edge belongs to the phone's own back swipe.
 let swipe = null;
-addEventListener('touchstart', e => { const t = e.touches[0]; swipe = e.touches.length === 1 && t.clientX > 22 && t.clientX < 150 && !e.target.closest('canvas, input, textarea, select, dialog, .deck, .slim, .chips, .recorder, .swipe.open') ? [t.clientX, t.clientY] : null; }, { passive: true });
+addEventListener('touchstart', e => { const t = e.touches[0]; swipe = e.touches.length === 1 && t.clientX > 22 && t.clientX < 150 && !e.target.closest('canvas, input, textarea, select, dialog, .keys, .deck, .slim, .chips, .recorder, .swipe.open') ? [t.clientX, t.clientY] : null; }, { passive: true });
 addEventListener('touchmove', e => {
   if (!swipe) return;
   const t = e.touches[0], dx = t.clientX - swipe[0], dy = Math.abs(t.clientY - swipe[1]);
@@ -1514,6 +1514,8 @@ function openKeys() {
   keys = { context, out: instrument.out, panel, instrument, get name() { return SOUNDS[instrument.kind].name; },
     refresh() { where.textContent = `Track ${state.track} ▾`; },
     close() { bed.close(); upper.close(); context.close(); panel.remove(); document.body.classList.remove('haskeys'); } };
+  // A swipe along the keys plays them. One that starts on the wood beside them must not be taken for the phone's own swipe back.
+  panel.addEventListener('touchstart', e => { if (!e.target.closest('button')) e.preventDefault(); }, { passive: false });
   document.body.append(panel);
   document.body.classList.add('haskeys');
   instrument.kind = SOUNDS[prefs.keys] && !locked(prefs.keys) ? prefs.keys : 'piano';
