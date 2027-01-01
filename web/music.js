@@ -237,11 +237,12 @@ export function nextTitle(takes, songId) {
   const used = takes.filter(t => (t.songId || null) === (songId || null)).map(t => new RegExp(`^${word} (\\d+)$`).exec(t.title)).filter(Boolean);
   return `${word} ${Math.max(0, ...used.map(m => +m[1])) + 1}`;
 }
-export function wavHeader(byteLength, sampleRate) {
+// sides: 2 when the samples go left, right, left, right.
+export function wavHeader(byteLength, sampleRate, sides = 1) {
   const v = new DataView(new ArrayBuffer(44)), text = (at, s) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
   text(0, 'RIFF'); v.setUint32(4, 36 + byteLength, true); text(8, 'WAVEfmt ');
-  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sampleRate, true);
-  v.setUint32(28, sampleRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, sides, true); v.setUint32(24, sampleRate, true);
+  v.setUint32(28, sampleRate * 2 * sides, true); v.setUint16(32, 2 * sides, true); v.setUint16(34, 16, true);
   text(36, 'data'); v.setUint32(40, byteLength, true);
   return v.buffer;
 }
@@ -253,7 +254,15 @@ export function toInt16(floats) {
 
 // Adds layers to a take. Each track is { samples, sampleRate, offset (seconds), volume }, with samples up to 32767.
 // seconds: where to stop, if a track runs on past it. The last moment is faded, so that it does not click.
-export function mix(tracks, sampleRate, seconds = Infinity) {
+export const mix = (tracks, sampleRate, seconds) => toInt16(blend(tracks, sampleRate, seconds));
+// The same in stereo. Each track may have a pan, from -100 (left) to 100 (right). In the middle it is as loud on each side
+// as it would be in mono, and it keeps the same power as it moves across.
+export const stereoMix = (tracks, sampleRate, seconds) => weave([Math.cos, Math.sin].map(side => toInt16(blend(tracks.map(t => ({ ...t, volume: t.volume * Math.SQRT2 * Math.max(0, side(((t.pan || 0) / 100 + 1) * Math.PI / 4)) })), sampleRate, seconds))));
+// Two sides to one list of left, right, left, right, and back.
+export function weave([left, right]) { const out = new Int16Array(left.length * 2); for (let i = 0; i < left.length; i++) { out[2 * i] = left[i]; out[2 * i + 1] = right[i]; } return out; }
+export const unweave = (samples, sides) => sides === 1 ? [samples] : [0, 1].map(side => { const out = new Int16Array(samples.length / 2); for (let i = 0; i < out.length; i++) out[i] = samples[2 * i + side]; return out; });
+export function toMono(samples, sides) { if (sides === 1) return samples; const out = new Int16Array(samples.length / 2); for (let i = 0; i < out.length; i++) out[i] = (samples[2 * i] + samples[2 * i + 1]) / 2; return out; }
+function blend(tracks, sampleRate, seconds = Infinity) {
   const whole = Math.max(0, ...tracks.map(t => Math.floor((t.offset + t.samples.length / t.sampleRate) * sampleRate))), stop = Math.floor(seconds * sampleRate), length = Math.min(whole, stop), sum = new Float32Array(length);
   for (const { samples, sampleRate: rate, offset, volume } of tracks) {
     if (!volume) continue;
@@ -272,7 +281,7 @@ export function mix(tracks, sampleRate, seconds = Infinity) {
     const size = Math.abs(sum[i]);
     if (size > 0.85) { const over = (size - 0.85) / 0.15; sum[i] = Math.sign(sum[i]) * (0.85 + 0.15 * over / (1 + over)); }
   }
-  return toInt16(sum);
+  return sum;
 }
 
 // An uncompressed zip, for backups. files: [{ name, data: Uint8Array }]

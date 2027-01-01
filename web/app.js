@@ -12,7 +12,7 @@ import { finish, finishing } from './master.js';
 import { finishUnits } from './finish.js';
 import { LOOKS, canMakeVideo, openVideo, sungLines } from './video.js';
 import { openStudio } from './studio.js';
-import { ALL_KEYS, commonChords, keyName, mix, nextTitle, parseLyrics, resample, shiftKey, spans, toInt16, transposeSong, wavHeader, zip } from './music.js';
+import { ALL_KEYS, commonChords, keyName, mix, nextTitle, parseLyrics, resample, shiftKey, spans, stereoMix, toInt16, toMono, transposeSong, unweave, wavHeader, zip } from './music.js';
 
 const SECTIONS = {
   intro: ['Intro', '#8a8172'], verse: ['Verse', '#3d8096'], pre: ['Pre', '#6b9a69'], chorus: ['Chorus', '#dd8a1c'],
@@ -172,14 +172,16 @@ function inWorker(job) {
   return new Promise((resolve, reject) => { waiting.set(++jobs, { resolve, reject }); effectsWorker.postMessage({ ...job, job: jobs }); });
 }
 const withEffects = (samples, rate, fx) => inWorker({ samples, rate, fx }).then(made => made.sound, error => { console.error(error); return applyEffects(samples, rate, fx); });
-const withFinish = (samples, rate, last) => inWorker({ samples, rate, last }).catch(error => { console.error(error); return finish(samples, rate, last); });
+const withFinish = (samples, rate, last, sides) => inWorker({ samples, rate, last, sides }).catch(error => { console.error(error); return finish(samples, rate, last, sides); });
 // The take as it should sound: each channel through its effects, then mixed together.
 // kept: a Map that holds on to finished channels, so that only the one that changed is worked out again.
 // solo: a Set of the only channels to hear, which are heard as they are, without the finishing. without: a channel to leave out.
+// flat: in mono, whatever the pans say. The blob's `sides` is 2 if it is in stereo, which it is once anything is panned.
 // onReport: told what the mastering found and did. levels: a Map to fill with how loud each channel is.
-async function wavOf(take, { kept = new Map(), solo, without, levels, onReport } = {}) {
+async function wavOf(take, { kept = new Map(), solo, without, levels, flat, onReport } = {}) {
   const layers = layersOf(take), volume = take.volume ?? 1, master = take.master ?? 1, finished = !without && !solo?.size && finishing(take.finish);
-  if (layers.length || finished || working(take.fx) || volume !== 1 || master !== 1 || take.muted || take.offset || levels || without) {
+  const wide = !flat && [take, ...layers].some(c => c.pan), sides = wide ? 2 : 1;
+  if (layers.length || finished || wide || working(take.fx) || volume !== 1 || master !== 1 || take.muted || take.offset || levels || without) {
     const channels = [take, ...layers], used = new Set(), heard = [], recipe = [];
     for (const c of channels) {
       const id = soundId(c), loud = (c.volume ?? 1) * master;
@@ -193,20 +195,20 @@ async function wavOf(take, { kept = new Map(), solo, without, levels, onReport }
         if (on || c.duration < 180) kept.set(name, samples);
       }
       used.add(name);
-      recipe.push([name, c.offset || 0, loud]);
-      heard.push({ sampleRate: c.sampleRate, offset: c.offset || 0, volume: loud, samples });
+      recipe.push([name, c.offset || 0, loud, wide && c.pan || 0]);
+      heard.push({ sampleRate: c.sampleRate, offset: c.offset || 0, volume: loud, pan: c.pan, samples });
       levels?.set(c, { from: c.offset || 0, loud: c.volume ?? 1, list: loudness(samples, c.sampleRate) });
     }
-    const whole = finished && JSON.stringify(['finished', recipe, fullLength(take), take.finish]);
+    const whole = finished && JSON.stringify(['finished', sides, recipe, fullLength(take), take.finish]);
     used.add(whole);
     for (const name of kept.keys()) if (!used.has(name)) kept.delete(name);
-    const wav = sound => new Blob([wavHeader(sound.byteLength, take.sampleRate), sound], { type: 'audio/wav' });
+    const wav = sound => Object.assign(new Blob([wavHeader(sound.byteLength, take.sampleRate, sides), sound], { type: 'audio/wav' }), { sides });
     if (kept.has(whole)) { onReport?.(kept.get(whole).report); return wav(kept.get(whole).sound); }
     // Silence of the full length, so that muting a channel never makes the song shorter.
     heard.push({ sampleRate: take.sampleRate, offset: 0, volume: 1, samples: new Int16Array(Math.ceil(fullLength(take) * take.sampleRate)) });
-    const mixed = mix(heard, take.sampleRate, fullLength(take));
+    const mixed = (wide ? stereoMix : mix)(heard, take.sampleRate, fullLength(take));
     if (!finished) { onReport?.(null); return wav(mixed); }
-    const made = await withFinish(mixed, take.sampleRate, take.finish);
+    const made = await withFinish(mixed, take.sampleRate, take.finish, sides);
     kept.set(whole, made);
     onReport?.(made.report);
     return wav(made.sound);
@@ -291,13 +293,14 @@ async function share(file) {
   h('a', { href: url, download: file.name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
-const makeMP3 = (samples, sampleRate) => new Promise((resolve, reject) => {
+const makeMP3 = (samples, sampleRate, count = 1) => new Promise((resolve, reject) => {
   const maker = new Worker('mp3-worker.js');
   maker.onmessage = ({ data }) => { maker.terminate(); data.error ? reject(data.error) : resolve(new Blob(data.parts, { type: 'audio/mpeg' })); };
   maker.onerror = error => { maker.terminate(); reject(error.message); };
   // MP3 allows only a few sample rates.
-  if (![32000, 44100, 48000].includes(sampleRate)) { samples = mix([{ samples, sampleRate, offset: 0, volume: 1 }], 44100); sampleRate = 44100; }
-  maker.postMessage({ samples, sampleRate });
+  let sides = unweave(samples, count);
+  if (![32000, 44100, 48000].includes(sampleRate)) { sides = sides.map(samples => mix([{ samples, sampleRate, offset: 0, volume: 1 }], 44100)); sampleRate = 44100; }
+  maker.postMessage({ samples: sides[0], right: sides[1], sampleRate });
 });
 const shareButton = onclick => h('button.sharer', { 'aria-label': 'Share', onclick }, shareArt(), 'Share');
 // Everything there is to send: the recording, the chord chart and the words.
@@ -308,7 +311,7 @@ function shareSheet(take, song = findSong(take?.songId)) {
     busy = kind; draw();
     try {
       wav ??= await wavOf(take);
-      if (kind === 'mp3') mp3 = await makeMP3(new Int16Array(await wav.slice(44).arrayBuffer()), take.sampleRate);
+      if (kind === 'mp3') mp3 = await makeMP3(new Int16Array(await wav.slice(44).arrayBuffer()), take.sampleRate, wav.sides);
     } catch (error) { console.error(error); toast('That file couldn’t be made. Try the other kind.'); }
     busy = ''; draw();
   };
@@ -778,7 +781,7 @@ class Player {
     // To change the pitch, the sound is labelled as faster or slower than it is, and then played
     // slower or faster to match, with the browser holding on to the new pitch.
     this.bend = 2 ** (this.semitones / 12);
-    const heard = this.semitones ? new Blob([wavHeader(blob.size - 44, Math.round(this.take.sampleRate * this.bend)), blob.slice(44)], { type: 'audio/wav' }) : blob;
+    const heard = this.semitones ? new Blob([wavHeader(blob.size - 44, Math.round(this.take.sampleRate * this.bend), blob.sides), blob.slice(44)], { type: 'audio/wav' }) : blob;
     this.audio.src = this.url = URL.createObjectURL(heard);
     this.setSpeed(this.speed);
     if (at) this.seek(at);
@@ -787,7 +790,7 @@ class Player {
     this.draw();
   }
   async measure(blob) {
-    const levels = loudness(new Int16Array(await blob.slice(44).arrayBuffer()), this.take.sampleRate);
+    const levels = loudness(toMono(new Int16Array(await blob.slice(44).arrayBuffer()), blob.sides || 1), this.take.sampleRate);
     if (blob === this.blob) this.levels = levels;
   }
   levelOf(channel) { const c = this.channels?.get(channel); return this.audio.paused || !c ? 0 : (c.list[Math.floor((this.time - c.from) * 25)] || 0) * c.loud; }
@@ -907,7 +910,7 @@ async function deepEdit(take) {
   writer = null;
   let made = null;
   try {
-    const samples = new Int16Array(await (await wavOf(take)).slice(44).arrayBuffer());
+    const samples = new Int16Array(await (await wavOf(take, { flat: true })).slice(44).arrayBuffer());
     if (!samples.length) throw new Error('This take has no sound');
     document.querySelector('.toast')?.remove();
     app.inert = true;
@@ -1073,6 +1076,7 @@ function mixer(take) {
       h('div.flips', {},
         flip('Mute', 'M', 'mute', !!channel.muted, () => { channel.muted = !channel.muted; mixChanged(take); return channel.muted; }),
         flip('Solo', 'S', 'solo', soloed.has(channel), () => { if (!soloed.delete(channel)) soloed.add(channel); player.load(); return soloed.has(channel); })),
+      dial('Pan', channel.pan || 0, { min: -100, max: 100, step: 5, home: 0, format: v => v ? `${v < 0 ? 'L' : 'R'}${Math.abs(v)}` : 'Center', settle: v => { channel.pan = v; mixChanged(take); } }),
       column(`${name} volume`, channel.volume ?? 1, v => { channel.volume = v; mixChanged(take); }, () => player.levelOf(channel)),
       h('button.tapename', { 'aria-label': `${name}. Name, timing and more`, onclick: () => openChannel(channel, 'more') }, name));
   };

@@ -190,7 +190,7 @@ export function openVideo({ take, title, lines, wav, finish, looks = ['walnut'],
     try {
       context = new (window.AudioContext || window.webkitAudioContext)();
       sound = await context.decodeAudioData(await (await wav()).arrayBuffer());
-      const samples = Int16Array.from(sound.getChannelData(0), v => v * 32767), step = sound.sampleRate / 20;
+      const other = sound.getChannelData(sound.numberOfChannels - 1), samples = Int16Array.from(sound.getChannelData(0), (v, i) => (v + other[i]) * 16383), step = sound.sampleRate / 20;
       peaks = [...loudest(samples, Math.round(step))];
       // The needle follows the loudness, not the peaks.
       levels = peaks.map((_, n) => { let sum = 0, count = 0; for (let i = Math.round(n * step); i < Math.min(samples.length, (n + 1) * step); i += 4) { sum += samples[i] ** 2; count++; } return Math.sqrt(sum / (count || 1)) / 32768; });

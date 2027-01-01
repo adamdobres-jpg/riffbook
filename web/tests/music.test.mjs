@@ -168,3 +168,27 @@ test('mastering reaches the loudness asked for, under the ceiling', async () => 
     assert(sound.some((v, i) => Math.abs(v - song[i]) > 300), kind);
   }
 });
+
+test('panning moves a channel across without changing its strength, and mastering keeps it there', async () => {
+  const { finish, loudnessOf, truePeak } = await import('../master.js');
+  const rate = 48000, tone = (f, size) => Int16Array.from({ length: rate * 6 }, (_, i) => Math.sin(2 * Math.PI * f * i / rate) * size * (0.4 + 0.6 * Math.abs(Math.sin(i / 9000))));
+  const track = (samples, pan, volume = 1) => ({ samples, sampleRate: rate, offset: 0, volume, pan }), power = x => x.reduce((s, v) => s + v * v, 0) / x.length, a = tone(440, 5000), b = tone(900, 5000);
+  const sides = (...tracks) => m.unweave(m.stereoMix(tracks, rate), 2);
+  const middle = sides(track(a, 0)), left = sides(track(a, -100)), part = sides(track(a, 50));
+  assert.deepEqual(middle[0], middle[1]);
+  assert(Math.abs(power(middle[0]) / power(a) - 1) < 0.01);
+  assert(left[1].every(v => v === 0));
+  for (const [l, r] of [left, part]) assert(Math.abs((power(l) + power(r)) / (2 * power(a)) - 1) < 0.01);
+  assert(power(part[1]) > 2 * power(part[0]));
+  const woven = m.stereoMix([track(a, -60), track(b, 60)], rate);
+  assert.deepEqual(m.weave(m.unweave(woven, 2)), woven);
+  assert.equal(m.toMono(woven, 2).length, a.length);
+  const header = new DataView(m.wavHeader(400, rate, 2));
+  assert.deepEqual([header.getUint16(22, true), header.getUint32(28, true), header.getUint16(32, true)], [2, rate * 4, 4]);
+  const { sound } = finish(woven, rate, { master: { on: true, target: 'streaming', style: 'balanced' }, tape: { on: true, kind: 'cassette', amount: 40 } }, 2);
+  assert.equal(sound.length, woven.length);
+  const done = m.unweave(sound, 2).map(x => Float32Array.from(x, v => v / 32768)), before = m.unweave(woven, 2);
+  assert(Math.abs(loudnessOf(done, rate) + 14) < 0.3, loudnessOf(done, rate));
+  assert(truePeak(done) <= -0.95, truePeak(done));
+  assert(Math.abs(10 * Math.log10(power(done[0]) / power(done[1])) - 10 * Math.log10(power(before[0]) / power(before[1]))) < 1);
+});
