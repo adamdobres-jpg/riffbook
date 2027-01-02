@@ -612,11 +612,12 @@ function render() {
   if (!deck) drawDeck = () => {};
   app.replaceChildren(...[
     h('div.top', {}, (take || song.lyrics.trim()) && h('button.topshare', { 'aria-label': 'Share', onclick: () => shareSheet(take, song) }, icon(SHARE)), h('div.named', {}, h('button.songname.serif', { 'aria-label': `${song.title}. Session details`, onclick: () => songSheet(song) }, h('span', {}, song.title), h('i', {}, '▾')), h('button.renamer', { 'aria-label': 'Rename session', onclick: () => nameSession(song) }, icon(PENCIL))), undoKeys()),
-    tab === 'record' ? [h('div.machine.face', {}, deck.face, clickLamp()), h('div.machine.base', {}, deck.keys, clickSwitch(song)), deck.wave]
+    tab === 'record' ? [deck.strip, h('div.machine.face', {}, deck.face, clickLamp()), h('div.machine.base', {}, deck.keys, clickSwitch(song)), deck.wave, deck.fader]
       : deck ? deck.slim : h('div.machine.tuners', {}, tuning.face),
     h('main.panel', {}, { record: recordPanel, mix: mixPanel, lyrics: lyricsPanel, tuner: tunerPanel, keys: () => [] }[tab](song, take)),
     h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': tab === id ? 'page' : false, onclick: () => { if (id === 'sessions') open(null); else if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label)))].flat().filter(Boolean));
   drawDeck();
+  if (tab === 'record') onScroll(); else onScroll = () => {};
   redrawTakes?.();
   if (take && !seen.has(take.id)) remember(take);
   showUndo();
@@ -2077,6 +2078,7 @@ function tapeDeck(take, slim) {
     spools.show(time, time / total, player.level, playing);
     player.settling = spools.settling;
     now.textContent = precise(time);
+    if (!slim && deckStrip?.isConnected && !deckStrip.hidden) deckStrip.lastChild.textContent = now.textContent;
     hint.textContent = loopStart === null ? '' : `Loop starts at ${precise(loopStart)}. Press “Loop to” where it should end.`;
     if (!hint.textContent && lanes && loopFor(take, tracksOf(take).get(state.track))) hint.textContent = 'The loop is on, so Record makes a new take each time round.';
     hint.hidden = !hint.textContent;
@@ -2101,7 +2103,10 @@ function tapeDeck(take, slim) {
   drawDeck = draw;
   if (!take && !slim) wakeUp(spools);
   if (slim) return { slim: h('div.slim', {}, play, take && loopButton, take ? h('div.grow', {}, canvas, h('div.row.soft.nums', {}, words, now)) : h('span.grow.soft', {}, 'No take on the machine'), rec) };
-  return { face: spools, keys: h('div.deck', {}, rec, rewind, play, stop, loopButton),
+  const pinned = pinnedDeck(h('div.deck', {}, rec, rewind, play, stop, loopButton), () => take ? now.textContent || '0:00.0' : ''), fader = trackFader(lanes.el);
+  deckStrip = pinned.strip;
+  onScroll = () => { if (!pinned.home.isConnected) return; pinned.follow(); fader.show(); };
+  return { face: spools, keys: pinned.home, strip: pinned.strip, fader: fader.el,
     wave: h('div.multi', {}, !take && sparks(), h('div.row.soft.nums', {}, h('span.clock', {}, take ? now : '0:00.0', h('span.total', {}, ` / ${precise(total)}`)), take && versions(take), take && speedButton(), lanes.sizes), lanes.el, hint) };
 }
 
@@ -2131,6 +2136,49 @@ function recordHere(take) {
   const channel = tracksOf(take).get(state.track);
   return channel ? record(take.songId, take, channel) : record(take.songId, take, null, state.track);
 }
+// A touch that stops the page from rolling on is not meant for what is under it.
+let scrolledAt = -1e9, onScroll = () => {}, deckStrip = null;
+const justScrolled = () => performance.now() - scrolledAt < 180;
+addEventListener('scroll', () => { scrolledAt = performance.now(); onScroll(); }, { passive: true });
+addEventListener('resize', () => onScroll());
+// The keys of the machine, in a strip that stays at the top once the machine has been scrolled away. They are the very same keys,
+// carried over and back, so they always agree with it.
+function pinnedDeck(keys, clock) {
+  const home = h('div.deckhome', {}, keys), time = h('b.nums', { 'aria-hidden': 'true' }), strip = h('div.pinned', { hidden: true }, time);
+  return { home, strip, follow() {
+    const away = home.getBoundingClientRect().bottom < strip.previousElementSibling.getBoundingClientRect().bottom + 4;
+    if (away === strip.hidden) {
+      if (away) { home.style.height = `${home.offsetHeight}px`; strip.prepend(keys); } else { home.append(keys); home.style.height = ''; }
+      strip.hidden = !away;
+    }
+    if (away) time.textContent = clock();
+  } };
+}
+// A fader at the edge that slides the page past the tracks, when there are more than fit. It says which track it is passing.
+function trackFader(lanes) {
+  const says = h('span', {}), cap = h('i', {}, says), el = h('div.glider', { 'aria-hidden': 'true', hidden: true }, cap);
+  let drag = null, top = 0, room = 0;
+  const far = () => document.documentElement.scrollHeight - innerHeight;
+  const passing = () => {
+    const y = cap.getBoundingClientRect().top + 20, row = [...lanes.querySelectorAll('.lane')].find(l => l.getBoundingClientRect().bottom > y) || lanes.querySelector('.lane:last-of-type');
+    return [row?.getAttribute('aria-label'), row?.querySelector('.number span')?.textContent].filter(Boolean).join(' · ');
+  };
+  const show = () => {
+    if (!el.isConnected) return;
+    const wanted = lanes.querySelectorAll('.lane').length > 5 && far() > 120;
+    if (el.hidden === wanted) { el.hidden = !wanted; lanes.parentElement.classList.toggle('gliding', wanted); }
+    if (!wanted) return;
+    const end = document.querySelector('.tabbar').getBoundingClientRect().top - 8;
+    top = Math.min(lanes.getBoundingClientRect().top + scrollY, end - 170); room = end - top - 44;
+    el.style.top = `${top}px`; el.style.height = `${room + 44}px`;
+    cap.style.transform = `translateY(${Math.min(1, Math.max(0, scrollY / far())) * room}px)`;
+    if (drag) says.textContent = passing();
+  };
+  cap.addEventListener('pointerdown', e => { e.preventDefault(); cap.setPointerCapture(e.pointerId); drag = { y: e.clientY, from: scrollY }; el.classList.add('held'); show(); });
+  cap.addEventListener('pointermove', e => { if (drag) scrollTo({ top: drag.from + (e.clientY - drag.y) / room * far(), behavior: 'instant' }); });
+  for (const end of ['pointerup', 'pointercancel']) cap.addEventListener(end, () => { drag = null; el.classList.remove('held'); });
+  return { el, show };
+}
 function trackLanes(take, total, scrub, drop) {
   const song = findSong(state.song), on = tracksOf(take), size = machineSize(song, on), rows = [];
   if (!(state.track <= size)) state.track = 1;
@@ -2140,12 +2188,23 @@ function trackLanes(take, total, scrub, drop) {
   // Draws a channel's sound along its tape, and lets a finger move the playhead there. Gives back what paints it.
   const laid = (canvas, channel, ink, touched) => {
     const timeAt = e => { const box = canvas.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)) * total; };
-    let held = false;
-    canvas.addEventListener('pointerdown', e => { held = true; canvas.setPointerCapture(e.pointerId); touched?.(); });
-    canvas.addEventListener('pointermove', e => { if (held) scrub(timeAt(e)); });
-    canvas.addEventListener('pointerup', e => { if (held) { scrub(timeAt(e)); drop(); } held = false; });
-    // The page is being scrolled instead.
-    canvas.addEventListener('pointercancel', () => { held = false; drop(); });
+    // Nothing happens until it is plain what the finger is doing: a tap, a slide along the tape, or scrolling the page.
+    let held = null;
+    canvas.addEventListener('pointerdown', e => { held = { x: e.clientX, y: e.clientY, sliding: false, calm: !justScrolled() }; canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener('pointermove', e => {
+      if (!held) return;
+      const across = Math.abs(e.clientX - held.x), along = Math.abs(e.clientY - held.y);
+      if (!held.sliding && across > 8 && across > along) { held.sliding = true; touched?.(); }
+      if (held.sliding) scrub(timeAt(e));
+    });
+    canvas.addEventListener('pointerup', e => {
+      const tap = held && !held.sliding && held.calm && Math.hypot(e.clientX - held.x, e.clientY - held.y) < 9;
+      if (tap) touched?.();
+      if (tap || held?.sliding) { scrub(timeAt(e)); drop(); }
+      held = null;
+    });
+    // The page is being scrolled instead, so the playhead stays where it was.
+    canvas.addEventListener('pointercancel', () => { held = null; scrub(null); drop(); });
     const paint = () => {
       if (!canvas.isConnected || !channel.peaks) return;
       const [c, w, hgt] = fit(canvas), from = (channel.offset || 0) / total * w, wide = channel.duration / total * w, parts = channel === take ? spans(take) : [];
@@ -2159,7 +2218,7 @@ function trackLanes(take, total, scrub, drop) {
   for (let n = 1; n <= size; n++) {
     const channel = on.get(n), name = channel ? channelName(take, channel) : '', words = h('span.waiting'), canvas = channel && h('canvas', { 'aria-hidden': 'true' });
     const planned = !channel && song?.names?.[n], title = channel ? name !== `Track ${n}` ? name : friendOf(channel) : planned;
-    const number = h('button.number', { 'aria-label': channel ? `Track ${n}, ${name}` : `Track ${n}, ${planned ? `${planned}, ` : ''}empty`, onclick: () => pick(n) }, h('i'), h('b', {}, String(n)), title && h('span', {}, title));
+    const number = h('button.number', { 'aria-label': channel ? `Track ${n}, ${name}` : `Track ${n}, ${planned ? `${planned}, ` : ''}empty`, onclick: () => pick(n) }, h('i'), h(n > 9 ? 'b.two' : 'b', {}, String(n)), title && h('span', {}, title));
     const pencil = song && h('button.pencil', { 'aria-label': `Name track ${n}`, 'aria-haspopup': 'menu', onclick: () => { pick(n); nameDrop(pencil, song, take, n); } }, icon(PENCIL));
     const mute = channel && h('button.hush', { 'aria-label': `Mute ${name}`, 'aria-pressed': String(!!channel.muted), onclick: () => { channel.muted = !channel.muted; mute.setAttribute('aria-pressed', String(channel.muted)); showHeard(); mixChanged(take); } }, 'M');
     const edit = channel && h('button.cut', { 'aria-label': `Edit ${name}`, onclick: () => { pick(n); editFrom(edit, take, channel); } }, icon(SCISSORS));
@@ -2182,6 +2241,8 @@ function trackLanes(take, total, scrub, drop) {
   }
   rows.push(drumLane(song, take, on.get(0), laid));
   const el = h('div.lanes24', {}, rows, take && over);
+  el.addEventListener('pointerdown', () => { el.dataset.calm = justScrolled() ? '' : 'yes'; }, true);
+  el.addEventListener('click', e => { if (e.detail && !el.dataset.calm) { e.stopPropagation(); e.preventDefault(); } }, true);
   attach();
   new ResizeObserver(() => rows.forEach(r => r.paint?.())).observe(el);
   const sizes = h('button.option.sizes', { 'aria-haspopup': 'menu', 'aria-label': `${size} tracks. Change`, onclick: () => dropDown(sizes, [[4, '4 tracks', 'Like the first home studios'], [8, '8 tracks', 'Room for a small band'], [16, '16 tracks', 'Drums, doubles and harmonies'], [24, '24 tracks', 'The full-size studio machine']], size, n => {
