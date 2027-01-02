@@ -28,4 +28,3 @@ def amber(l):
 for f in('cream','black','silver'):
     a,b=[solid(warm(Image.open(f'parts/{n}-{f}.png'),f!='cream')) for n in('tuner','tunerlit')]; save(a,'tuner-'+f)
     l=Image.new('RGB',(744,372)); l.paste(b.crop((0,528,372,900)),(0,0)); l.paste(b.crop((708,528,1080,900)),(372,0)); l=amber(l); save(l,'lamps-'+f)
-save(warm(Image.open('parts/label.png')),'label',90)
