@@ -601,7 +601,7 @@ function render() {
   const tab = state.tab, deck = tab === 'tuner' ? null : tapeDeck(take, tab !== 'record');
   if (!deck) drawDeck = () => {};
   app.replaceChildren(...[
-    h('div.top', {}, (take || song.lyrics.trim()) && h('button.topshare', { 'aria-label': 'Share', onclick: () => shareSheet(take, song) }, icon(SHARE)), h('button.songname.serif', { 'aria-label': `${song.title}. Name and details`, onclick: () => songSheet(song) }, h('span', {}, song.title), h('i', {}, '▾')), undoKeys()),
+    h('div.top', {}, (take || song.lyrics.trim()) && h('button.topshare', { 'aria-label': 'Share', onclick: () => shareSheet(take, song) }, icon(SHARE)), h('div.named', {}, h('button.songname.serif', { 'aria-label': `${song.title}. Session details`, onclick: () => songSheet(song) }, h('span', {}, song.title), h('i', {}, '▾')), h('button.renamer', { 'aria-label': 'Rename session', onclick: () => nameSession(song) }, icon(PENCIL))), undoKeys()),
     tab === 'record' ? [h('div.machine.face', {}, deck.face, clickLamp()), h('div.machine.base', {}, deck.keys, clickSwitch(song)), deck.wave]
       : deck ? deck.slim : h('div.machine.tuners', {}, tuning.face),
     h('main.panel', {}, { record: recordPanel, mix: mixPanel, lyrics: lyricsPanel, tuner: tunerPanel, keys: () => [] }[tab](song, take)),
@@ -1174,10 +1174,11 @@ function useHeard(song, take, heard) {
 const DEAF = 'Your phone can’t write words down while it records, so that is switched off again. Recording works as before.';
 // Someone may have deleted it while the last words were still being saved.
 const saveLyrics = song => { if (findSong(song.id)) saveSong(song); };
-const nameButton = song => UNTITLED.test(song.title) && h('button.accent', { onclick: async () => {
-  const title = await ask('Name this session', { field: '', actions: [['Save', true]] });
-  if (title) { song.title = title; saveSong(song); render(); }
-} }, 'Name this session');
+async function nameSession(song) {
+  const title = await ask('Name this session', { field: UNTITLED.test(song.title) ? '' : song.title, actions: [['Save', true]] });
+  if (title && title !== song.title) { song.title = title; saveSong(song); render(); }
+}
+const nameButton = song => UNTITLED.test(song.title) && h('button.accent', { onclick: () => nameSession(song) }, 'Name this session');
 function followTools(song, take) {
   if (!take || tapping || !sungRows(song.lyrics).length) return null;
   const timed = timesFor(sungRows(song.lyrics), take.times).filter(t => t !== null).length;
