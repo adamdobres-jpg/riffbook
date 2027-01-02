@@ -133,7 +133,7 @@ export class Recording {
       this.downbeat = first + count * beat;
       const drummer = this.click.kit && new Drummer(context, heard, this.click.kit);
       for (let i = 0; i < count; i++) drummer ? drummer.count(first + i * beat, i % this.click.beats === 0) : clickAt(context, first + i * beat, i % this.click.beats === 0, heard);
-      if (drummer) {
+      if (drummer && this.click.keepGoing) {
         const carryOn = () => drummer.play(this.click.feel, this.downbeat, beat, context.currentTime + 0.8);
         this.clicker = setInterval(carryOn, 100);
       } else if (this.click.keepGoing) {
