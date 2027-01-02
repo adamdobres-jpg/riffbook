@@ -113,11 +113,12 @@ export function placeChords(lyrics, rows, times, heard, end) {
 
 // ---- Words heard while recording ----
 
-// heard: [{ word, time }], from the phone's dictation. Broken into lines where the singer stopped for breath.
+// heard: [{ word, time, end }], from a transcribed track, or without an end from the phone's dictation. Broken into lines where the singer
+// stopped for breath or a sentence was over. With an end, a word that is held isn't mistaken for a breath.
 export function linesOf(heard) {
   const lines = [];
-  for (const h of heard) { const line = lines.at(-1); if (!line || h.time - line.at(-1).time > 1.1 || line.length >= 12) lines.push([h]); else line.push(h); }
-  return lines.map(line => { const text = line.map(h => h.word).join(' '); return { text: text[0].toUpperCase() + text.slice(1), time: line[0].time, words: line.map(h => h.time) }; });
+  for (const h of heard) { const line = lines.at(-1); const last = line?.at(-1), breath = last && (last.end === undefined ? h.time - last.time > 1.1 : h.time - last.end > 0.4); if (!line || breath || line.length >= (last.end === undefined ? 12 : 16) || (line.length > 2 && /[.?!]$/.test(last.word))) lines.push([h]); else line.push(h); }
+  return lines.map(line => { const text = line.map(h => h.word).join(' ').replace(/[.,;]+$/, ''); return { text: text[0].toUpperCase() + text.slice(1), time: line[0].time, words: line.map(h => h.time) }; });
 }
 // Finds lyrics that were already written in what was heard. Gives back timings, or null if it doesn't sound like the same song.
 export function matchHeard(rows, heard) {
