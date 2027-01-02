@@ -533,3 +533,41 @@ test('thirty-one bands sound like the ten they came from, and the RTA sees where
   }
   assert(look(new Int16Array(44100), 44100, 0.5).every(v => v === 0));
 });
+
+test('what is heard while a dial moves is the same as the finished sound', async () => {
+  const { LiveMix } = await import('../live-worklet.js'), { BANDS, PRESETS, FLAT, applyEffects, graphic } = await import('../effects.js');
+  const rate = 44100, n = rate * 3, samples = Int16Array.from({ length: n }, (_, i) => 5000 * Math.sin(i * 0.03) * (i % 9000 < 3000 ? 1 : 0.2) + 1500 * Math.sin(i * 0.41)), rest = { samples: Int16Array.from({ length: n }, (_, i) => 2000 * Math.sin(i * 0.011)), sides: 1, rate };
+  const flat = BANDS.map(b => ({ ...b, gain: 0, q: 1 })), whole = graphic(FLAT).bands, L = new Float32Array(128), R = new Float32Array(128);
+  for (const fx of [{}, { eq: PRESETS.eq['Clear voice'] }, { comp: PRESETS.comp.Steady }, { reverb: PRESETS.reverb.Hall }, { eq: PRESETS.eq.Warm, comp: PRESETS.comp.Squash, reverb: PRESETS.reverb.Room }]) {
+    const on = Object.fromEntries(Object.entries(fx).map(([k, v]) => [k, { ...v, on: true }])), want = applyEffects(samples, rate, on), live = new LiveMix(rate);
+    live.take({ rest, channel: { samples, rate, offset: 0, left: 0.8, right: 0.8 }, fx: { eq: fx.eq?.bands || flat, comp: fx.comp || null, reverb: fx.reverb || null }, whole, lift: 1 });
+    live.take({ at: 1.5, time: 10 });
+    let now = 10, calls = 0;
+    while (!live.catchUp(now, L, R)) { now += 128 / rate; assert(++calls < 200); }
+    let off = 0, size = 0;
+    for (let b = 0; b < 250; b++) { const from = Math.round(live.at * rate); live.fill(L, R); if (b > 20) for (let i = 0; i < 128; i++) { const w = (want[from + i] * 0.8 + rest.samples[from + i]) / 32768; off += (w - L[i]) ** 2; size += w * w; } }
+    assert(off / size < 0.01, `${Object.keys(fx)} ${off / size}`);
+  }
+  // Turning a dial doesn't crackle: no step from one sample to the next is much bigger than the sound's own.
+  const live = new LiveMix(rate), low = Int16Array.from({ length: n }, (_, i) => 8000 * Math.sin(i * 0.02));
+  live.take({ rest: { samples: new Int16Array(n), sides: 1, rate }, channel: { samples: low, rate, offset: 0, left: 1, right: 1 }, fx: { eq: flat, comp: null, reverb: null }, whole, lift: 1 });
+  live.take({ at: 0, time: 0 }); live.catchUp(0, L, R);
+  let last = 0, jump = 0;
+  for (let b = 0; b < 600; b++) { if (b > 50 && b % 6 === 0) live.take({ fx: { eq: flat.map((f, i) => i === 1 ? { ...f, pitch: 6 + b / 120, gain: 12 } : f), comp: null, reverb: null } }); live.fill(L, R); for (const v of L) { jump = Math.max(jump, Math.abs(v - last)); last = v; } }
+  assert(jump < 8000 / 32768 * 0.02 * 4.6, String(jump));
+});
+
+test('moving faders and pans sounds like the mix it will become', async () => {
+  const { LiveMix } = await import('../live-worklet.js'), { stereoMix } = await import('../music.js'), { FLAT, graphic } = await import('../effects.js'), rate = 44100, n = rate * 2;
+  const one = Int16Array.from({ length: n }, (_, i) => 4000 * Math.sin(i * 0.03)), two = Int16Array.from({ length: n }, (_, i) => 3000 * Math.sin(i * 0.07)), law = (v, pan) => [Math.cos, Math.sin].map(f => v * Math.SQRT2 * f((pan / 100 + 1) * Math.PI / 4));
+  const live = new LiveMix(rate), L = new Float32Array(128), R = new Float32Array(128);
+  live.take({ rest: { samples: new Int16Array(0), sides: 1, rate }, channel: null, parts: [{ samples: one, rate, offset: 0 }, { samples: two, rate, offset: 0.1 }], levels: [law(1, 0), law(1, 0)], fx: { eq: [], comp: null, reverb: null }, whole: graphic(FLAT).bands, lift: 1 });
+  live.take({ at: 0.5, time: 0 });
+  for (let now = 0; !live.catchUp(now, L, R); now += 128 / rate);
+  for (let b = 0; b < 20; b++) live.fill(L, R);
+  live.take({ levels: [law(0.5, -60), law(1.2, 40)] });
+  for (let b = 0; b < 60; b++) live.fill(L, R);
+  const from = Math.round(live.at * rate), want = stereoMix([{ samples: one, sampleRate: rate, offset: 0, volume: 0.5, pan: -60 }, { samples: two, sampleRate: rate, offset: 0.1, volume: 1.2, pan: 40 }], rate, 2);
+  live.fill(L, R);
+  for (let i = 0; i < 128; i++) assert(Math.abs(L[i] * 32767 - want[2 * (from + i)]) < 6 && Math.abs(R[i] * 32767 - want[2 * (from + i) + 1]) < 6, `${i} ${L[i] * 32767} ${want[2 * (from + i)]}`);
+});

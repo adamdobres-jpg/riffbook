@@ -84,9 +84,11 @@ const playedBy = ({ context, out }) => {
   const open = { context, source: out, closed: false, stream: { getTracks: () => [] }, feed(node) { out.connect(to = node); }, close() { open.closed = true; if (to) out.disconnect(to); to = null; } };
   return open;
 };
-export function openPlayer() {
+export function openPlayer(sampleRate) {
   route('playback');
-  const context = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+  const Context = window.AudioContext || window.webkitAudioContext;
+  let context;
+  try { context = new Context({ latencyHint: 'interactive', ...(sampleRate && { sampleRate }) }); } catch { context = new Context({ latencyHint: 'interactive' }); }
   context.resume();
   return context;
 }
