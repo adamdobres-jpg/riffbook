@@ -5,6 +5,11 @@ piano/  Salamander Grand Piano V3 by Alexander Holm, a Yamaha C5.
         From https://github.com/sfzinstruments/SalamanderGrandPiano
         Changed for this app: three of the sixteen touches, one microphone for each note, trimmed, evened out in volume, made into MP3.
 
+electric/ jRhodes3d by Jeff Learman, a 1977 Rhodes Mark I Stage 73.
+        Creative Commons Attribution 4.0, https://creativecommons.org/licenses/by/4.0/
+        From https://github.com/sfzinstruments/jlearman.jRhodes3d
+        Changed for this app: three of the five touches, put in tune, trimmed, evened out in volume, made into MP3.
+
 hollow/ Black And Blue Basses by Karoryfer Samples: the black hollow-bodied bass, played with the fingers.
         Public domain (CC0 1.0), https://creativecommons.org/publicdomain/zero/1.0/
         From https://github.com/sfzinstruments/karoryfer.black-and-blue-basses
@@ -24,4 +29,4 @@ The drummer's playing: the Groove MIDI Dataset by Jon Gillick, Adam Roberts, Jes
         From https://magenta.tensorflow.org/datasets/groove
         Changed for this app: eight bars from each of three performances, put in a new order, with one of them moved from the hi-hat and snare to brushes on the snare.
 
-In piano and hollow, the file names are the note's MIDI number, then how hard it was played: 0 softly, 1 firmly, 2 hard.
+In piano, electric and hollow, the file names are the note's MIDI number, then how hard it was played: 0 softly, 1 firmly, 2 hard.

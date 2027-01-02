@@ -32,7 +32,7 @@ const SECTIONS = {
 };
 const app = document.getElementById('app');
 const state = { songs: [], takes: [], listening: new Set(), song: null, take: null, tab: 'record', editing: false, search: '' };
-const prefs = { click: false, drummer: false, tube: 0, tune: 0, keysHeard: 100, bpm: 100, beats: 4, bars: 1, keepGoing: true, a4: 440, finish: 'cream', backing: 1.6, natural: true, plus: false, keyWidth: 'medium', ...JSON.parse(localStorage.getItem('prefs') || '{}') };
+const prefs = { click: false, drummer: false, tube: 0, tremolo: 35, tune: 0, keysHeard: 100, bpm: 100, beats: 4, bars: 1, keepGoing: true, a4: 440, finish: 'cream', backing: 1.6, natural: true, plus: false, keyWidth: 'medium', ...JSON.parse(localStorage.getItem('prefs') || '{}') };
 // Pro is a gift to everyone while Songreel is being finished. It is switched on once, so turning it off in Settings still holds.
 if (!prefs.gift) { prefs.gift = prefs.plus = true; localStorage.setItem('prefs', JSON.stringify(prefs)); }
 // The tuner once had buttons for other pitches. Anyone left on one starts again from 440.
@@ -953,11 +953,11 @@ function settings() {
     h('button.accent', { onclick: e => { e.target.closest('dialog').close(); soundCheck(); } }, 'Line up layers with your headphones'),
     h('h2', {}, 'Tuner'), stepper('A4', prefs.a4, ...A4_RANGE, 1, v => { prefs.a4 = v; savePrefs(); draw(); }, v => `${v} Hz`),
     h('h2', {}, 'Songreel Pro'), toggle('Try Pro', prefs.plus, v => { prefs.plus = v; savePrefs(); draw(); }),
-    h('p.soft', {}, prefs.plus ? 'Unlocked. The keyboard has a bass and an organ. In Mix, tap Finish on the master for smart mastering and tape sounds. When you share a video, there are three more looks.' : 'Bass and organ, smart mastering, tape sounds and more video looks. Free while Songreel is being finished.'),
+    h('p.soft', {}, prefs.plus ? 'Unlocked. The keyboard has an electric piano, a bass and an organ. In Mix, tap Finish on the master for smart mastering and tape sounds. When you share a video, there are three more looks.' : 'Bass and organ, smart mastering, tape sounds and more video looks. Free while Songreel is being finished.'),
   ], () => render());
 }
 // What Pro adds. Each one shows greyed out where it is used, and a tap on it comes here. Nothing is sold yet, so Pro can be tried free.
-const PRO = [['Bass and organ', 'Two more instruments on the keyboard'], ['Smart mastering', 'Your song as loud and even as a release'], ['Tape sounds', 'The warmth of old machines on the whole song'], ['Three more video looks', 'For sharing your song']];
+const PRO = [['Electric piano, bass and organ', 'Three more instruments on the keyboard'], ['Smart mastering', 'Your song as loud and even as a release'], ['Tape sounds', 'The warmth of old machines on the whole song'], ['Three more video looks', 'For sharing your song']];
 const proTag = () => h('em.pro', {}, 'Pro');
 function proSheet(wanted, then) {
   sheet('Songreel Pro', () => [
@@ -2539,7 +2539,7 @@ function openKeys() {
   const shown = async notes => {
     const ask = ++asks, kind = instrument.kind;
     clearTimeout(slow);
-    slow = setTimeout(() => { wait.textContent = `Getting the ${kind === 'bass' ? 'bass' : 'grand piano'}…`; wait.hidden = false; }, 350);
+    slow = setTimeout(() => { wait.textContent = `Getting the ${{ bass: 'bass', electric: 'electric piano' }[kind] || 'grand piano'}…`; wait.hidden = false; }, 350);
     const all = await instrument.load(notes, kind);
     if (ask !== asks) return;
     clearTimeout(slow);
@@ -2579,14 +2579,17 @@ function openKeys() {
   const firsts = {}, locked = kind => kind !== 'piano' && !prefs.plus;
   const tube = dial('Tube', prefs.tube, { min: 0, max: 100, step: 5, home: 0, format: v => `${v}%`, turn: v => { prefs.tube = v; instrument.setTube(v / 100); }, settle: savePrefs });
   tube.classList.add('tube');
+  const pulse = dial('Tremolo', prefs.tremolo, { min: 0, max: 100, step: 5, home: 35, format: v => `${v}%`, turn: v => { prefs.tremolo = v; instrument.setTremolo(v / 100); }, settle: savePrefs });
+  pulse.classList.add('tube', 'pulse');
+  instrument.setTremolo(prefs.tremolo / 100);
   instrument.setTube(prefs.tube / 100);
   const draw = () => {
     const { kind } = instrument, { low, high, extra: word } = SOUNDS[kind], lit = kind === 'organ' ? instrument.spin : instrument.sustain;
     panel.dataset.kind = kind;
-    kinds.replaceChildren(...Object.entries(SOUNDS).map(([id, s]) => h(`button${locked(id) ? '.locked' : ''}`, { 'aria-pressed': String(id === kind), onclick: () => locked(id) ? proSheet('Bass and organ', () => choose(id)) : choose(id) }, s.label, locked(id) && proTag())));
+    kinds.replaceChildren(...Object.entries(SOUNDS).map(([id, s]) => h(`button${locked(id) ? '.locked' : ''}`, { 'aria-pressed': String(id === kind), onclick: () => locked(id) ? proSheet('E-Piano, bass and organ', () => choose(id)) : choose(id) }, s.label, locked(id) && proTag())));
     retune(); drawn.hidden = kind !== 'organ'; sign.hidden = kind === 'organ';
     sizes.setAttribute('aria-label', `Key size: ${KEY_SIZES[prefs.keyWidth].label}. Change`);
-    tube.hidden = kind !== 'organ'; extra.hidden = !word; extra.textContent = word || ''; extra.setAttribute('aria-pressed', String(lit));
+    tube.hidden = kind !== 'organ'; pulse.hidden = kind !== 'electric'; extra.hidden = !word; extra.textContent = word || ''; extra.setAttribute('aria-pressed', String(lit));
     down.disabled = bed.first <= low; up.disabled = bed.first + 12 > high;
   };
   const choose = kind => { if (kind === instrument.kind) return; if (!active) fresh(); firsts[instrument.kind] = bed.first; instrument.quiet(); instrument.kind = prefs.keys = kind; savePrefs(); show(firsts[kind] ?? SOUNDS[kind].from); draw(); if (!active) render(); };
@@ -2596,8 +2599,8 @@ function openKeys() {
   tapped(down, () => { show(bed.first - 12); draw(); });
   tapped(up, () => { show(bed.first + 12); draw(); });
   const sign = h('div.fallboard', { 'aria-hidden': 'true' }, 'Songreel');
-  const panel = h('section.keys', { 'aria-label': 'Keyboard' }, h('div.keybar', {}, h('div.row.keytop', {}, kinds, loud, where),
-    h('div.row.keytools', {}, down, up, sizes, tune, tube, extra)), sign, drawn, h('div.upper', {}, upper.el), bed.el, wait);
+  const panel = h('section.keys', { 'aria-label': 'Keyboard' }, h('div.keybar', {}, h('div.row.keytop', {}, kinds, where),
+    h('div.row.keytools', {}, down, up, sizes, tune, loud, tube, pulse, extra)), sign, drawn, h('div.upper', {}, upper.el), bed.el, wait);
   keys = { context, out: instrument.out, panel, instrument, get name() { return SOUNDS[instrument.kind].name; },
     refresh() { where.textContent = `Track ${state.track} ▾`; },
     close() { bed.close(); upper.close(); context.close(); panel.remove(); document.body.classList.remove('haskeys'); } };
@@ -2611,7 +2614,7 @@ function openKeys() {
 }
 function closeKeys() { const was = keys; keys = null; was.close(); }
 // Names a track: type one, or tap one of the usual ones. An empty track can be named before anything is on it (song.names).
-const PARTS = ['Voice', 'Harmony', 'Guitar', 'Bass', 'Piano', 'Organ', 'Drums', 'Shaker', 'Claps'];
+const PARTS = ['Voice', 'Harmony', 'Guitar', 'Bass', 'Piano', 'Electric piano', 'Organ', 'Drums', 'Shaker', 'Claps'];
 function nameDrop(button, song, take, n) {
   const on = tracksOf(take), channel = on.get(n), now = channel ? channelName(take, channel) : song.names?.[n] || '', plain = now === `Track ${n}` ? '' : now;
   const others = new Set([...Object.entries(song.names || {}).filter(([k]) => !on.has(+k) && +k !== n).map(([, name]) => name), ...[...on].filter(([k]) => k !== n).map(([, c]) => channelName(take, c))].map(x => x.toLowerCase()));
