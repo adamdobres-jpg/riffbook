@@ -473,3 +473,21 @@ test('a sung track is got ready to be written down', async () => {
   assert.equal(t.hold(words, found)[0].end, words[1].time);
   assert(Math.abs(t.hold(words, found)[1].end - 4.6) < 0.05);
 });
+
+test('bars of drums are counted, and drawn where they are hit', async () => {
+  const { GROOVES, barsIn, loudAt } = await import('../drums.js');
+  for (const [feel, { beats }] of Object.entries(GROOVES)) for (const n of [1, 4, 8, 32]) assert.equal(barsIn(feel, 97, n * beats * 60 / 97), n);
+  assert.equal(barsIn('rock', 100, 6.6), 3);
+  assert.equal(loudAt('rock', 100, -1), 0);
+  for (let t = 0; t < 20; t += 0.05) { const v = loudAt('rock', 100, t); assert(v >= 0 && v <= 1); }
+  assert(loudAt('rock', 100, 0.02) > 0.2);
+});
+
+test('the drummer goes to a friend as the drummer', async () => {
+  const { news } = await import('../trade.js');
+  const sound = c => ({ id: c, kin: [c], track: 0, name: 'Drums', drums: 'rock', beat: { sound: c, bpm: 100 } });
+  const main = { track: 1, ids: ['a'], highest: 1 };
+  assert.deepEqual(news([main], [sound('d')], new Set()).layers.map(l => [l.track, l.drums]), [[0, 'rock']]);
+  const second = news([main, { track: 0, ids: ['mine'], highest: 1 }], [sound('d')], new Set()).layers[0];
+  assert.deepEqual([second.track, second.drums, second.name], [2, undefined, 'Drums']);
+});

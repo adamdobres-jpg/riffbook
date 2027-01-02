@@ -4,9 +4,11 @@
 // else's phone, so nothing in it is believed until it has been checked, and it can only ever add to a session, never change it.
 
 import { START } from './effects.js';
+import { GROOVES } from './grooves.js';
 
 const MARK = 'SONGREEL1\n', BLOCK = 4096, LONGEST = 48000 * 3600;
 export const ENDING = '.songreel';
+const FEELS = Object.keys(GROOVES);
 
 // ---- Sound, made smaller without losing anything ----
 // Sound moves smoothly, so each value is guessed from the ones before, and only the miss is written down, in as few bits as it needs.
@@ -84,7 +86,8 @@ function channel(c, sounds) {
   return { id: c.sound, kin: [...new Set([c.sound, ...(Array.isArray(c.kin) ? c.kin : []).filter(isId).slice(0, 200)])], name: words(c.name, 60), by: words(c.by, 30), called: words(c.called, 30),
     track: Number.isInteger(c.track) && c.track >= 1 && c.track <= 24 ? c.track : 0, number: number(c.number, 1, 999, 1), sampleRate, duration: sound.samples.length / sampleRate,
     offset: number(c.offset, -60, 3600, 0), volume: number(c.volume, 0, 4, 1), pan: number(c.pan, -1, 1, 0), muted: !!c.muted, raised: number(c.raised, 0, 60, 0), made: number(c.made, 0, 1e14, 0),
-    peaks: (Array.isArray(c.peaks) ? c.peaks : []).slice(0, 400).map(v => number(v, 0, 1, 0)), ...(c.fx && typeof c.fx === 'object' && { fx: like(START, c.fx) }) };
+    peaks: (Array.isArray(c.peaks) ? c.peaks : []).slice(0, 400).map(v => number(v, 0, 1, 0)), ...(c.fx && typeof c.fx === 'object' && { fx: like(START, c.fx) }),
+    ...(typeof c.drums === 'string' && FEELS.includes(c.drums) && { drums: c.drums, ...(c.beat?.sound === c.sound && Number.isFinite(c.beat.bpm) && { beat: { sound: c.sound, bpm: number(c.beat.bpm, 40, 240, 100) } }) }) };
 }
 // Reads a file someone sent. Throws if it isn't one, or if any of it is missing.
 export function unpack(bytes, kinds) {
@@ -122,10 +125,12 @@ export function news(mine, theirs, known, again = false) {
     here.add(c.id);
     const same = mine.find(m => m.ids.some(id => c.kin.includes(id)));
     if (same) { const next = highest.get(same.track) + 1; highest.set(same.track, next); takes.push({ track: same.track, channel: { ...c, number: next } }); continue; }
-    let track = c.track;
-    if (track < 2 || used.has(track)) { track = 2; while (used.has(track)) track++; }
+    // The drummer's place is track 0. If there is one here already, the other's drums are a track like any other.
+    const drums = c.drums && !used.has(0);
+    let track = drums ? 0 : c.track;
+    if (!drums && (track < 1 || used.has(track))) { track = 1; while (used.has(track)) track++; }
     used.add(track);
-    layers.push({ ...c, track, number: 1, name: /^Track \d+$/.test(c.name) || !c.name ? `Track ${track}` : c.name });
+    layers.push({ ...c, ...(!drums && c.drums && { drums: undefined, beat: undefined }), track, number: 1, name: /^Track \d+$/.test(c.name) || !c.name ? `Track ${track}` : c.name });
   }
   return { layers, takes, gone };
 }
