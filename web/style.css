@@ -795,3 +795,7 @@ progress { width: 100%; height: 8px; margin: 12px 0; accent-color: var(--accent)
   .mixdesk .master .plate { grid-area: 5 / 1 / auto / -1; min-height: 0; border-width: 4px; }
 }
 @media (prefers-reduced-motion: reduce) { .lock.nudged { animation: none; } }
+
+/* The drummer's track says what it is, with its groove beneath. */
+.lane .kit { padding: 0; gap: 2px; justify-content: center; } .lane .kit svg { flex: none; width: 23px; height: 23px; } .kit b, .kit small { display: block; line-height: 1.15; } .kit b { font-size: 12px; font-weight: 600; letter-spacing: -.01em; } .kit small { font-size: 11px; font-weight: 500; color: #ecc987; }
+@media (max-width: 350px) { .lane .kit { gap: 1px; } .lane .kit svg { width: 20px; height: 20px; } .kit b { font-size: 11px; } .kit small { font-size: 10px; } }

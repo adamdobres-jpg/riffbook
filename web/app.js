@@ -1249,7 +1249,7 @@ function drumLane(song, take, channel, laid) {
     if (channel) return layDrums(song, { feel: next, ...(onlyDrums(take) && GROOVES[next].beats !== GROOVES[feel].beats && { bpm: GROOVES[next].bpm }) });
     chooseFeel(song, take, next);
     render();
-  }) }, drumArt(), h('span', {}, GROOVES[feel].label, h('i', {}, '▾')));
+  }) }, drumArt(), h('span', {}, h('b', {}, 'Drums'), h('small', {}, GROOVES[feel].label, h('i', {}, '▾'))));
   const fill = from => dropDown(from, [...(take && songLength(take) ? [['song', 'The whole song', 'As long as what you’ve recorded']] : []), ...[4, 8, 16, 32].map(n => [n, `${n} bars`, precise(n * GROOVES[feel].beats * 60 / drumBpm(song, take, channel)).replace(/\.\d$/, '')])], count, bars => layDrums(song, { bars }));
   const bars = h('button.which.many', { 'aria-label': channel ? `${count} bars. Change` : 'Fill bars', 'aria-haspopup': 'menu', onclick: () => fill(bars) }, h('small', {}, 'Bars'), h('span', {}, channel ? String(count) : '+', channel && h('i', {}, '▾')));
   const mute = channel && h('button.hush', { 'aria-label': 'Mute the drums', 'aria-pressed': String(!!channel.muted), onclick: () => { channel.muted = !channel.muted; mute.setAttribute('aria-pressed', String(channel.muted)); showHeard(); mixChanged(take); } }, 'M');
