@@ -154,7 +154,9 @@ export class Instrument {
     this.in = context.createGain();
     // The curve above reaches twice as far as full volume.
     this.in.gain.value = 0.5;
-    this.in.connect(clip).connect(context.destination);
+    // How loud you hear it. What is recorded comes from before this, so it is always at its full level.
+    this.ears = context.createGain();
+    this.in.connect(clip).connect(this.ears).connect(context.destination);
   }
   get organ() { if (!this.hammond) { this.hammond = new Organ(this.context, this.in); this.hammond.tune(this.a4); this.hammond.setSpin(this.spin); this.hammond.setTube(this.tube); this.bars.forEach((v, i) => this.hammond.setBar(i, v)); } return this.hammond; }
   get a4() { return this.tuned; }
@@ -237,6 +239,7 @@ export class Instrument {
   }
   setSustain(on) { this.sustain = on; if (!on) for (const [midi, note] of [...this.held]) if (!note.down) this.stop(midi); }
   setTube(amount) { this.tube = amount; this.hammond?.setTube(amount); }
+  setLoudness(amount) { this.ears.gain.setTargetAtTime(amount ** 2, this.context.currentTime, 0.015); }
   setBar(i, pulled) { this.bars[i] = pulled; this.hammond?.setBar(i, pulled); }
   setSpin(on) { this.spin = on; this.organ.setSpin(on); }
   quiet() { for (const midi of [...this.held.keys()]) this.stop(midi, 0.05); }

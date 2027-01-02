@@ -32,7 +32,7 @@ const SECTIONS = {
 };
 const app = document.getElementById('app');
 const state = { songs: [], takes: [], listening: new Set(), song: null, take: null, tab: 'record', editing: false, search: '' };
-const prefs = { click: false, drummer: false, tube: 0, tune: 0, bpm: 100, beats: 4, bars: 1, keepGoing: true, a4: 440, finish: 'cream', backing: 1.6, natural: true, plus: false, keyWidth: 'medium', ...JSON.parse(localStorage.getItem('prefs') || '{}') };
+const prefs = { click: false, drummer: false, tube: 0, tune: 0, keysHeard: 100, bpm: 100, beats: 4, bars: 1, keepGoing: true, a4: 440, finish: 'cream', backing: 1.6, natural: true, plus: false, keyWidth: 'medium', ...JSON.parse(localStorage.getItem('prefs') || '{}') };
 // Pro is a gift to everyone while Songreel is being finished. It is switched on once, so turning it off in Settings still holds.
 if (!prefs.gift) { prefs.gift = prefs.plus = true; localStorage.setItem('prefs', JSON.stringify(prefs)); }
 // The tuner once had buttons for other pitches. Anyone left on one starts again from 440.
@@ -2561,6 +2561,11 @@ function openKeys() {
   const retune = () => { instrument.a4 = prefs.a4 * 2 ** (prefs.tune / 1200); };
   const tune = dial('Tune', prefs.tune, { min: -100, max: 100, step: 1, home: 0, format: v => v ? `${v < 0 ? '−' : '+'}${Math.abs(v)}¢` : 'In tune', turn: v => { prefs.tune = v; retune(); }, settle: savePrefs });
   tune.classList.add('tube', 'tune');
+  // To sit the keys with the other tracks as you play. It doesn't go down to nothing, or they would seem broken the next time.
+  const loud = dial('Volume', prefs.keysHeard, { min: 5, max: 100, step: 5, home: 100, format: v => `${v}%`, turn: v => { prefs.keysHeard = v; instrument.setLoudness(v / 100); told ||= toast('Only how loud you hear the keys. They record at full level.') || true; }, settle: savePrefs });
+  let told = false;
+  loud.classList.add('tube', 'loud');
+  instrument.setLoudness(prefs.keysHeard / 100);
   // A list that came from somewhere else could be the wrong length.
   const bars = Array.isArray(prefs.drawbars) && prefs.drawbars.length === PULLED.length ? [...prefs.drawbars] : [...PULLED];
   bars.forEach((v, i) => instrument.setBar(i, v));
@@ -2591,7 +2596,7 @@ function openKeys() {
   tapped(down, () => { show(bed.first - 12); draw(); });
   tapped(up, () => { show(bed.first + 12); draw(); });
   const sign = h('div.fallboard', { 'aria-hidden': 'true' }, 'Songreel');
-  const panel = h('section.keys', { 'aria-label': 'Keyboard' }, h('div.keybar', {}, h('div.row.keytop', {}, kinds, where),
+  const panel = h('section.keys', { 'aria-label': 'Keyboard' }, h('div.keybar', {}, h('div.row.keytop', {}, kinds, loud, where),
     h('div.row.keytools', {}, down, up, sizes, tune, tube, extra)), sign, drawn, h('div.upper', {}, upper.el), bed.el, wait);
   keys = { context, out: instrument.out, panel, instrument, get name() { return SOUNDS[instrument.kind].name; },
     refresh() { where.textContent = `Track ${state.track} ▾`; },
