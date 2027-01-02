@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import { logo } from './logo.js';
 import { Recording, isWanted, micName, micProblem, micsSeen, openMic, openPlayer, useMic } from './audio.js';
-import { FINISHES, goldRecord, key, machine, metronomeArt, shareArt, studioMic } from './tape.js';
+import { FINISHES, goldRecord, drumArt, key, machine, metronomeArt, shareArt, studioMic } from './tape.js';
 import { Instrument, KEY_SIZES, SOUNDS, keybed, strike } from './keys.js';
 import { ENDING, isSession, news, pack, unpack } from './trade.js';
 import { A4_RANGE, IN_TUNE, SIGNS, TUNINGS, Tuner, tunerFace } from './tuner.js';
@@ -19,6 +19,7 @@ import { finishUnits } from './finish.js';
 import { lineUp } from './lineup.js';
 import { RATE as HEARD_RATE } from './transcribe.js';
 import { RATE as CHORD_RATE } from './ears.js';
+import { Drummer, GROOVES, drumTrack, loadKit } from './drums.js';
 import { LOOKS, canMakeVideo, openVideo, sungLines } from './video.js';
 import { openStudio } from './studio.js';
 import { ALL_KEYS, commonChords, keyName, louder, mix, nextTitle, noteName, parseChord, parseLyrics, prefersFlats, resample, shiftKey, spans, stereoMix, toInt16, toMono, transposeSong, unweave, wavHeader, zip } from './music.js';
@@ -29,7 +30,7 @@ const SECTIONS = {
 };
 const app = document.getElementById('app');
 const state = { songs: [], takes: [], listening: new Set(), song: null, take: null, tab: 'record', editing: false, search: '' };
-const prefs = { click: false, bpm: 100, beats: 4, bars: 1, keepGoing: true, a4: 440, finish: 'cream', backing: 1.6, natural: true, plus: false, keyWidth: 'medium', ...JSON.parse(localStorage.getItem('prefs') || '{}') };
+const prefs = { click: false, drummer: false, bpm: 100, beats: 4, bars: 1, keepGoing: true, a4: 440, finish: 'cream', backing: 1.6, natural: true, plus: false, keyWidth: 'medium', ...JSON.parse(localStorage.getItem('prefs') || '{}') };
 // The tuner once had buttons for other pitches. Anyone left on one starts again from 440.
 if (!prefs.standardPitch) { prefs.a4 = 440; prefs.standardPitch = true; }
 if (!KEY_SIZES[prefs.keyWidth]) prefs.keyWidth = 'medium';
@@ -574,6 +575,7 @@ function open(songId, takeId, { tab = ['mix', 'tuner', 'keys'].includes(state.ta
   scrollTo(0, 0);
 }
 function showTab(tab) {
+  stopPreview();
   if (tab !== 'lyrics') { writer?.stop(); endTiming(); }
   if (tab !== state.tab) { state.editing = false; scrollTo(0, 0); }
   if (tab !== 'tuner') stopTuner();
@@ -615,7 +617,7 @@ function render() {
 }
 const clickTempo = song => song?.bpm || prefs.bpm;
 // A light on the machine, only when the click is on.
-const clickLamp = () => prefs.click && h('span.lamp', { 'aria-hidden': 'true' }, h('i'), 'CLICK');
+const clickLamp = () => prefs.click && h('span.lamp', { 'aria-hidden': 'true' }, h('i'), prefs.drummer ? 'DRUMS' : 'CLICK');
 // Key, tempo and capo, which open the song's details.
 const songFacts = song => song && h('button.accent.facts', { onclick: () => songSheet(song) },
   [song.key ? keyName(song.key) : 'Set key', song.bpm ? `${song.bpm} BPM` : 'Set tempo', song.capo && `Capo ${song.capo}`].filter(Boolean).join('  ·  ') + '  ›');
@@ -918,7 +920,7 @@ const toggle = (label, on, change) => h('label.row.line', {}, h('span.grow', {},
 function tempoSheet(song) {
   sheet('Tempo', draw => {
     const set = change => { Object.assign(song, change); saveSong(song); draw(); };
-    return [tempoControls(clickTempo(song), bpm => set({ bpm })), stepper('Beats per bar', song.beats || prefs.beats, 2, 12, 1, beats => set({ beats })),
+    return [tempoControls(clickTempo(song), bpm => set({ bpm })), !(prefs.click && prefs.drummer) && stepper('Beats per bar', song.beats || prefs.beats, 2, 12, 1, beats => set({ beats })),
       prefs.click && stepper('Count-in', prefs.bars, 1, 2, 1, bars => { prefs.bars = bars; savePrefs(); draw(); }, v => v === 1 ? '1 bar' : '2 bars')];
   }, () => { if (findSong(song.id)) render(); });
 }
@@ -942,22 +944,28 @@ function dropFrom(button, menu, onClose) {
   addEventListener('scroll', shut, { passive: true });
   return dialog;
 }
-// A little metronome with a sliding switch. It swings in time while the click is on, and a drawer slides out beneath: click all the way, or only to count you in.
-// The strip beside it sets the tempo, whether it is on or not.
+// What keeps time: nothing, the metronome or the drummer. Each has a sliding switch with its name on, turning one on turns the other off, and a drawer slides
+// out beneath: for the metronome, whether it clicks all the way or only counts you in, and for the drummer, what to play. The tempo is set above them, whether either is on or not.
 function clickSwitch(song) {
-  const metronome = h('button.metronome', { role: 'switch', 'aria-label': 'Metronome', onclick: () => pick(!prefs.click, prefs.keepGoing) }, metronomeArt(), h('span.slider', { 'aria-hidden': 'true' }, h('i')));
+  const keeper = (name, art, drummer) => h('button.keeper', { role: 'switch', 'aria-label': name, onclick: () => pick(!(prefs.click && prefs.drummer === drummer), drummer) }, art, h('b', {}, name), h('span.slider', { 'aria-hidden': 'true' }, h('i')));
+  const metronome = keeper('Metronome', metronomeArt(), false), drums = keeper('Drummer', drumArt(), true);
   // Each choice is drawn as its beats: one bar to count you in, then a bar that clicks or stays dark.
-  const way = (all, label) => h('button', { onclick: () => pick(true, all) }, h('span.beats', { 'aria-hidden': 'true' }, [1, 2].map(bar => h('span', {}, [1, 2, 3, 4].map(() => h(bar === 1 || all ? 'i.lit' : 'i'))))), label);
-  const ways = [way(true, 'All the way'), way(false, 'Count-in only')], drawer = h('div.drawer', {}, h('div.ways', { role: 'group', 'aria-label': 'When it clicks' }, ways));
+  const way = (all, label) => h('button', { onclick: () => pick(true, false, all) }, h('span.beats', { 'aria-hidden': 'true' }, [1, 2].map(bar => h('span', {}, [1, 2, 3, 4].map(() => h(bar === 1 || all ? 'i.lit' : 'i'))))), label);
+  const ways = [way(true, 'All the way'), way(false, 'Count-in only')], feels = Object.entries(GROOVES).map(([feel, g]) => h('button', { 'data-feel': feel, onclick: () => pickFeel(feel) }, h('b', {}, g.label), h('small')));
+  const clicks = h('div.ways', { role: 'group', 'aria-label': 'When it clicks' }, ways), plays = h('div.ways', { role: 'group', 'aria-label': 'What the drummer plays' }, feels), drawer = h('div.drawer', {}, clicks);
   const tempo = h('button.bpm.nums', { onclick: () => tempoSheet(song) }), tap = h('button.tap', { onpointerdown: e => tapTempo(e, set), onclick: e => { if (!e.detail) tapTempo(e, set); } }, 'Tap');
   let saving;
   const show = () => {
-    metronome.classList.toggle('swinging', prefs.click);
-    metronome.setAttribute('aria-checked', String(prefs.click));
+    for (const [el, on] of [[metronome, prefs.click && !prefs.drummer], [drums, prefs.click && prefs.drummer]]) { el.classList.toggle('swinging', on); el.setAttribute('aria-checked', String(on)); el.style.setProperty('--beat', `${60 / clickTempo(song)}s`); }
+    if (prefs.click) drawer.replaceChildren(prefs.drummer ? plays : clicks);
     drawer.classList.toggle('open', prefs.click);
     drawer.inert = !prefs.click;
     ways.forEach((button, i) => button.setAttribute('aria-pressed', String(prefs.keepGoing === !i)));
-    metronome.style.setProperty('--beat', `${60 / clickTempo(song)}s`);
+    for (const button of feels) {
+      const { feel } = button.dataset, on = feel === feelOf(song), playing = on && preview?.feel === feel;
+      button.setAttribute('aria-pressed', String(on));
+      button.lastChild.textContent = playing ? 'Tap to stop' : on ? 'Tap to hear' : GROOVES[feel].about;
+    }
     tempo.textContent = `${clickTempo(song)} BPM`;
     tempo.setAttribute('aria-label', `${clickTempo(song)} BPM. Tempo and beats`);
   };
@@ -965,7 +973,7 @@ function clickSwitch(song) {
     song.bpm = Math.min(240, Math.max(40, Math.round(bpm)));
     show();
     clearTimeout(saving);
-    saving = setTimeout(() => { if (findSong(song.id)) saveSong(song); }, 300);
+    saving = setTimeout(() => { if (findSong(song.id)) saveSong(song); if (preview) hearFeel(song, preview.feel, show); }, 300);
   }
   // One at a time, or hold it down to run.
   const nudge = (by, label, sign) => {
@@ -974,17 +982,65 @@ function clickSwitch(song) {
     return h('button.nudge', { 'aria-label': label, onclick: e => { if (!e.detail) go(); }, oncontextmenu: e => e.preventDefault(),
       onpointerdown: e => { e.target.setPointerCapture(e.pointerId); go(); wait = setTimeout(() => { run = setInterval(go, 70); }, 400); }, onpointerup: stop, onpointercancel: stop }, sign);
   };
-  const strip = h('div.tempo', { role: 'group', 'aria-label': 'Click and tempo' }, metronome, nudge(-1, 'Slower', '−'), tempo, nudge(1, 'Faster', '+'), tap);
-  function pick(on, all) {
-    if (on && all && !(prefs.click && prefs.keepGoing)) toast('Clicks all the way through. Wear headphones.');
-    Object.assign(prefs, { click: on, keepGoing: all });
+  const strip = h('div.tempo', { role: 'group', 'aria-label': 'Tempo' }, nudge(-1, 'Slower', '−'), tempo, nudge(1, 'Faster', '+'), tap);
+  function pick(on, drummer, all = prefs.keepGoing) {
+    stopPreview();
+    if (on && drummer) { toast('The drummer plays along while you record. Wear headphones.'); loadKit().catch(console.error); }
+    else if (on && all && !(prefs.click && !prefs.drummer && prefs.keepGoing)) toast('Clicks all the way through. Wear headphones.');
+    Object.assign(prefs, { click: on, drummer, keepGoing: all });
     savePrefs();
     show();
     document.querySelector('.lamp')?.remove();
     if (prefs.click) document.querySelector('.machine.face').append(clickLamp());
   }
+  function pickFeel(feel) {
+    if (preview?.feel === feel) return stopPreview();
+    const was = GROOVES[feelOf(song)], next = GROOVES[feel];
+    // Each comes at the tempo it sounds best at, unless you have set your own. That can't carry over to another count of beats.
+    if (!song.bpm || song.bpm === was.bpm || (song.beats || 4) !== next.beats) song.bpm = next.bpm;
+    Object.assign(song, { groove: feel, beats: next.beats });
+    saveSong(song);
+    hearFeel(song, feel, show);
+    show();
+  }
   show();
-  return [strip, drawer];
+  return [strip, h('div.keepers', { role: 'group', 'aria-label': 'Keeping time' }, metronome, drums), drawer];
+}
+// What the drummer plays in this session: what was picked, or else the first that fits its beats.
+function feelOf(song) {
+  const fits = feel => GROOVES[feel]?.beats === (song?.beats || prefs.beats);
+  return fits(song?.groove) ? song.groove : Object.keys(GROOVES).find(fits) || 'folk';
+}
+// Four bars of it, to see whether it suits. changed: called when it starts and stops.
+let preview = null;
+function stopPreview() { const was = preview; preview = null; was?.stop(); }
+async function hearFeel(song, feel, changed) {
+  stopPreview();
+  player?.audio.pause();
+  const context = openPlayer(), beat = 60 / clickTempo(song), { beats } = GROOVES[feel];
+  let timer, end;
+  const mine = preview = { feel, stop() { clearInterval(timer); clearTimeout(end); context.close().catch(() => {}); changed(); } };
+  try {
+    const drummer = new Drummer(context, context.destination, await loadKit());
+    if (preview !== mine) return;
+    await context.resume();
+    if (preview !== mine) return;
+    const start = context.currentTime + 0.12, over = 4 * beats * beat, go = () => drummer.play(feel, start, beat, Math.min(context.currentTime + 0.8, start + over - 0.15 * beat));
+    go();
+    timer = setInterval(go, 100);
+    end = setTimeout(() => { if (preview === mine) stopPreview(); }, (over + 0.9) * 1000);
+  } catch (error) {
+    console.error(error);
+    if (preview !== mine) return;
+    stopPreview();
+    toast('The drums need the internet the first time. Try again when you’re online.');
+  }
+}
+// The drums that were played along to, kept as a track of their own beneath the take.
+async function addDrums(take, { feel, bpm }) {
+  const rate = take.sampleRate, samples = await drumTrack(feel, bpm, take.duration, rate), id = crypto.randomUUID();
+  for (let at = 0, n = 0; at < samples.length; at += rate, n++) await db.putAudio(id, n, toInt16(samples.subarray(at, at + rate)).buffer);
+  take.layers = [...layersOf(take), { id, name: 'Drums', track: freeTrack(tracksOf(take)), offset: 0, volume: 0.8, duration: samples.length / rate, sampleRate: rate, made: Date.now(), peaks: peaksOf(toInt16(samples), rate) }];
 }
 // A small dial. Drag it to turn it, or tap its left or right side for one step. Its name gives way to the setting once it is turned, and tapping that puts it back.
 // turn(value) runs as it moves, and settle(value) once it has stopped.
@@ -2251,6 +2307,7 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
     if (how === 'check') return soundCheck({ label: 'Record the layer', act: () => record(songId, over, again, track) });
   }
   stopTuner();
+  stopPreview();
   if (tapping) { endTiming(); render(); }
   if (state.tab === 'tuner') { state.tab = 'record'; render(); }
   active = true;
@@ -2261,7 +2318,12 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
   endTiming();
   const song = findSong(songId), home = ['record', 'keys'].includes(state.tab) ? state.tab : 'mix';
   // Every other channel plays while one is recorded again. With no others there is the click, if it is on.
-  const alone = again && !layersOf(over).length, click = prefs.click && (!over || alone) ? { bpm: song?.bpm || prefs.bpm, beats: song?.beats || prefs.beats, bars: prefs.bars, keepGoing: prefs.keepGoing } : null;
+  const alone = again && !layersOf(over).length, click = prefs.click && (!over || alone) ? { bpm: song?.bpm || prefs.bpm, beats: song?.beats || prefs.beats, bars: prefs.bars, keepGoing: prefs.keepGoing || prefs.drummer } : null;
+  if (click && prefs.drummer) {
+    const feel = feelOf(song), slow = new Promise((_, no) => setTimeout(no, 8000, new Error('The drums took too long')));
+    click.beats = GROOVES[feel].beats;
+    try { Object.assign(click, { feel, kit: await Promise.race([loadKit(), slow]) }); } catch (error) { console.error(error); toast('The drums couldn’t be fetched, so here’s the click.'); }
+  }
   const take = newTake(songId, click ? { bpm: click.bpm, beats: click.beats } : {});
   const number = again && Math.max(...channelTakes(again).map(t => t.number)) + 1;
   const layer = again ? { id: take.id, number, made: Date.now(), offset: 0, duration: 0, sampleRate: 48000, recording: true } : over && { id: take.id, name: findSong(songId)?.names?.[track] || (played ? partName(over, track, played.name) : `Track ${track}`), track, offset: 0, volume: 1, duration: 0, sampleRate: 48000, recording: true };
@@ -2383,6 +2445,7 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
         again.muted = false;
       }
       const told = sung && !reason && useHeard(song, over, heard);
+      if (click?.kit) await addDrums(over, click).catch(error => { console.error(error); toast('The drums couldn’t be kept as a track.'); });
       await saveTake(over);
       await raise(over, again || layer).catch(console.error);
       remember(over, again ? `take ${number} of ${channelName(over, again)}` : layer.name);
@@ -2395,6 +2458,7 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
     Object.assign(take, { duration: recording.seconds, peaks: resample(recording.peaks, Math.min(400, recording.peaks.length)), recording: false });
     take.marks = take.marks.filter(m => m.time < take.duration);
     const told = sung && !reason && useHeard(song, take, heard);
+    if (click?.kit) await addDrums(take, click).catch(error => { console.error(error); toast('The drums couldn’t be kept as a track.'); });
     await saveTake(take);
     await raise(take, take).catch(console.error);
     state.takes.push(take);

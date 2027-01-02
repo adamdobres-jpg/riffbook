@@ -50,6 +50,22 @@ export function metronomeArt() {
   return el;
 }
 
+// A snare drum and its sticks.
+export function drumArt() {
+  const el = document.createElement('span'), id = 'd' + Math.random().toString(36).slice(2);
+  el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = `<svg viewBox="0 0 48 48"><defs>
+    <linearGradient id="${id}r"><stop offset="0" stop-color="#7c1712"/><stop offset=".3" stop-color="#d8402f"/><stop offset=".7" stop-color="#b3261e"/><stop offset="1" stop-color="#64110d"/></linearGradient>
+    <linearGradient id="${id}c"><stop offset="0" stop-color="#7d8486"/><stop offset=".35" stop-color="#fff"/><stop offset="1" stop-color="#8b9294"/></linearGradient></defs>
+    <path d="M6 23v15c0 4.2 8 7.5 18 7.5S42 42.200 42 38V23z" fill="url(#${id}r)" stroke="#2c0906"/>
+    <path d="M6 36v3c0 4.200 8 7.500 18 7.500S42 43.200 42 39v-3c0 4.200-8 7.500-18 7.500S6 40.200 6 36z" fill="url(#${id}c)" stroke="#3b3f41" stroke-width=".6"/>
+    <path d="M12.500 29.500v10M24 31.500v11M35.500 29.500v10" stroke="#e9eced" stroke-width="2" stroke-linecap="round"/>
+    <ellipse cx="24" cy="23" rx="18.500" ry="7.500" fill="url(#${id}c)" stroke="#3b3f41" stroke-width=".8"/><ellipse cx="24" cy="22.500" rx="15.800" ry="5.800" fill="#f6efdf" stroke="#b9ab8c" stroke-width=".6"/>
+    <g class="stick left"><path d="M4 5l17 16" stroke="#5c3a10" stroke-width="4" stroke-linecap="round"/><path d="M4 5l17 16" stroke="#e8b765" stroke-width="2.600" stroke-linecap="round"/></g>
+    <g class="stick right"><path d="M44 5L27 21" stroke="#5c3a10" stroke-width="4" stroke-linecap="round"/><path d="M44 5L27 21" stroke="#e8b765" stroke-width="2.600" stroke-linecap="round"/></g></svg>`;
+  return el;
+}
+
 // The mark of a favourite: a gold record.
 export const goldRecord = () => draw('svg', { viewBox: '0 0 24 24', class: 'gold', 'aria-hidden': 'true' },
   draw('circle', { cx: 12, cy: 12, r: 11, fill: '#e3ac2b', stroke: '#8a5f0c', 'stroke-width': 1 }),
