@@ -585,3 +585,28 @@ test('a loop that is recorded over is cut into takes', async () => {
   const early = punchIn(old, piece, -50, 1000); assert.equal(early.before, 50); assert.equal(early.samples.length, 1050); assert.equal(early.samples[200], 100); assert.equal(early.samples[60], -500);
   assert.equal(easeEnds(piece, 1000)[0], 0); assert.equal(easeEnds(piece, 1000)[100], -500);
 });
+
+test('the gain reduction meter shows how far the compressor turns it down', async () => {
+  const { CUTS, applyEffects, cutsFor } = await import('../effects.js'), rate = 44100, loud = 16384, samples = Int16Array.from({ length: rate * 2 }, (_, i) => (i < rate ? loud : 30) * Math.sin(i * 0.05)), fx = { comp: { on: true, threshold: -26, ratio: 4, attack: 5, release: 100, makeup: 0 } }, cuts = cutsFor(samples, rate, fx), sound = applyEffects(samples, rate, fx, cuts);
+  // 20 dB over at 4 to 1 is 15 dB less.
+  assert(Math.abs(cuts[CUTS * 0.8] - 15) < 0.5, String(cuts[CUTS * 0.8])); assert(cuts[CUTS * 1.9] < 0.1);
+  const top = Math.max(...sound.slice(rate * 0.7, rate * 0.9)); assert(Math.abs(20 * Math.log10(loud / top) - cuts[CUTS * 0.8]) < 0.3);
+  assert.equal(cutsFor(samples, rate, {}), undefined);
+});
+
+test('the gain reduction meter reads the same while a dial moves as it does on the finished sound', async () => {
+  const { LiveMix } = await import('../live-worklet.js'), { BANDS, CUTS, FLAT, PRESETS, applyEffects, cutsFor, graphic } = await import('../effects.js'), rate = 44100, n = rate * 4;
+  // Hits of different strengths.
+  const samples = Int16Array.from({ length: n }, (_, i) => { const t = i % (rate / 2); return [30000, 9000, 20000, 4000][Math.floor(i / (rate / 2)) % 4] * Math.exp(-t / 4000) * Math.sin(t * 0.09); }), fx = { comp: { ...PRESETS.comp.Squash, on: true } }, cuts = cutsFor(samples, rate, fx);
+  applyEffects(samples, rate, fx, cuts);
+  const live = new LiveMix(rate), L = new Float32Array(128), R = new Float32Array(128);
+  live.take({ rest: { samples: new Int16Array(n), sides: 1, rate }, channel: { samples, rate, offset: 0, left: 1, right: 1 }, fx: { eq: BANDS.map(b => ({ ...b, gain: 0, q: 1 })), comp: fx.comp, reverb: null }, whole: graphic(FLAT).bands, lift: 1 });
+  live.take({ at: 1.2, time: 0 });
+  for (let now = 0; !live.catchUp(now, L, R); now += 128 / rate);
+  const seen = new Map();
+  while (live.at < 3.5) { const slot = Math.floor(live.at * CUTS); live.fill(L, R); if (Math.floor((live.at - 1e-6) * CUTS) === slot) seen.set(slot, Math.max(seen.get(slot) || 0, live.squeeze.cut)); }
+  let worst = 0;
+  for (const [slot, v] of [...seen].slice(2, -2)) worst = Math.max(worst, v - cuts[slot]);
+  assert(worst < 0.3, `live reads ${worst} dB more`);
+  assert(Math.abs(Math.max(...seen.values()) - Math.max(...cuts.slice(CUTS * 1.3, CUTS * 3.4))) < 0.6);
+});

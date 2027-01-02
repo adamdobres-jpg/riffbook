@@ -651,3 +651,11 @@ progress { width: 100%; height: 8px; margin: 12px 0; accent-color: var(--accent)
 /* Recording round and round */
 .turns { display: flex; align-items: baseline; justify-content: center; gap: 10px; margin: 2px 0 0; font-size: 14px; color: var(--soft); } .turns b { font-size: 22px; color: var(--accent); white-space: nowrap; }
 .turns.fresh b { animation: ready .4s; }
+
+/* The compressor's gain reduction */
+.reduction { margin: 2px 2px 12px; } .reduction small { font-size: 12.5px; color: #c3b8a4; } .reduction b { font-size: 15px; color: #ffc56a; }
+.trough { position: relative; height: 14px; margin-top: 4px; border-radius: 4px; overflow: hidden; background: #0b0807; box-shadow: inset 0 1px 4px #000, 0 1px 0 #fff2; }
+.trough i { position: absolute; inset: 0 0 0 auto; width: 0; border-radius: 4px; background: linear-gradient(to left, #ffc94f, #ff8a3a 60%, #e2473a); background-size: 300px 100%; background-position: right; } .trough u { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff3d6; }
+.marks { position: relative; height: 15px; margin-top: 2px; } .marks small { position: absolute; font-size: 11px; transform: translateX(50%); } .marks small:first-child { transform: translateX(100%); } .marks small:last-child { transform: none; }
+
+.rta { flex: none; min-height: 36px; margin-right: 8px; padding: 0 12px; border-radius: 18px; font-size: 14px; font-weight: 600; color: #f4e9d4; background: #ffffff14; border: 1px solid #ffffff1f; } .rta[aria-pressed=true] { color: #1f1611; background: #ffc56a; }

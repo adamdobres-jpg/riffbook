@@ -2,6 +2,7 @@
 // through its effects, added to all the others, then the equalizer on the whole mix. It uses the same sums as the finished sound.
 import { bandFilter, compress, reverberate, roomOf } from './effects.js';
 
+const GAP = 0.05;
 const NONE = { eq: [], comp: null, reverb: null };
 // An equalizer that glides to where it is asked to go.
 class Glide {
@@ -38,7 +39,7 @@ export class LiveMix {
   // at, time: where to be in the song at that moment of the audio clock.
   // parts: for the mixer, every channel as [{ samples, rate, offset }], with its effects on. levels: [left, right] for each of them.
   take({ parts, levels, rest, channel, fx, whole, lift, at, time, stop }) {
-    if (rest) { this.rest = rest; this.channel = channel; this.parts = parts || []; }
+    if (rest) { this.rest = rest; this.channel = channel; this.parts = parts || []; this.clear(); }
     if (levels) this.levels = levels;
     if (fx) { this.own.aim(fx.eq); this.fx = fx; }
     if (whole) this.whole.aim(whole);
@@ -46,12 +47,15 @@ export class LiveMix {
     if (at !== undefined) { this.chase = { at, time }; this.at = Math.max(0, at - 1); this.playing = false; this.fade = 0; this.clear(); this.own.snap(); this.whole.snap(); this.parts.forEach(p => { p.now = null; }); this.gain = this.lift; this.hold = 1; }
     if (stop) { this.playing = false; this.chase = null; }
   }
-  // Runs through the last second in silence and at speed, so that the room is already ringing when it starts. True once it is there.
+  // Runs through the last second in silence and at speed, so that the room is already ringing when it starts. Once it is there it says so,
+  // with onNear, and waits for the other player to fall silent, as both at once are heard as a double. True when it starts.
   catchUp(now, left, right) {
     const want = () => this.chase.at + now - this.chase.time;
     for (let i = 0; i < 12 && this.at < want(); i++) this.fill(left, right, true);
     left.fill(0); right.fill(0);
     if (this.at < want()) return false;
+    if (this.chase.near === undefined) { this.chase.near = now; this.onNear?.(); }
+    if (now - this.chase.near < GAP) return false;
     this.at = want(); this.chase = null; this.fade = 0;
     return this.playing = true;
   }
@@ -97,15 +101,18 @@ if (globalThis.registerProcessor) {
     constructor() {
       super();
       this.mix = new LiveMix(sampleRate);
+      this.mix.onNear = () => this.port.postMessage({ started: true });
       this.port.onmessage = ({ data }) => { if (data.end) this.ended = true; else this.mix.take(data); };
       this.count = 0;
     }
-    process(_, [[left, right]]) {
+    process(_, [[left, right], [alone]]) {
       const other = right || new Float32Array(left.length);
-      if (this.mix.chase) { if (this.mix.catchUp(currentTime, left, other)) this.port.postMessage({ started: true }); return !this.ended; }
+      if (this.mix.chase) { this.mix.catchUp(currentTime, left, other); return !this.ended; }
       const at = this.mix.at;
       this.mix.fill(left, other);
-      if (this.mix.playing && this.count++ % 8 === 0) this.port.postMessage({ at, time: currentTime });
+      // The channel by itself, for the RTA.
+      if (alone && this.mix.channel && this.mix.piece && this.mix.playing) alone.set(this.mix.piece);
+      if (this.mix.playing && this.count++ % 8 === 0) this.port.postMessage({ at, time: currentTime, cut: this.mix.fx.comp ? this.mix.squeeze.cut || 0 : 0 });
       return !this.ended;
     }
   });
