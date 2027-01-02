@@ -4,7 +4,9 @@ import { GROOVES, KIT, PIECES } from './grooves.js';
 export { GROOVES };
 
 // A new kit goes in a new folder, as phones hold on to the old one.
-const HITS = new URL('sounds/drums-1/kit.mp3', import.meta.url);
+const HITS = new URL('sounds/drums-2/kit.mp3', import.meta.url);
+// Which set of grooves these are. Folk was on the ride cymbal in the first, and is played with brushes in the second.
+export const EDITION = 2;
 // How far below the rest the softest hits of a layer are, so that the steps between the layers can't be heard.
 const SOFTEST = 0.55;
 const CYMBALS = ['hat', 'half', 'open', 'pedal'];

@@ -1,10 +1,10 @@
-# Makes web/sounds/drums-1/kit.mp3 and web/grooves.js. Usage: build-drums.py <virtuosity_drums checkout> <groove-v1.0.0-midionly.zip>
-# The kit: https://github.com/sfzinstruments/virtuosity_drums (CC0). The playing: https://magenta.tensorflow.org/datasets/groove (CC BY 4.0).
+# Makes web/sounds/drums-2/kit.mp3 and web/grooves.js. Usage: build-drums.py <virtuosity_drums checkout> <groove-v1.0.0-midionly.zip> <swirly-drums checkout>
+# The kit: https://github.com/sfzinstruments/virtuosity_drums (CC0). The brushes: https://github.com/sfzinstruments/karoryfer.swirly-drums (CC0). The playing: https://magenta.tensorflow.org/datasets/groove (CC BY 4.0).
 import json, os, struct, subprocess, sys, zipfile
 import numpy as np, soundfile as sf
 from scipy.signal import butter, sosfilt, resample_poly
 
-KIT, ZIP = sys.argv[1], zipfile.ZipFile(sys.argv[2])
+KIT, ZIP, SWIRLY = sys.argv[1], zipfile.ZipFile(sys.argv[2]), sys.argv[3]
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'web')
 RATE = 44100
 
@@ -23,8 +23,18 @@ PIECES = {
     'crash': ('crash', 'crash_crash', turns((2, 3), 2), 3.6, {}),
     'high': ('htom', 'htom_center', [['vl4'], ['vl8', 'vl9'], ['vl13', 'vl14']], 1.1, {}),
     'low': ('ltom', 'ltom_center', [['vl4'], ['vl8', 'vl9'], ['vl13', 'vl14']], 1.3, dict(kickmic=0.3)),
+    'brush': ('brush', '', turns((4, 6, 8, 10, 11, 12), 4), 0.6, {}),
 }
+# A brush on the snare, heard from above with a little of the wires beneath. The swish of it is brought out, as it's easily lost on a phone.
+def brush(which, ring):
+    mic = lambda side: sf.read(os.path.join(SWIRLY, 'Samples', 'snare_main', f'snare_hit_{which}_{side}.wav'), always_2d=True)[0].mean(1)
+    top, under = mic('top'), mic('btm')
+    n = min(len(top), len(under)); x = top[:n] + 0.5 * under[:n]
+    x = sosfilt(butter(2, 90, 'high', fs=RATE, output='sos'), x)
+    x = x + 0.9 * sosfilt(butter(1, 2500, 'high', fs=RATE, output='sos'), x)
+    return trim(x, ring, 0.15)
 def hit(folder, stem, which, ring, mics):
+    if folder == 'brush': return brush(which, ring)
     total = None
     for mic, level in {**MICS, **mics}.items():
         if not level: continue
@@ -37,8 +47,10 @@ def hit(folder, stem, which, ring, mics):
             if len(x) > len(total): total, x = x, total
             total = total.copy(); total[:len(x)] += x
     total = sosfilt(butter(2, 32 if folder == 'kick' else 55, 'high', fs=RATE, output='sos'), total)
-    # From just before the stick lands.
-    start = max(0, int(np.argmax(np.abs(total) > np.abs(total).max() * 0.08)) - int(RATE * 0.002))
+    return trim(total, ring, 0.08)
+# From just before the stick lands.
+def trim(total, ring, landed):
+    start = max(0, int(np.argmax(np.abs(total) > np.abs(total).max() * landed)) - int(RATE * 0.002))
     out = total[start:start + int(ring * RATE)].copy()
     fade = min(len(out), int(RATE * min(0.5, ring * 0.4)))
     out[-fade:] *= np.cos(np.linspace(0, np.pi / 2, fade)) ** 2
@@ -46,7 +58,7 @@ def hit(folder, stem, which, ring, mics):
     return out
 
 # How loud the hardest hit of each piece is, in dB. The real kit is louder and softer than a phone can show, so the softer layers are brought halfway up.
-LOUD = dict(kick=-5, snare=-3, stick=-7, hat=-9, half=-8, open=-8, pedal=-16, ride=-9, crash=-7, high=-5, low=-5)
+LOUD = dict(kick=-5, snare=-3, stick=-7, hat=-9, half=-8, open=-8, pedal=-16, ride=-9, crash=-7, high=-5, low=-5, brush=-3)
 GAP, sound, at, kit = int(RATE * 0.12), [], 0, {}
 for name, (folder, stem, layers, ring, mics) in PIECES.items():
     kit[name] = []
@@ -60,9 +72,9 @@ for name, (folder, stem, layers, ring, mics) in PIECES.items():
             sound += [x, np.zeros(GAP)]; at += len(x) + GAP
         kit[name].append(spots)
 sound = np.concatenate(sound); sound *= 0.94 / np.abs(sound).max()
-os.makedirs(os.path.join(WEB, 'sounds', 'drums-1'), exist_ok=True)
+os.makedirs(os.path.join(WEB, 'sounds', 'drums-2'), exist_ok=True)
 sf.write('/tmp/kit.wav', sound, RATE, subtype='FLOAT')
-subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', '/tmp/kit.wav', '-c:a', 'libmp3lame', '-b:a', '128k', os.path.join(WEB, 'sounds', 'drums-1', 'kit.mp3')], check=True)
+subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', '/tmp/kit.wav', '-c:a', 'libmp3lame', '-b:a', '128k', os.path.join(WEB, 'sounds', 'drums-2', 'kit.mp3')], check=True)
 os.remove('/tmp/kit.wav')
 print(f'{at / RATE:.0f} s of hits')
 
@@ -102,13 +114,18 @@ def groove(label, about, file, bars, beats, per, bpm, level, change=lambda piece
             # A hit that is a little early for the bar belongs to it all the same.
             if not -0.12 / per <= beat < beats - 0.12 / per: continue
             piece = key in NAMES and change(NAMES[key], loud, beat)
+            if isinstance(piece, tuple): piece, loud = piece
             if piece and loud > 8: hits.append([ORDER.index(piece), round(beat, 3), loud])
         out.append(hits)
     return dict(label=label, about=about, beats=beats, bpm=bpm, level=level, bars=out)
 back = lambda beat: abs(beat % 2 - 1) < 0.2
+def brushed(piece, loud, beat):
+    if piece == 'snare': return 'brush', min(127, round(loud * 1.3)) if back(beat) else round(loud * 0.8)
+    if piece in ('hat', 'half', 'open'): return None if back(beat) else ('brush', round(loud * 0.5))
+    return 'kick' if piece == 'kick' else None
 GROOVES = {
-    # The backbeat is moved to the side of the snare, which is gentler under a voice.
-    'folk': groove('Folk', 'Gentle', 'session2/80_country_78_beat_4-4.mid', [39, 40, 41, 42, 43, 40, 41, 44], 4, 1, 92, 1.45, lambda piece, loud, beat: 'stick' if piece == 'snare' and back(beat) else piece),
+    # Both hands are on the snare with brushes: what was the hi-hat is light strokes, and the backbeat is a slap. Nothing else but the kick.
+    'folk': groove('Folk', 'Brushes', 'drummer7/eval_session/3_soul-groove3_86_beat_4-4.mid', [6, 7, 8, 9, 10, 11, 12, 13], 4, 1, 92, 1, brushed),
     'rock': groove('Rock', 'Steady', 'drummer9/session1/1_rock_100_beat_4-4.mid', [13, 14, 15, 16, 17, 18, 14, 5], 4, 1, 100, 1),
     'six': groove('Ballad', 'In 6/8', '5_rock_60_beat_6-8.mid', [13, 14, 15, 16, 17, 18, 19, 20], 6, 0.5, 150, 1),
 }

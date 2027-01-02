@@ -491,3 +491,11 @@ test('the drummer goes to a friend as the drummer', async () => {
   const second = news([main, { track: 0, ids: ['mine'], highest: 1 }], [sound('d')], new Set()).layers[0];
   assert.deepEqual([second.track, second.drums, second.name], [2, undefined, 'Drums']);
 });
+
+test('folk is brushes on the snare, with no cymbals', async () => {
+  const { GROOVES, barOf } = await import('../drums.js'), hits = GROOVES.folk.bars.flatMap((_, bar) => barOf('folk', bar));
+  assert.deepEqual([...new Set(hits.map(h => h.piece))].sort(), ['brush', 'kick']);
+  // The slaps are on two and four.
+  const slaps = hits.filter(h => h.piece === 'brush' && h.loud > 75);
+  assert(slaps.length >= 15 && slaps.every(h => Math.abs(h.beat % 2 - 1) < 0.1));
+});
