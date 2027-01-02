@@ -162,11 +162,12 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
   };
   function wave(c, clips, marks, place, scale, w, middle, tall) {
     let m = -1;
-    for (const clip of clips) for (let px = Math.max(0, Math.floor(place(clip.start) / 3) * 3), end = Math.min(w, place(clip.end)); px < end; px += 3) {
-      const t = clip.from + Math.max(0, px - place(clip.start)) / scale, high = Math.max(2, loudness(t, t + 3 / scale) * tall), out = t - clip.from + clip.start;
+    for (const clip of clips) for (let px = Math.max(0, Math.floor(place(clip.start))), end = Math.min(w, place(clip.end)); px < end; px++) {
+      const t = clip.from + Math.max(0, px - place(clip.start)) / scale, high = Math.max(2, loudness(t, t + 1 / scale) * tall), out = t - clip.from + clip.start;
       while (marks[m + 1] && marks[m + 1].time <= out) m++;
-      c.fillStyle = marks[m] ? sections[marks[m].kind][1] : '#d9c7a3';
-      c.fillRect(px, middle - high / 2, 2, high);
+      c.fillStyle = marks[m] ? sections[marks[m].kind][1] : '#f5aa42';
+      c.fillRect(px, middle - high / 2, 1, high);
+      c.fillStyle = '#ffffff4d'; c.fillRect(px, middle - high / 4, 1, high / 2);
     }
   }
   function draw() {

@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import { logo } from './logo.js';
 import { Recording, isWanted, micName, micProblem, micsSeen, openMic, openPlayer, useMic } from './audio.js';
-import { FINISHES, goldRecord, drumArt, key, machine, metronomeArt, shareArt } from './tape.js';
+import { FINISHES, goldRecord, drumArt, key, machine, metronomeArt, shareArt, wave } from './tape.js';
 import { Instrument, KEY_SIZES, SOUNDS, keybed, strike } from './keys.js';
 import { ENDING, isSession, news, pack, unpack } from './trade.js';
 import { A4_RANGE, IN_TUNE, SIGNS, TUNINGS, Tuner, tunerFace } from './tuner.js';
@@ -33,6 +33,8 @@ const SECTIONS = {
 const app = document.getElementById('app');
 const state = { songs: [], takes: [], listening: new Set(), song: null, take: null, tab: 'record', editing: false, search: '' };
 const prefs = { click: false, drummer: false, tube: 0, bpm: 100, beats: 4, bars: 1, keepGoing: true, a4: 440, finish: 'cream', backing: 1.6, natural: true, plus: false, keyWidth: 'medium', ...JSON.parse(localStorage.getItem('prefs') || '{}') };
+// Pro is a gift to everyone while Songreel is being finished. It is switched on once, so turning it off in Settings still holds.
+if (!prefs.gift) { prefs.gift = prefs.plus = true; localStorage.setItem('prefs', JSON.stringify(prefs)); }
 // The tuner once had buttons for other pitches. Anyone left on one starts again from 440.
 if (!prefs.standardPitch) { prefs.a4 = 440; prefs.standardPitch = true; }
 if (!KEY_SIZES[prefs.keyWidth]) prefs.keyWidth = 'medium';
@@ -1228,7 +1230,7 @@ function drumLane(song, take, channel, laid) {
     channel ? h('div.tape', {}, canvas) : h('button.tape.blank', { onclick: () => fill(bars) }, 'Plays along. Tap to fill bars'),
     channel && h('button.cut', { 'aria-label': 'Delete the drums', onclick: () => dropDrums(take) }, icon(BIN)), mute, channel && soloButton(take, channel, 'the drums'));
   row.mark = () => {};
-  if (channel) row.paint = laid(canvas, channel, '#4a2c00');
+  if (channel) row.paint = laid(canvas, channel, '#ffc44d');
   showDrums = () => { row.hidden = !song || !channel && !(prefs.click && prefs.drummer); };
   showDrums();
   return row;
@@ -2031,15 +2033,9 @@ function tapeDeck(take, slim) {
     const [c, w, hgt, css] = fit(canvas), x = t => t / total * w, parts = spans(take);
     if (player.loop) { c.fillStyle = css.getPropertyValue('color'); c.globalAlpha = 0.12; c.fillRect(x(player.loop[0]), 0, x(player.loop[1]) - x(player.loop[0]), hgt); }
     if (loopStart !== null) { c.fillStyle = '#d9660f'; c.fillRect(Math.min(x(loopStart), w - 3), 0, 3, hgt); }
-    const bars = resample(take.peaks, Math.max(1, Math.floor(x(take.duration) / 4))), top = Math.max(0.05, ...bars);
-    bars.forEach((peak, i) => {
-      const t = (i + 0.5) / bars.length * take.duration, part = parts.find(s => t >= s.start && t < s.end), size = Math.max(3, Math.sqrt(peak / top) * hgt * 0.92);
-      c.globalAlpha = t <= time ? 1 : 0.42;
-      c.fillStyle = part ? SECTIONS[part.kind][1] : css.color;
-      c.fillRect(i * 4, (hgt - size) / 2, 2.5, size);
-    });
-    c.globalAlpha = 1;
-    c.fillStyle = css.color;
+    const long = x(take.duration), outline = { wide: long, middle: hgt / 2, tall: hgt * 0.9, ink: css.color, inks: parts.map(s => [SECTIONS[s.kind][1], x(s.start), x(s.end)]) }, bars = resample(take.peaks, outlineSize(take.peaks, long));
+    for (const [from, to, alpha] of [[0, x(time), 1], [x(time), w, time ? 0.5 : 1]]) { c.save(); c.beginPath(); c.rect(from, 0, to - from, hgt); c.clip(); c.globalAlpha = alpha; wave(c, bars, outline); c.restore(); }
+    c.fillStyle = '#ff5a36';
     c.fillRect(Math.min(x(time), w - 2), 0, 2, hgt);
     canvas.setAttribute('aria-valuenow', Math.round(time));
   }
@@ -2058,7 +2054,9 @@ function tapeDeck(take, slim) {
 // Opens a take full screen, to zoom in, move markers, cut and crossfade.
 // ---- The multitrack ----
 // Track 1 is the take itself and the rest are its layers, each on a numbered track. Empty tracks are always there, waiting.
-const SIZES = [4, 8, 16, 24], TRACK_INKS = ['#6b4226', '#b5480f', '#2f6b73', '#84568f'];
+const SIZES = [4, 8, 16, 24], TRACK_INKS = ['#6b4226', '#b5480f', '#2f6b73', '#84568f'], WAVE_INKS = ['#f5aa42', '#ee683a', '#4eb8b2', '#b092e8'];
+// As many points as there are sharp pixels to draw them, and never more than were kept.
+const outlineSize = (peaks, wide) => Math.max(1, Math.min(peaks.length, Math.floor(wide * 2)));
 // The drummer has a place of its own beneath them all, which is track 0 and comes last. With nothing recorded yet, the drums are the take.
 function tracksOf(take) {
   const on = new Map(take ? [[isDrums(take) ? 0 : 1, take]] : []), loose = [];
@@ -2096,12 +2094,9 @@ function trackLanes(take, total, scrub, drop) {
     canvas.addEventListener('pointercancel', () => { held = false; drop(); });
     const paint = () => {
       if (!canvas.isConnected || !channel.peaks) return;
-      const [c, w, hgt] = fit(canvas), from = (channel.offset || 0) / total * w, wide = channel.duration / total * w, bars = resample(channel.peaks, Math.max(1, Math.floor(wide / 4))), top = Math.max(0.05, ...bars), parts = channel === take ? spans(take) : [];
-      bars.forEach((peak, i) => {
-        const t = (i + 0.5) / bars.length * channel.duration, part = parts.find(s => t >= s.start && t < s.end), tall = Math.max(2, Math.sqrt(peak / top) * hgt * 0.88);
-        c.fillStyle = part ? SECTIONS[part.kind][1] : ink;
-        c.fillRect(from + i * 4, (hgt - tall) / 2, 2.5, tall);
-      });
+      const [c, w, hgt] = fit(canvas), from = (channel.offset || 0) / total * w, wide = channel.duration / total * w, parts = channel === take ? spans(take) : [];
+      c.fillStyle = ink; c.globalAlpha = 0.45; c.fillRect(0, hgt / 2 - 0.5, w, 1); c.globalAlpha = 1;
+      wave(c, resample(channel.peaks, outlineSize(channel.peaks, wide)), { x: from, wide, middle: hgt / 2, tall: hgt * 0.88, ink, inks: parts.map(s => [SECTIONS[s.kind][1], from + s.start / total * w, from + s.end / total * w]) });
     };
     // Layers from before there were tracks have no picture of their sound yet.
     if (!channel.peaks) int16Of(soundId(channel)).then(samples => { channel.peaks = peaksOf(samples, channel.sampleRate); saveTake(take); paint(); }).catch(console.error);
@@ -2127,7 +2122,7 @@ function trackLanes(take, total, scrub, drop) {
     };
     row.mark();
     if (channel) {
-      row.paint = laid(canvas, channel, TRACK_INKS[(n - 1) % 4], () => pick(n));
+      row.paint = laid(canvas, channel, WAVE_INKS[(n - 1) % 4], () => pick(n));
     }
     rows.push(row);
   }
@@ -2142,7 +2137,10 @@ function trackLanes(take, total, scrub, drop) {
     if (n < Math.max(...on.keys(), 0)) toast('Some of those tracks are in use, so they stay.');
   }) }, `${size} tracks`, h('i', {}, '▾'));
   return { el, sizes, show(at, looped) {
-    head.style.left = `${Math.min(1, at || 0) * 100}%`;
+    const gone = Math.min(1, at || 0);
+    head.style.left = `${gone * 100}%`;
+    // What is still to come is dimmer, once the song is under way.
+    el.style.setProperty('--ahead', gone ? `${(1 - gone) * 100}%` : '0');
     loop.hidden = !looped;
     if (looped) { loop.style.left = `${looped[0] * 100}%`; loop.style.width = `${(looped[1] - looped[0]) * 100}%`; }
   } };
@@ -2722,8 +2720,8 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
   const place = () => loop && recording.round ? loop[0] + recording.seconds % recording.round : recording.seconds, round = () => recording.round ? Math.floor(recording.seconds / recording.round) : 0;
   let lock = null, frame = 0, ending = false, sung = null, deaf = false;
 
-  const time = h('div.time.nums', {}, '0:00.0'), wave = h('canvas.grow', { style: 'height:56px;width:0' }), warn = h('p.soft.warn', { style: 'text-align:center' }), using = h('p.soft.using'), sign = h('div.sign', { 'aria-hidden': 'true' }, 'Recording');
-  const drumming = live && !played && h('canvas.grow', { style: 'height:30px;width:0' });
+  const time = h('div.time.nums', {}, '0:00.0'), trace = h('canvas.grow.glass', { style: 'height:56px;width:0' }), warn = h('p.soft.warn', { style: 'text-align:center' }), using = h('p.soft.using'), sign = h('div.sign', { 'aria-hidden': 'true' }, 'Recording');
+  const drumming = live && !played && h('canvas.grow.glass', { style: 'height:30px;width:0' });
   const beats = click && h('div.beats', { 'aria-hidden': 'true' }, Array.from({ length: click.beats }, () => h('i')));
   const chips = sectionChips(kind => {
     let at = recording.seconds;
@@ -2749,7 +2747,7 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
   const screen = h(`div.recorder${played ? '.keyed' : ''}`, { role: 'dialog', 'aria-label': 'Recording' },
     h('div.top', {}, h('button.accent', { onclick: discard }, 'Discard'), h('span.songname.serif', {}, heading), h('span', { style: 'width:64px' })),
     h('div.machine.face', {}, spools), h('div.machine.base', {}, h('div.deck', {}, lamp, idle('rewind', 'Rewind'), idle('play', 'Play'), !played && stop, key('loop', 'Loop', { disabled: true, 'aria-hidden': 'true', ...(loop && { class: 'down' }) }))),
-    sign, turns, played && h('div.stopper', {}, stop), h('div.row.live', {}, time, wave), drumming && h('div.row.drumming', { 'aria-hidden': 'true' }, drumArt(), h('span', {}, GROOVES[click.feel].label), drumming), using, beats, warn, backing || ((!over || onDrums) && !loop && chips) || '', words, top);
+    sign, turns, played && h('div.stopper', {}, stop), h('div.row.live', {}, time, trace), drumming && h('div.row.drumming', { 'aria-hidden': 'true' }, drumArt(), h('span', {}, GROOVES[click.feel].label), drumming), using, beats, warn, backing || ((!over || onDrums) && !loop && chips) || '', words, top);
   document.body.append(screen);
 
   function draw() {
@@ -2763,17 +2761,14 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
     }
     // The tape has no set length, so the full reel empties ever more slowly.
     spools.show(recording.seconds, 1 - Math.exp(-recording.seconds / 240), recording.level * 0.6, !counting);
-    const [c, w, hgt, css] = fit(wave), shown = recording.peaks.slice(-Math.floor(w / 4)), first = recording.peaks.length - shown.length;
-    shown.forEach((peak, i) => {
-      const mark = take.marks.findLast(m => m.time * 20 <= first + i), size = Math.max(2, Math.sqrt(peak) * hgt);
-      c.fillStyle = mark ? SECTIONS[mark.kind][1] : css.color;
-      c.fillRect(w - (shown.length - i) * 4, (hgt - size) / 2, 2.5, size);
-      if (recording.round && first + i > 0 && Math.floor((first + i) / 20 / recording.round) > Math.floor((first + i - 1) / 20 / recording.round)) { c.fillStyle = '#d9660f'; c.fillRect(w - (shown.length - i) * 4 - 1.5, 0, 2, hgt); }
-    });
+    const [c, w, hgt, css] = fit(trace), shown = recording.peaks.slice(-Math.floor(w / 4)), first = recording.peaks.length - shown.length;
+    const from = w - shown.length * 4, spot = time => from + (time * 20 - first) * 4, marked = take.marks.map((m, i, all) => [SECTIONS[m.kind][1], Math.max(from, spot(m.time)), all[i + 1] ? spot(all[i + 1].time) : w]).filter(m => m[2] > m[1]);
+    if (shown.length) wave(c, shown.map(p => p ** 0.67), { x: from, wide: w - from, middle: hgt / 2, tall: hgt, top: 1, ink: '#f5aa42', inks: marked });
+    if (recording.round) for (let i = 1; i < shown.length; i++) if (Math.floor((first + i) / 20 / recording.round) > Math.floor((first + i - 1) / 20 / recording.round)) { c.fillStyle = '#ff6a36'; c.fillRect(from + i * 4 - 1, 0, 2, hgt); }
     if (drumming) {
       const [d, wide, high] = fit(drumming), many = Math.floor(wide / 4), from = Math.max(0, recording.peaks.length - many);
-      d.fillStyle = '#d9982b';
-      for (let i = from; i < recording.peaks.length; i++) { const size = Math.max(2, loudAt(click.feel, click.bpm, (i + 0.5) / 20) * high); d.fillRect(wide - (recording.peaks.length - i) * 4, (high - size) / 2, 2.5, size); }
+      const beats = []; for (let i = from; i < recording.peaks.length; i++) beats.push(loudAt(click.feel, click.bpm, (i + 0.5) / 20));
+      if (beats.length) wave(d, beats, { x: wide - beats.length * 4, wide: beats.length * 4, middle: high / 2, tall: high, top: 1, ink: '#ffc44d' });
     }
     const mic = recording.mic?.stream, name = played ? '' : mic ? micName(mic) + (isWanted(mic) ? '' : ' (your phone chose this one)') : '';
     if (using.textContent !== name) using.textContent = name;

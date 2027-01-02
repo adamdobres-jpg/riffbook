@@ -1,6 +1,6 @@
 // A take as a tall video for Instagram, TikTok and messages: the tape machine playing it, with the words below.
 // The phone records the picture and the sound together while the song plays, so it takes as long as the clip.
-import { machine, rounded, shades } from './tape.js';
+import { machine, rounded, shades, wave } from './tape.js';
 import { logo } from './logo.js';
 import { parseLyrics, resample } from './music.js';
 import { loudest } from './edit.js';
@@ -36,7 +36,7 @@ const picture = svg => new Promise(resolve => { const img = new Image(); img.onl
 async function painter({ title, finish, peaks, made, look }) {
   const canvas = document.createElement('canvas'), c = canvas.getContext('2d', { alpha: false }), back = document.createElement('canvas');
   canvas.width = back.width = W; canvas.height = back.height = H;
-  const reels = machine(finish, 620), [badge] = await Promise.all([picture(logo().replace('<svg ', `<svg xmlns="http://www.w3.org/2000/svg" width="704" height="420" style="color:${look.words}" `)), ...['600 40px Jost', '400 40px Kalam'].map(f => document.fonts.load(f).catch(() => {}))]);
+  const reels = machine(finish, 620), [badge] = await Promise.all([picture(logo().replace('<svg ', `<svg xmlns="http://www.w3.org/2000/svg" width="704" height="420" style="color:${look.words}" `)), ...['600 40px Jost', '400 40px Kalam'].map(f => document.fonts.load(f).catch(() => {})), reels.ready]);
   const b = back.getContext('2d');
   b.fillStyle = shades(b.createLinearGradient(0, 0, 0, H), look.back); b.fillRect(0, 0, W, H);
   b.fillStyle = shades(b.createRadialGradient(W / 2, 400, 40, W / 2, 400, 620), ['42', '12', '00'].map(a => look.glow + a)); b.fillRect(0, 0, W, H);
@@ -57,12 +57,8 @@ async function painter({ title, finish, peaks, made, look }) {
     c.drawImage(back, 0, 0);
     reels.show(s.time, (s.time - s.from) / Math.max(1, s.to - s.from), s.level, s.playing);
     c.drawImage(reels, 50, top, 620, high);
-    const words = s.lines.length > 0, y = words ? 952 : 780, tall = words ? 62 : 190, bars = 72, step = 600 / bars;
-    const levels = resample(peaks.slice(Math.floor(s.from * 20), Math.max(Math.floor(s.from * 20) + 1, Math.ceil(s.to * 20))), bars), loud = Math.max(0.05, ...levels);
-    levels.forEach((level, i) => {
-      const size = Math.max(4, Math.sqrt(level / loud) * tall), done = (i + 0.5) / bars < (s.time - s.from) / (s.to - s.from);
-      c.fillStyle = done ? look.wave : look.words + '3a'; rounded(c, 60 + i * step, y - size / 2, step * 0.55, size, 2); c.fill();
-    });
+    const words = s.lines.length > 0, y = words ? 952 : 780, tall = words ? 74 : 200, span = peaks.slice(Math.floor(s.from * 20), Math.max(Math.floor(s.from * 20) + 1, Math.ceil(s.to * 20))), levels = resample(span, Math.min(600, span.length)), here = 60 + 600 * (s.time - s.from) / (s.to - s.from);
+    for (const [from, to, ink, alpha] of [[0, here, look.wave, 1], [here, W, look.words, 0.3]]) { c.save(); c.beginPath(); c.rect(from, y - tall, to - from, tall * 2); c.clip(); c.globalAlpha = alpha; wave(c, levels, { x: 60, wide: 600, middle: y, tall, ink }); c.restore(); }
     if (!words) return;
     const turn = Math.min(1, (performance.now() - s.turned) / 260), ease = 1 - (1 - turn) ** 3, now = s.lines[s.line], next = s.lines[s.line + 1];
     c.textAlign = 'center';
