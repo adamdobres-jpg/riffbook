@@ -953,8 +953,31 @@ function settings() {
     h('button.accent', { onclick: e => { e.target.closest('dialog').close(); soundCheck(); } }, 'Line up layers with your headphones'),
     h('h2', {}, 'Tuner'), stepper('A4', prefs.a4, ...A4_RANGE, 1, v => { prefs.a4 = v; savePrefs(); draw(); }, v => `${v} Hz`),
     h('h2', {}, 'Songreel Pro'), toggle('Try Pro', prefs.plus, v => { prefs.plus = v; savePrefs(); draw(); }),
-    h('p.soft', {}, prefs.plus ? 'Unlocked. The keyboard has an electric piano, a bass and an organ. In Mix, tap Finish on the master for smart mastering and tape sounds. When you share a video, there are three more looks.' : 'Bass and organ, smart mastering, tape sounds and more video looks. Free while Songreel is being finished.'),
+    h('p.soft', {}, prefs.plus ? 'Unlocked. The keyboard has an electric piano, a bass and an organ. In Mix, tap Finish on the master for smart mastering and tape sounds. When you share a video, there are three more looks.' : 'Electric piano, bass and organ, smart mastering, tape sounds and more video looks. Free while Songreel is being finished.'),
+    h('h2', {}, 'About'), h('button.accent', { onclick: e => { e.target.closest('dialog').close(); credits(); } }, 'Credits'),
   ], () => render());
+}
+// Who made what Songreel is built on. Some of it may only be used if its maker is named, with a link, so a new sound or tool goes in here too, and in sounds/CREDITS.txt.
+const CC = { 'CC BY 3.0': 'https://creativecommons.org/licenses/by/3.0/', 'CC BY 4.0': 'https://creativecommons.org/licenses/by/4.0/', 'Public domain': 'https://creativecommons.org/publicdomain/zero/1.0/' };
+const CREDITS = [['The sounds', [
+  ['Piano', 'Salamander Grand Piano by Alexander Holm, a Yamaha C5', 'https://github.com/sfzinstruments/SalamanderGrandPiano', 'CC BY 3.0'],
+  ['Electric piano', 'Based on samples from jRhodes3d by Jeff Learman, a 1977 Rhodes Mark I', 'https://github.com/sfzinstruments/jlearman.jRhodes3d', 'CC BY 4.0'],
+  ['Bass', 'Black And Blue Basses by Karoryfer Samples', 'https://github.com/sfzinstruments/karoryfer.black-and-blue-basses', 'Public domain'],
+  ['Drums', 'Virtuosity Drums, played by Austin McMahon', 'https://github.com/sfzinstruments/virtuosity_drums', 'Public domain'],
+  ['Brushes', 'Swirly Drums by Karoryfer Samples', 'https://github.com/sfzinstruments/karoryfer.swirly-drums', 'Public domain'],
+  ['Drum grooves', 'Groove MIDI Dataset by Jon Gillick, Adam Roberts, Jesse Engel, Douglas Eck and David Bamman, Google Magenta', 'https://magenta.tensorflow.org/datasets/groove', 'CC BY 4.0']]],
+['The tools', [
+  ['Writing down the words', 'Whisper by OpenAI, run with Transformers.js by Hugging Face', 'https://github.com/huggingface/transformers.js'],
+  ['Hearing the chords', 'ChordMini, run with ONNX Runtime by Microsoft', 'https://huggingface.co/musetric/chordmini-onnx'],
+  ['Rhymes', 'The CMU Pronouncing Dictionary by Carnegie Mellon University, with SCOWL by Kevin Atkinson', 'https://github.com/cmusphinx/cmudict'],
+  ['MP3 files', 'lamejs, based on LAME', 'https://github.com/zhuker/lamejs']]]];
+function credits() {
+  const out = (href, ...words) => h('a', { href, target: '_blank', rel: 'noopener' }, ...words);
+  sheet('Credits', () => [
+    h('p.soft', {}, 'Real players and real instruments are behind the sounds in Songreel. Thank you to everyone here for sharing their work.'),
+    ...CREDITS.flatMap(([title, list]) => [h('h2', {}, title), h('div.card.credits', {}, list.map(([what, who, href, terms]) => h('div.line', {}, h('b', {}, what), h('p.soft', {}, out(href, who), terms && [' · ', h('span.terms', {}, out(CC[terms], terms))]))))]),
+    h('p.soft', {}, 'The sounds were tuned, trimmed and evened out for Songreel. Anything you record with them is yours.'),
+  ]);
 }
 // What Pro adds. Each one shows greyed out where it is used, and a tap on it comes here. Nothing is sold yet, so Pro can be tried free.
 const PRO = [['Electric piano, bass and organ', 'Three more instruments on the keyboard'], ['Smart mastering', 'Your song as loud and even as a release'], ['Tape sounds', 'The warmth of old machines on the whole song'], ['Three more video looks', 'For sharing your song']];
