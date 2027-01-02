@@ -557,7 +557,8 @@ body:has(.recorder) .tune, body:has(.recorder) .pitch { pointer-events: none; op
 @media (max-width: 350px) { .keytools button { padding: 0 3px !important; font-size: 13.5px; } .keys .octave { min-width: 36px; } .keys .row { gap: 5px; } }
 @media (orientation: landscape) and (max-height: 500px) { :root { --keys: calc(100dvh - var(--top) - 70px); } .keys { bottom: 0; max-width: none; padding-bottom: calc(env(safe-area-inset-bottom) + 8px); padding-inline: calc(env(safe-area-inset-left) + 8px) calc(env(safe-area-inset-right) + 8px); } .keybar { flex-direction: row; gap: 14px; } .keytools { flex: 1; } .keytop { flex: none; } .keytop .kinds { flex: none; } .keys .upper { display: none; } }
 .upper { flex: 1; min-height: 0; display: flex; } .upper .ivory span { color: #a8906a; }
-.recorder.keyed .fromtop { margin-top: 0; } .recorder.keyed .live { margin: -35px 74px 6px 200px; }
+/* Pushed to the foot, under the keys, whatever else is there or not. With lyrics it would otherwise end up behind them. */
+.recorder.keyed .fromtop { margin-top: auto; } .recorder.keyed .live { margin: -35px 74px 6px 200px; }
 .stopper { position: absolute; top: calc(var(--top) + 8px); right: 16px; } .stopper .key { width: 48px; height: 46px; } .stopper .key span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .recorder.keyed .beats { right: 78px; }
 @media (max-width: 350px) { .recorder.keyed .sign { font-size: 15px; letter-spacing: 1px; padding-inline: 8px; } .recorder.keyed .live { margin-left: 150px; } .recorder.keyed .time { font-size: 24px; } }
@@ -719,3 +720,8 @@ progress { width: 100%; height: 8px; margin: 12px 0; accent-color: var(--accent)
 @media (max-width: 372px) { .kinds button, .onto { font-size: 13.5px; padding: 0 3px; } .kinds { gap: 4px; } .keytools button { padding: 0 2px !important; font-size: 13px; } .keytools .octave { min-width: 30px; } .keytools .tube { width: 36px; } .keytools .tube .reading { font-size: 11px; letter-spacing: -.02em; } .keys .row { gap: 4px; } .keys .tune { margin-left: 0; } }
 .credits .line { display: block; padding: 10px 0; } .credits p { margin: 2px 0 0; } .credits a { color: inherit; text-underline-offset: 2px; }
 .credits .terms { white-space: nowrap; } .credits + p { margin-top: 14px; }
+.recorder.keyed .time { white-space: nowrap; }
+@media (orientation: portrait) and (min-width: 351px) { .recorder.keyed .sign { font-size: 16px; letter-spacing: 2px; padding-inline: 12px; } .recorder.keyed .live { margin-left: 158px; } .recorder.keyed .time { font-size: 26px; } }
+@media (orientation: portrait) and (max-width: 350px) { .recorder.keyed .time { font-size: 19px; } }
+/* Which time round it is, when looping, goes on one line above the keys. */
+.recorder.keyed .gap, .recorder.keyed .turns span { display: none; } .recorder.keyed .turns { order: 1; justify-content: flex-start; margin: 0 0 0 200px; } @media (orientation: portrait) { .recorder.keyed .turns { margin-left: 158px; } } @media (orientation: portrait) and (max-width: 350px) { .recorder.keyed .turns { margin-left: 150px; } } .recorder.keyed .fromtop { order: 2; } .recorder.keyed .turns b { font-size: 18px; line-height: 20px; }
