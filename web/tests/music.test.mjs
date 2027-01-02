@@ -255,11 +255,11 @@ test('a session survives the trip, and only what is new is added', async () => {
   assert.deepEqual([found.layers.map(l => [l.id, l.track, l.name]), found.takes.map(t => [t.channel.id, t.track, t.channel.number]), found.gone], [[['new', 3, 'Track 3']], [['redo', 2, 3]], 1]);
 });
 
-test('the piano and bass are in tune and die away', async () => {
+test('the pianos and bass are in tune and die away', async () => {
   globalThis.window ??= {};
   const { strike } = await import('../keys.js'), { findPitch } = await import('../tuner.js');
   const loud = a => Math.sqrt(a.reduce((n, v) => n + v * v, 0) / a.length);
-  for (const [kind, midi] of [['piano', 36], ['piano', 60], ['piano', 79], ['bass', 28], ['bass', 43]]) {
+  for (const [kind, midi] of [['piano', 36], ['piano', 60], ['piano', 79], ['electric', 40], ['electric', 64], ['bass', 28], ['bass', 43]]) {
     const sound = strike(kind, midi, 48000), cents = 1200 * Math.log2(findPitch(sound.subarray(4800, 4800 + 8192), 48000) / (440 * 2 ** ((midi - 69) / 12)));
     assert.ok(Math.abs(cents) < 8, `${kind} ${midi} is ${cents} cents out`);
     assert.ok(sound.every(v => Math.abs(v) <= 0.9001));
@@ -272,7 +272,7 @@ test('every recording the keyboard asks for is there', async () => {
   const { readdirSync } = await import('node:fs'), have = kind => readdirSync(new URL(`../sounds/${kind}`, import.meta.url)).sort();
   const wanted = list => list.flatMap(n => [0, 1, 2].map(t => `${n}-${t}.mp3`)).sort();
   const { TAPES, FOLDERS } = await import('../keys.js');
-  for (const kind of ['piano', 'bass']) assert.deepEqual(have(FOLDERS[kind]), wanted(TAPES[kind]));
+  for (const kind of ['piano', 'electric', 'bass']) assert.deepEqual(have(FOLDERS[kind]), wanted(TAPES[kind]));
 });
 
 test('timings stay with their lines', async () => {

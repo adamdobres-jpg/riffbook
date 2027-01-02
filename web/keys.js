@@ -1,15 +1,24 @@
-// A keyboard to play on the screen, with a piano, a bass and an organ.
+// A keyboard to play on the screen, with a piano, an electric piano, a bass and an organ.
 
 export const SOUNDS = {
   piano: { label: 'Piano', name: 'Piano', from: 60, low: 24, high: 96, extra: 'Sustain' },
+  electric: { label: 'E-Piano', name: 'Electric piano', from: 60, low: 24, high: 96, extra: 'Sustain' },
   bass: { label: 'Bass', name: 'Bass', from: 36, low: 24, high: 60 },
   organ: { label: 'Organ', name: 'Organ', from: 60, low: 36, high: 84, extra: 'Spin' },
 };
 const TAU = Math.PI * 2, hertz = midi => 440 * 2 ** ((midi - 69) / 12);
 
+// A hammer on a tine: nearly a plain note, with a bell far above it that is gone in a moment.
+function tine(midi, rate) {
+  const f = hertz(midi), lasts = Math.min(5, 2.6 * 2 ** ((60 - midi) / 24)), out = new Float32Array(Math.ceil(Math.min(6, lasts * 1.5) * rate)), rise = rate * 0.002, fall = rate * 0.25;
+  const parts = [[1, 1, lasts * 0.5], [2, 0.34, lasts * 0.3], [3, 0.1, lasts * 0.2], [7.1, 0.12, 0.09]].filter(([n]) => n * f < rate * 0.42);
+  for (let i = 0; i < out.length; i++) { let v = 0; for (const [n, size, time] of parts) v += Math.sin(TAU * f * n * i / rate) * size * Math.exp(-i / rate / time); out[i] = v * 0.56 * Math.min(1, i / rise) * Math.min(1, (out.length - 1 - i) / fall); }
+  return out;
+}
 // A struck or plucked string, as [sample, …]. Each overtone is a little sharper than the last, as stiff strings are, and the high
 // ones die away first.
 export function strike(kind, midi, rate) {
+  if (kind === 'electric') return tine(midi, rate);
   const piano = kind === 'piano', f = hertz(midi), up = (midi - 60) / 12, stiff = (piano ? 0.00035 : 0.00008) * 2 ** up;
   const lasts = piano ? Math.min(9, 4.2 * 2 ** (-up * 0.62)) : 3.2 * 2 ** (-(midi - 36) / 30), seconds = Math.min(piano ? 6 : 4, lasts * 1.5), out = new Float32Array(Math.ceil(seconds * rate));
   // A piano's hammer hits an eighth of the way along, and a finger plucks a bass at about a fifth.
@@ -39,13 +48,13 @@ export function strike(kind, midi, rate) {
   return out;
 }
 
-// Real recordings: a Yamaha concert grand and a hollow-bodied electric bass with its tone rolled down, each played softly, firmly and hard. See sounds/CREDITS.txt. They
+// Real recordings: a Yamaha concert grand, a 1977 electric piano with tines, and a hollow-bodied electric bass with its tone rolled down, each played softly, firmly and hard. See sounds/CREDITS.txt. They
 // are fetched the first time the instrument is opened and kept for offline. Until they are here, the sounds above stand in.
-export const TAPES = { piano: Array.from({ length: 30 }, (_, i) => 21 + i * 3), bass: Array.from({ length: 21 }, (_, i) => 24 + i * 2) };
+export const TAPES = { piano: Array.from({ length: 30 }, (_, i) => 21 + i * 3), electric: [29, 35, 40, 45, 50, 55, 59, 62, 65, 71, 76, 81, 86, 91, 96], bass: Array.from({ length: 21 }, (_, i) => 24 + i * 2) };
 // A new set of recordings goes in a new folder, as phones hold on to the old ones.
-export const FOLDERS = { piano: 'piano', bass: 'hollow' };
+export const FOLDERS = { piano: 'piano', electric: 'electric', bass: 'hollow' };
 // The ends of a real piano are tuned wide, which would rub against a guitar. This brings them most of the way in, in cents.
-const TRUE = { piano: { 21: 17, 24: 16, 27: 9, 30: 5, 36: 5, 39: 5, 90: -7, 93: -7, 96: -15, 99: -11, 102: -21, 105: -31, 108: -90 }, bass: {} };
+const TRUE = { piano: { 21: 17, 24: 16, 27: 9, 30: 5, 36: 5, 39: 5, 90: -7, 93: -7, 96: -15, 99: -11, 102: -21, 105: -31, 108: -90 }, electric: {}, bass: {} };
 const nearest = (list, midi) => list.reduce((best, n) => Math.abs(n - midi) < Math.abs(best - midi) ? n : best);
 const touchOf = loud => loud < 0.62 ? 0 : loud < 0.86 ? 1 : 2;
 
@@ -146,7 +155,7 @@ class Organ {
 
 export class Instrument {
   constructor(context) {
-    Object.assign(this, { context, kind: 'piano', held: new Map(), made: new Map(), tapes: new Map(), asked: new Map(), sustain: false, spin: false, tube: 0, bars: [...PULLED], tuned: 440 });
+    Object.assign(this, { context, kind: 'piano', held: new Map(), made: new Map(), tapes: new Map(), asked: new Map(), sustain: false, spin: false, tube: 0, tremolo: 0, bars: [...PULLED], tuned: 440 });
     // Clean until it is very loud, and then it rounds off instead of breaking up.
     const clip = context.createWaveShaper();
     clip.curve = Float32Array.from({ length: 4097 }, (_, i) => { const x = (i / 2048 - 1) * 2, a = Math.abs(x); return Math.sign(x) * (a < 0.6 ? a : 0.6 + 0.37 * Math.tanh((a - 0.6) / 0.37)); });
@@ -162,6 +171,20 @@ export class Instrument {
   get a4() { return this.tuned; }
   // Notes that are held bend along with it.
   set a4(a4) { if (a4 === this.tuned) return; for (const { source } of this.held.values()) if (source) source.playbackRate.value *= a4 / this.tuned; this.tuned = a4; this.hammond?.tune(a4); }
+  // The electric piano's slow pulse, which never stops turning, so that notes join it where it is. amount: 0 to 1.
+  get pulse() {
+    if (!this.pulsing) {
+      const { context } = this, through = context.createGain(), depth = context.createGain(), turn = context.createOscillator();
+      turn.frequency.value = 5.2; depth.gain.value = 0;
+      turn.connect(depth).connect(through.gain); through.connect(this.in); turn.start();
+      this.pulsing = { through, depth }; this.setTremolo(this.tremolo);
+    }
+    return this.pulsing;
+  }
+  setTremolo(amount) {
+    this.tremolo = amount;
+    if (this.pulsing) for (const [param, value] of [[this.pulsing.through.gain, 1 - amount * 0.3], [this.pulsing.depth.gain, amount * 0.36]]) param.setTargetAtTime(value, this.context.currentTime, 0.02);
+  }
   // Gets the recordings for these notes, and then the rest of the instrument's to have offline. Gives back whether they all came.
   async load(midis, kind = this.kind) {
     const list = TAPES[kind];
@@ -213,8 +236,8 @@ export class Instrument {
     const level = context.createGain(), source = context.createBufferSource(), tape = this.find(midi, loud) || this.ready(midi);
     source.buffer = tape.buffer;
     source.playbackRate.value = 2 ** ((midi - tape.note + (tape.off || 0) / 100) / 12) * this.a4 / 440;
-    level.gain.value = (kind === 'piano' ? 0.8 : 1) * (0.2 + 0.8 * loud ** 1.6);
-    source.connect(level).connect(this.in);
+    level.gain.value = (kind === 'bass' ? 1 : 0.8) * (0.2 + 0.8 * loud ** 1.6);
+    source.connect(level).connect(kind === 'electric' ? this.pulse.through : this.in);
     source.start(now, tape.from);
     const note = { source, level, kind, down: true };
     source.onended = () => { level.disconnect(); if (this.held.get(midi) === note) this.held.delete(midi); };
@@ -224,7 +247,7 @@ export class Instrument {
     const note = this.held.get(midi);
     if (!note) return;
     note.down = false;
-    if (!(this.sustain && note.kind === 'piano')) this.stop(midi);
+    if (!(this.sustain && note.kind !== 'bass')) this.stop(midi);
   }
   stop(midi, over) {
     const note = this.held.get(midi), now = this.context.currentTime;
@@ -232,7 +255,7 @@ export class Instrument {
     this.held.delete(midi);
     if (note.stop) { note.stop(); return; }
     // A piano's top strings have no dampers, and low ones take longer to settle.
-    const fade = over ?? (note.kind === 'bass' ? 0.12 : midi > 88 ? 2 : 0.22 + Math.max(0, 60 - midi) * 0.006);
+    const fade = over ?? (note.kind === 'bass' ? 0.12 : note.kind === 'electric' ? 0.2 + Math.max(0, 60 - midi) * 0.004 : midi > 88 ? 2 : 0.22 + Math.max(0, 60 - midi) * 0.006);
     note.level.gain.cancelScheduledValues(now);
     note.level.gain.setTargetAtTime(0, now, fade / 3);
     note.source.stop(now + fade * 2.5);
