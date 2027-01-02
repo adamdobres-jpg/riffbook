@@ -241,31 +241,6 @@ export function machine(finish = 'cream', width = 0) {
   return el;
 }
 
-// A chrome studio microphone with an ON AIR sign.
-export function studioMic(onclick) {
-  const el = document.createElement('button'), id = 'g' + Math.random().toString(36).slice(2);
-  el.className = 'airmic'; el.type = 'button';
-  el.innerHTML = `<svg viewBox="0 0 60 84" aria-hidden="true"><defs>
-    <linearGradient id="${id}a"><stop offset="0" stop-color="#6d7375"/><stop offset=".22" stop-color="#fff"/><stop offset=".45" stop-color="#b4babc"/><stop offset=".7" stop-color="#f3f5f5"/><stop offset="1" stop-color="#5b6163"/></linearGradient>
-    <linearGradient id="${id}b" x2="0" y2="1"><stop offset="0" stop-color="#3a3e40"/><stop offset="1" stop-color="#111314"/></linearGradient></defs>
-    <path d="M28 66h4v8h-4z" fill="url(#${id}a)"/><path d="M14 74h32l4 7H10z" fill="url(#${id}a)" stroke="#0006" stroke-width=".7"/>
-    <path d="M9 30v14a21 21 0 0 0 42 0V30" fill="none" stroke="url(#${id}a)" stroke-width="3.4"/>
-    <rect x="14" y="3" width="32" height="56" rx="16" fill="url(#${id}a)" stroke="#0007" stroke-width=".8"/>
-    <rect class="grille" x="18" y="8" width="24" height="46" rx="12" fill="url(#${id}b)"/>
-    ${[20, 24.4, 28.8, 33.2, 37.6].map(x => `<rect x="${x}" y="8" width="2" height="46" fill="url(#${id}a)"/>`).join('')}
-    <rect x="12" y="28" width="36" height="7" rx="2" fill="url(#${id}a)" stroke="#0007" stroke-width=".6"/></svg>`;
-  const sign = document.createElement('span'), label = document.createElement('span');
-  sign.className = 'sign'; sign.textContent = 'ON AIR'; sign.setAttribute('aria-hidden', 'true');
-  label.className = 'label';
-  const words = document.createElement('span');
-  words.className = 'words'; words.append(sign, label);
-  el.append(words);
-  el.addEventListener('click', onclick);
-  el.set = on => { el.classList.toggle('on', on); el.setAttribute('aria-pressed', on); label.textContent = on ? 'Listening. Tap to stop' : 'Sing your lyrics'; };
-  el.set(false);
-  return el;
-}
-
 // Little pictures for sharing: a record, a lyric sheet, or the sheet with the record sliding out from behind it.
 const RECORD = `<g><circle r="17" fill="#1d1917" stroke="#000" stroke-width=".6"/><g fill="none" stroke="#fff" stroke-opacity=".17" stroke-width=".7"><circle r="14.6"/><circle r="12.4"/><circle r="10.2"/></g>
   <path d="M0 0L-7-15.4A17 17 0 0 1 1.5-16.9zM0 0L7 15.4A17 17 0 0 1-1.5 16.9z" fill="#fff" fill-opacity=".2"/><circle r="6.8" fill="#d3541b"/><circle r="6.8" fill="none" stroke="#f6d9a8" stroke-width=".8"/><circle r="1.5" fill="#f7ecd2"/></g>`;

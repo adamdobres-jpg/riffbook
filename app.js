@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import { logo } from './logo.js';
 import { Recording, isWanted, micName, micProblem, micsSeen, openMic, openPlayer, useMic } from './audio.js';
-import { FINISHES, goldRecord, drumArt, key, machine, metronomeArt, shareArt, studioMic } from './tape.js';
+import { FINISHES, goldRecord, drumArt, key, machine, metronomeArt, shareArt } from './tape.js';
 import { Instrument, KEY_SIZES, SOUNDS, keybed, strike } from './keys.js';
 import { ENDING, isSession, news, pack, unpack } from './trade.js';
 import { A4_RANGE, IN_TUNE, SIGNS, TUNINGS, Tuner, tunerFace } from './tuner.js';
@@ -540,8 +540,8 @@ async function exportAll() {
 // on top.
 // Takes are in a menu, under the name of the one that is playing. With no session open, the start page shows.
 
-let active = false, player = null, writer = null, drawDeck = () => {}, drawMeters = () => {}, drawFollow = () => {};
-const TABS = { sessions: 'Sessions', record: 'Record', keys: 'Keys', mix: 'Mix', lyrics: 'Lyrics', tuner: 'Tuner' };
+let active = false, player = null, drawDeck = () => {}, drawMeters = () => {}, drawFollow = () => {};
+const TABS = { sessions: 'Sessions', record: 'Record', keys: 'Keys', mix: 'Mix', lyrics: 'Chart', tuner: 'Tuner' };
 const MIC = 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.2M8.5 21.2h7';
 const TAB_ICONS = {
   // A box of reels.
@@ -551,7 +551,7 @@ const TAB_ICONS = {
   keys: 'M3.5 5h17v14.5h-17zM9.2 13v6.5M14.8 13v6.5M7.4 5h3.4v8H7.4zM13.2 5h3.4v8h-3.4z',
   // Three faders.
   mix: 'M5.5 3.5v17M12 3.5v17M18.5 3.5v17M3 14.5h5v3.4h-5zM9.5 6.2h5v3.4h-5zM16 11.5h5v3.4h-5z',
-  lyrics: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4',
+  lyrics: 'M6 3h9l4 4v14H6zM15 3v4h4M9 11h2M13.5 11h2M9 14h7M9 17.5h5',
   // The tuner's own face: the dial with its needle, and a lamp on each side.
   tuner: 'M4.5 3.5h15a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2M6 10.2a8.6 8.6 0 0 1 12 0M12 15.5L14.6 7.8M6.8 15a1.3 1.3 0 1 0 0 2.6a1.3 1.3 0 1 0 0-2.6M17.2 15a1.3 1.3 0 1 0 0 2.6a1.3 1.3 0 1 0 0-2.6',
 };
@@ -565,8 +565,6 @@ function icon(path) { const el = h('span.icon', { 'aria-hidden': 'true' }); el.i
 
 // Opens a session, with one of its takes threaded. Null goes to the start page.
 function open(songId, takeId, { tab = ['mix', 'tuner', 'keys'].includes(state.tab) ? 'record' : state.tab, step = true } = {}) {
-  writer?.abandon();
-  writer = null;
   endTiming();
   songId = findSong(songId) ? songId : null;
   // The pop-up can be closed again, back to where it was opened from.
@@ -581,7 +579,7 @@ function open(songId, takeId, { tab = ['mix', 'tuner', 'keys'].includes(state.ta
 }
 function showTab(tab) {
   stopPreview();
-  if (tab !== 'lyrics') { writer?.stop(); endTiming(); }
+  if (tab !== 'lyrics') endTiming();
   if (tab !== state.tab) { state.editing = false; scrollTo(0, 0); }
   if (tab !== 'tuner') stopTuner();
   const before = state.tab;
@@ -660,28 +658,94 @@ function transcriber(song, take) {
   showTranscriber();
   return tools;
 }
-// The same from the Lyric Room, where no track is picked: it asks which one, unless only one fits.
-function trackTools(song, take) {
-  const on = take && tracksOf(take);
-  on?.delete(0);
-  if (!on?.size) return null;
-  const all = [...on], from = (button, fits, about, act) => {
-    const named = all.filter(([, c]) => fits.test(channelName(take, c))), only = named.length === 1 ? named[0] : all.length === 1 ? all[0] : null;
-    if (only) return act(only[1]);
-    dropDown(button, all.map(([n, c], i) => [n, channelName(take, c), i ? '' : about]), null, n => act(on.get(n)));
-  };
-  const words = h('button.option', { onclick: () => from(words, SUNG, 'Pick the track with the singing', c => wordsOn(c) ? wordSheet(song, take, c) : transcribe(song, take, c)) }, 'Transcribe vocals');
-  const chords = h('button.option', { onclick: () => from(chords, STRUMMED, 'Pick the guitar or piano', c => chordsOn(song, c) ? wordSheet(song, take, c, true) : hearTrack(song, take, c)) }, 'Smart Chords');
-  return h('div.card.pad.fromtracks', {}, h('b', {}, 'Use what you recorded'), h('p.soft', {}, 'Songreel listens to your singing and writes the words, which light up as the song plays. Then it finds the chords.'), h('div.chips.followtools', {}, words, chords));
+// ---- The chart: what was heard on the tracks, as words with chords above them ----
+
+const chartOf = (song, take) => ({ lyrics: song.lyrics, maybe: song.maybe, rooted: song.rooted, times: take.times });
+// Until there are words, the chords stand on their own, four to a line.
+const onlyChords = (song, channel) => chordsOn(song, channel).reduce((text, c, i) => `${text}[${c.word}]${i % 4 === 3 ? '\n' : '        '}`, '').trimEnd() + '\n';
+const heardAs = (song, channel) => `${channel.heard.sound} ${channel.heard.as}`;
+const heardTracks = take => { const on = tracksOf(take); on.delete(0); return [...on.values()]; };
+const withWords = song => sungRows(song.lyrics).length > 0;
+function putWords(song, take, channel) {
+  const lines = linesOf(wordsIn(channel).flatMap(w => w.word.split(/\s+/).map(word => ({ ...w, word }))));
+  song.lyrics = lines.map(l => l.text).join('\n') + '\n';
+  take.times = lines;
+  take.charted = { words: channel.words.sound };
 }
+const wordsIn = channel => wordsOn(channel).map(w => ({ word: w.word, time: Math.max(0, w.time + (channel.offset || 0)), end: w.end + (channel.offset || 0) }));
+function putChords(song, take, channel) {
+  const { chords, maybe, rooted } = keptChords(song, channel);
+  Object.assign(song, { lyrics: withChords(song, take, channel, chords), maybe, rooted });
+  take.charted = { ...take.charted, chords: heardAs(song, channel) };
+}
+// Fills in whatever has been heard and isn't on the chart yet. Each is only put in once, so that what was taken out stays out. True if something changed.
+function fillChart(song, take) {
+  if (!take || active || tapping || state.editing) return false;
+  const was = song.lyrics, tracks = heardTracks(take), sung = tracks.find(wordsOn), played = tracks.find(c => chordsOn(song, c)), done = take.charted || {};
+  const bare = !was.trim() || played && was === onlyChords(song, played);
+  if (sung && bare && done.words !== sung.words.sound) putWords(song, take, sung);
+  if (played && take.charted?.chords !== heardAs(song, played)) {
+    if (isTimed(song, take) && !hasChords(song)) putChords(song, take, played);
+    else if (!song.lyrics.trim() && done.bare !== heardAs(song, played)) { song.lyrics = onlyChords(song, played); Object.assign(song, { maybe: played.heard.maybe, rooted: played.heard.rooted }); take.charted = { ...take.charted, bare: heardAs(song, played) }; }
+  }
+  if (song.lyrics === was) return false;
+  saveTake(take); saveLyrics(song);
+  return true;
+}
+function showChart(song, take, message, was) {
+  saveTake(take); saveLyrics(song);
+  state.editing = false;
+  showTab('lyrics');
+  if (message) undoBar(message, () => { const { times, ...rest } = was; Object.assign(song, rest); take.times = times; saveTake(take); saveLyrics(song); render(); });
+}
+const READY = 'Your chart is ready. Press play to follow along, or tap a chord to change it.';
+// A track has just been transcribed.
+async function chartWords(song, take, channel) {
+  const was = chartOf(song, take), swap = () => { song.lyrics = ''; putWords(song, take, channel); fillChart(song, take); showChart(song, take, hasChords(song) ? READY : 'Your words are on the chart. Smart Chords adds the chords.', was); };
+  if (!withWords(song)) return swap();
+  const rows = sungRows(song.lyrics), times = matchHeard(rows, wordsIn(channel));
+  const how = await ask('Your chart already has words', { text: times ? `Keep them, and light them up as you sang them? ${times.length} of ${rows.length} lines were found.` : 'They don’t match what was heard on this track.', actions: [times && ['Keep my words', 'keep', 'primary'], ['Use the new ones', 'swap', 'danger']].filter(Boolean) });
+  if (how === 'swap') swap();
+  else if (how) { take.times = times; fillChart(song, take); showChart(song, take, 'Your words now follow your singing.', was); }
+}
+// A track has just been listened to for chords.
+function chartChords(song, take, channel) {
+  const was = chartOf(song, take);
+  if (!withWords(song)) {
+    song.lyrics = onlyChords(song, channel); Object.assign(song, { maybe: channel.heard.maybe, rooted: channel.heard.rooted }); take.charted = { ...take.charted, bare: heardAs(song, channel), chords: undefined };
+    fillChart(song, take);
+    return showChart(song, take, withWords(song) ? READY : 'Your chords are on the chart. Transcribe your vocals to add the words.', was);
+  }
+  if (isTimed(song, take)) {
+    if (hasChords(song)) { showTab('lyrics'); return placeHeard(song, take, channel, keptChords(song, channel)); }
+    putChords(song, take, channel);
+    return showChart(song, take, READY, was);
+  }
+  showChart(song, take);
+  timeFirst(song, take);
+}
+// Typed words have no times yet, so the chords wait for them.
+const timeFirst = (song, take) => ask('Time the words first', { text: 'Songreel needs to know when each line starts, so the chords land above the right one. It takes one listen: tap as each line begins, or sing along.', actions: [['Tap along', 'tap', 'primary'], ...(canListen() ? [['Sing along', 'sing']] : [])] }).then(how => { if (how && player) startTapping(song, take, how === 'sing'); });
+// The same from the chart, where no track is picked: it asks which one, unless only one fits.
+function fromTrack(song, take, kind, label) {
+  const sung = kind === 'words', button = h('button.option', { onclick: () => {
+    const all = [...tracksOf(take)].filter(([n]) => n), named = all.filter(([, c]) => (sung ? SUNG : STRUMMED).test(channelName(take, c))), act = c => sung ? transcribe(song, take, c) : hearTrack(song, take, c);
+    if (!all.length) return toast(sung ? 'Record your singing first.' : 'Record something first. The drums have no chords in them.');
+    const only = named.length === 1 ? named[0] : all.length === 1 ? all[0] : null;
+    if (only) return act(only[1]);
+    dropDown(button, all.map(([n, c], i) => [n, channelName(take, c), i ? '' : sung ? 'Pick the track with the singing' : 'Pick the guitar or piano, without singing if you can']), null, n => act(tracksOf(take).get(n)));
+  } }, label);
+  return button;
+}
+const trackTools = (song, take) => take && heardTracks(take).length ? h('div.card.pad.fromtracks', {}, h('b', {}, 'Make a chart from your recording'), h('p.soft', {}, 'Songreel listens to your singing for the words, and to your guitar or piano for the chords. The chart builds itself.'), h('div.chips.followtools', {}, fromTrack(song, take, 'words', 'Transcribe vocals'), fromTrack(song, take, 'chords', 'Smart Chords')))
+  : h('div.card.pad.fromtracks', {}, h('b', {}, 'Your chart builds itself'), h('p.soft', { style: 'margin-bottom:0' }, 'Record your singing on one track and a guitar or piano on another. Then come back here, and Songreel writes down the words with the chords above them.'));
 async function hearTrack(song, take, channel) {
   const sound = soundId(channel), got = await listenChords(song, take, channel);
   if (!got || soundId(channel) !== sound) return;
   channel.heard = { sound, as: spelled(song), shaky: got.shaky, rooted: got.rooted, maybe: got.maybe, list: got.chords.map((c, i) => ({ word: c.name, time: c.time, end: got.chords[i + 1]?.time ?? channel.duration })) };
   await saveTake(take);
   if (state.song !== song.id || active) return;
-  render();
-  wordSheet(song, take, channel, true);
+  chartChords(song, take, channel);
   if (got.plain) toast('The better chord listener couldn’t be fetched, so these are rougher. Try Listen again when you’re online.');
 }
 // What was heard on a track, ready to go above the words.
@@ -722,8 +786,8 @@ async function transcribe(song, take, channel) {
     if (!findTake(take.id) || soundId(channel) !== sound) return;
     channel.words = { sound, list };
     await saveTake(take);
-    render();
-    wordSheet(song, take, channel);
+    if (state.song !== song.id || active) return;
+    chartWords(song, take, channel);
   } catch (error) {
     console.error(error);
     if (over) return;
@@ -752,20 +816,7 @@ function wordSheet(song, take, channel, chords = false) {
   fix.addEventListener('change', () => change(fix.value));
   fix.addEventListener('keydown', e => { if (e.key === 'Enter') fix.blur(); });
   for (const type of ['touchmove', 'wheel']) strip.addEventListener(type, () => { held = performance.now(); }, { passive: true });
-  const use = e => {
-    if (chords) {
-      e.target.closest('dialog').close();
-      if (isTimed(song, take)) { showTab('lyrics'); return placeHeard(song, take, channel, keptChords(song, channel)); }
-      return ask(song.lyrics.trim() ? 'Time the words first' : 'Words come next', { text: song.lyrics.trim() ? 'The chords are kept. In the Lyric Room, tap Light up the words, so they land above the right ones.' : 'The chords are kept. Sing on another track and tap Transcribe vocals. Then Create lead sheet in the Lyric Room puts the two together.', actions: [] });
-    }
-    const heard = list.map(w => ({ word: w.word, time: Math.max(0, w.time + offset), end: w.end + offset })), dialog = e.target.closest('dialog');
-    const was = { lyrics: song.lyrics, times: take.times }, done = message => { saveTake(take); saveLyrics(song); dialog.close(); state.editing = false; prefs.roomSeen = true; savePrefs(); showTab('lyrics'); undoBar(message, () => { song.lyrics = was.lyrics; take.times = was.times; saveTake(take); saveLyrics(song); render(); }); };
-    const write = () => { const lines = linesOf(heard.flatMap(w => w.word.split(/\s+/).map(word => ({ ...w, word })))); song.lyrics = lines.map(l => l.text).join('\n') + '\n'; take.times = lines; done('Your words are in the Lyric Room, in time with your singing.'); };
-    if (!sungRows(song.lyrics).length) return write();
-    const times = matchHeard(sungRows(song.lyrics), heard);
-    ask('You already have lyrics', { text: times ? `Keep your own words and light them up as you sang them? ${times.length} of ${sungRows(song.lyrics).length} lines were found.` : 'They don’t match what was heard on this track.', actions: [times && ['Keep my words', 'keep', 'primary'], ['Use these instead', 'swap', 'danger']].filter(Boolean) })
-      .then(how => { if (how === 'swap') write(); else if (how) { take.times = times; done('Your lyrics now follow your singing.'); } });
-  };
+  const use = e => { e.target.closest('dialog').close(); if (chords) chartChords(song, take, channel); else chartWords(song, take, channel); };
   const follow = () => {
     frame = requestAnimationFrame(follow);
     if (!player) return;
@@ -776,7 +827,7 @@ function wordSheet(song, take, channel, chords = false) {
     if ((playing || chosen) && performance.now() - held > 2500) { const to = at * SECOND - strip.clientWidth / 2; if (Math.abs(strip.scrollLeft - to) > 1) strip.scrollLeft = to; }
   };
   words();
-  sheet(chords ? 'Chords on this track' : 'Words on this track', () => [h('p.soft', {}, `Play it and watch the ${thing}s. Tap one to fix it.`), strip, h('div.row', {}, play), fixer, h('button.primary.another', { onclick: use }, 'Use in the Lyric Room'),
+  sheet(chords ? 'Chords on this track' : 'Words on this track', () => [h('p.soft', {}, `Play it and watch the ${thing}s. Tap one to fix it.`), strip, h('div.row', {}, play), fixer, h('button.primary.another', { onclick: use }, 'Put on the chart'),
     h('button.accent', { onclick: e => { e.target.closest('dialog').close(); if (chords) hearTrack(song, take, channel); else transcribe(song, take, channel); } }, chords ? 'Listen again' : 'Transcribe again')], () => { cancelAnimationFrame(frame); player?.audio.pause(); });
   follow();
   int16Of(soundId(channel)).then(samples => {
@@ -952,8 +1003,8 @@ function dropDown(button, options, now, pick) {
   const dialog = dropFrom(button, menu);
 }
 function dropFrom(button, menu, onClose) {
-  // The keyboard moves the page when a name is being typed. That isn't a reason to shut.
-  const dialog = h('dialog.dropdown', { onclick: e => { if (e.target === dialog) dialog.close(); } }, menu), shut = () => { if (!dialog.querySelector('input')) dialog.close(); };
+  // The keyboard moves the page when a name is being typed. That isn't a reason to shut, and nor is a page that was still coming to rest.
+  const dialog = h('dialog.dropdown', { onclick: e => { if (e.target === dialog) dialog.close(); } }, menu), at = scrollY, shut = () => { if (Math.abs(scrollY - at) > 24 && !dialog.querySelector('input')) dialog.close(); };
   dialog.addEventListener('close', () => { onClose?.(); dialog.remove(); removeEventListener('scroll', shut); });
   document.body.append(dialog);
   dialog.showModal();
@@ -1247,6 +1298,9 @@ function follower(sheetEl, lyrics, saved, now) {
   const rows = sungRows(lyrics), els = rows.map(r => sheetEl.querySelector(`[data-line="${r.index}"]`));
   // A chord can split a word in two, and both halves light up together.
   const spoken = els.map(el => { let n = -1, fresh = true; return [...el?.querySelectorAll('.word') || []].map(span => { const text = span.lastChild.textContent; if (text.trim() && fresh) n++; fresh = /\s$/.test(text) || (fresh && !text.trim()); return { span, n }; }); });
+  // The chord being played is the last one that was reached. One after the last word waits until that is over.
+  const marks = spoken.map(line => line.flatMap(({ span, n }) => { const chord = span.querySelector('b')?.textContent.trim(); return chord ? [{ span, n, late: !span.lastChild.textContent.trim() }] : []; }));
+  let sounding = null;
   const paint = (row, word) => spoken[row]?.forEach(({ span, n }) => { span.classList.toggle('sung', n >= 0 && n <= word); span.classList.toggle('singing', n >= 0 && n === word); });
   let lit = -1, said = -1, times, words, known;
   return () => {
@@ -1254,12 +1308,28 @@ function follower(sheetEl, lyrics, saved, now) {
     if (mark !== known) { known = mark; times = timesFor(rows, saved); words = wordsFor(rows, saved); }
     const time = now(), at = time === null ? -1 : rowAt(times, time), word = at < 0 ? -1 : words[at].findLastIndex(t => t <= time);
     sheetEl.classList.toggle('following', at >= 0);
+    const chord = at < 0 ? null : marks[at].findLast(c => c.n <= word && (!c.late || time > words[at][Math.max(0, c.n)] + 0.7))?.span ?? (at === lit ? null : sounding);
+    if (chord && chord !== sounding || at < 0) { sounding?.classList.remove('sounding'); (sounding = chord)?.classList.add('sounding'); }
     if (at !== lit || word !== said) { if (at !== lit) paint(lit, -1); paint(at, said = word); }
     if (at === lit) return;
     els[lit]?.classList.remove('now');
     els[lit = at]?.classList.add('now');
     // Someone who is looking elsewhere on the page is left alone for a while.
     if (at >= 0 && performance.now() - touched > 3000) els[at].scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  };
+}
+// The same for chords that stand on their own.
+function chordFollower(sheetEl, times) {
+  const marks = [...sheetEl.querySelectorAll('.word')].filter(w => w.querySelector('b')?.textContent.trim());
+  let lit = -1;
+  return () => {
+    // Once some were added or taken out, nobody knows which is which.
+    if (marks.length !== times.length || !player) return;
+    const at = player.time > 0 || !player.audio.paused ? times.findLastIndex(t => t <= player.time + 0.05) : -1;
+    if (at === lit) return;
+    marks[lit]?.classList.remove('sounding');
+    marks[lit = at]?.classList.add('sounding');
+    if (at >= 0 && performance.now() - touched > 3000) marks[at].scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   };
 }
 // Timing the lines while the recording plays, either by a tap as each one starts, or by singing along and being listened to.
@@ -1269,7 +1339,6 @@ const endTiming = () => { tapping?.sing?.abandon(); tapping = null; };
 const HAND = 0.12;
 function startTapping(song, take, singing = false) {
   const rows = sungRows(song.lyrics);
-  writer?.stop();
   document.querySelector('.toast')?.remove();
   tapping = { take, rows, times: [] };
   player.setLoop(null);
@@ -1405,17 +1474,6 @@ function hearPlainly(samples, sampleRate, key, bass) {
     worker.postMessage({ samples, sampleRate, key, bass, chords: true }, [samples.buffer, ...(bass ? [bass.samples.buffer] : [])]);
   });
 }
-function chordsButton(song, take) {
-  const button = h('button.option', { onclick: () => {
-    if (!take.times?.length || !timesFor(sungRows(song.lyrics), take.times).some(t => t !== null)) return ask('Time the words first', { text: 'Songreel needs to know when each line starts, so the chords land above the right one. It takes one listen: tap as each line begins, or sing along.', actions: [['Tap along', 'tap', 'primary'], ...(canListen() ? [['Sing along', 'sing']] : [])] }).then(how => { if (how && player) startTapping(song, take, how === 'sing'); });
-    const on = tracksOf(take);
-    on.delete(0);
-    if (!on.size) return toast('Record something first. The drums have no chords in them.');
-    if (on.size < 2) return findChords(song, take, [...on.values()][0]);
-    dropDown(button, [...on].map(([n, c]) => [n, channelName(take, c), n === 1 ? 'Pick the guitar or piano, without singing if you can' : '']), null, n => findChords(song, take, on.get(n)));
-  } }, 'Smart Chords');
-  return button;
-}
 // A bass says what the root of each chord is, so if there is a track of it, it is listened to as well.
 const bassTrack = (take, channel) => [...tracksOf(take).values()].find(c => c !== channel && /\bbass\b/i.test(channelName(take, c)));
 // Gives back { chords: [{ time, name }], shaky, maybe, rooted }, timed from where that sound begins, or null after saying what went wrong.
@@ -1430,10 +1488,6 @@ async function listenChords(song, take, channel) {
   if (findSong(song.id) !== song || state.song !== song.id || active) return null;
   const chords = spellChords(found.chords, song);
   return { chords: chords.map(({ time, name }) => ({ time, name })), shaky: found.sure < (found.plain ? 0.74 : 0.85), plain: !!found.plain, maybe: otherNames(chords, spelling(song)), rooted: !!bass };
-}
-async function findChords(song, take, channel) {
-  const got = await listenChords(song, take, channel);
-  if (got) placeHeard(song, take, channel, got);
 }
 const hasChords = song => parseLyrics(song.lyrics).some(l => l.segments?.some(s => s.chord));
 function withChords(song, take, channel, chords) {
@@ -1465,7 +1519,7 @@ function leadSheet(song, take) {
     saveLyrics(song);
     render();
   }
-  sheet('Lead sheet', () => [h('div.leadsheet', {}, h('h3.serif', {}, song.title), facts(song) && h('p.soft', {}, facts(song)), lyricSheet(song.lyrics)),
+  sheet('Share your chart', () => [h('div.leadsheet', {}, h('h3.serif', {}, song.title), facts(song) && h('p.soft', {}, facts(song)), lyricSheet(song.lyrics)),
     !hasChords(song) && h('p.soft', {}, 'No chords yet. Pick your guitar or piano track and tap Smart Chords.'),
     h('button.primary.another', { onclick: () => { try { share(new File([chartPDF(song, { chords: true })], `${fileName(song.title)}.pdf`, { type: 'application/pdf' })); } catch (error) { console.error(error); toast('The PDF couldn’t be made. Try sending it as a message.'); } } }, 'Share as a PDF'),
     h('button.accent', { onclick: () => shareText(song.title, chartText(song, { chords: true })) }, 'Send as a message')]);
@@ -1549,12 +1603,12 @@ function writeAlong(recording, show, trouble) {
 // Puts what was heard to use: as the lyrics if there are none yet, and otherwise as the timings of the ones there are.
 function useHeard(song, take, heard) {
   if (!heard.length) return 'No words were heard this time.';
-  if (!song.lyrics.trim()) {
+  if (!withWords(song)) {
     const lines = linesOf(heard);
     song.lyrics = lines.map(l => l.text).join('\n') + '\n';
     take.times = lines;
     saveLyrics(song);
-    return 'Your words are in the Lyric Room. Check them, then press play.';
+    return 'Your words are on the chart. Check them, then press play.';
   }
   if (take.times?.length) return '';
   const times = matchHeard(sungRows(song.lyrics), heard);
@@ -1571,40 +1625,46 @@ async function nameSession(song) {
 }
 const nameButton = song => UNTITLED.test(song.title) && h('button.accent', { onclick: () => nameSession(song) }, 'Name this session');
 function followTools(song, take) {
-  if (!take || tapping || !sungRows(song.lyrics).length) return null;
-  const timed = timesFor(sungRows(song.lyrics), take.times).filter(t => t !== null).length;
-  return h('div.chips.followtools', {}, h('button.option', { onclick: e => timingWays(song, take, e.currentTarget) }, timed ? 'Time the words again' : 'Light up the words'), chordsButton(song, take), h('button.option', { onclick: () => leadSheet(song, take) }, 'Create lead sheet'));
+  if (tapping) return null;
+  const timed = take && isTimed(song, take), words = withWords(song);
+  return h('div.chips.followtools', {}, h('button.option.shares', { onclick: () => leadSheet(song, take) }, 'Share chart'), take && !words && fromTrack(song, take, 'words', 'Transcribe vocals'),
+    take && (timed || !words ? fromTrack(song, take, 'chords', hasChords(song) ? 'Listen for chords again' : 'Smart Chords') : h('button.option', { onclick: () => timeFirst(song, take) }, 'Smart Chords')),
+    take && words && h('button.option', { onclick: e => timingWays(song, take, e.currentTarget) }, timed ? 'Time the words again' : 'Light up the words'));
 }
 function followSheet(song, take) {
   const rows = sungRows(song.lyrics), times = timesFor(rows, take?.times);
   const el = lyricSheet(song.lyrics, tapping ? {} : { onChord: (index, n, button) => chordMenu(song, index, n, button), unsure: name => !song.rooted && !!song.maybe?.[name]?.length,
     // Tapping a line plays from there.
     onWords: index => { const time = times[rows.findIndex(r => r.index === index)]; if (time != null && player) { touched = 0; player.seek(Math.max(0, time - 0.2)); player.audio.play().catch(() => {}); } } });
-  if (take?.times?.length && !tapping) drawFollow = follower(el, song.lyrics, take.times, () => player && (player.time > 0 || !player.audio.paused) ? player.time : null);
+  el.classList.toggle('bare', !withWords(song));
+  const played = !withWords(song) && take && heardTracks(take).find(c => chordsOn(song, c));
+  if (played) drawFollow = chordFollower(el, chordsOn(song, played).map(c => c.time + (played.offset || 0)));
+  else if (take?.times?.length && !tapping) drawFollow = follower(el, song.lyrics, take.times, () => player && (player.time > 0 || !player.audio.paused) ? player.time : null);
   return el;
 }
-// What the page is for. It opens by itself the first time, and after that from a button at the top of the page.
-function writingRoom() {
-  prefs.roomSeen = true; savePrefs();
+// What the page is for, from a button at the top of it.
+function chartHelp() {
   const step = (title, text) => h('li', {}, h('b', {}, title), h('span.soft', {}, text));
-  sheet('The Lyric Room', () => [h('p', {}, 'Where a recording becomes a song, with the chords above the words.'),
+  sheet('Your chart', () => [h('p', {}, 'Your recording, written down: the words with the chords above them.'),
     h('div.sample', { 'aria-hidden': 'true' }, lyricSheet('[G]Midnight on the [Am7]radio', { unsure: name => name === 'Am7' })),
     h('ol.steps', {},
-      step('Get your words down', 'Record your voice on a track of its own, then tap Transcribe vocals, right here or under the track. Or type them in.'),
-      step('Watch them light up', 'Transcribed words already know when they were sung. For words you typed, tap Light up the words, then tap as each line starts.'),
-      step('Tap Smart Chords', 'It listens to your guitar or piano and puts the chords above your words. Create lead sheet then gives you a page to share.'),
-      step('Tap any chord to change it', 'Hear it, swap it or pick from every kind. An arrow ▾ means it’s a best guess, so see what else it could be.')),
-    h('p.soft', {}, 'Stuck for a word? Tap Edit, then Rhymes. You need a recording for steps 2 and 3. Got a bass part? Name that track Bass, and the chords get more accurate.')]);
+      step('Transcribe your vocals', 'Sing on a track of its own, then tap Transcribe vocals, here or under the track. The words go straight onto the chart.'),
+      step('Tap Smart Chords', 'Songreel listens to your guitar or piano and puts the chords above the words.'),
+      step('Press play', 'The words and chords light up and scroll as the song goes by. Tap a line to play from there.'),
+      step('Fix anything', 'Tap a chord to hear it or swap it. An arrow ▾ means it’s a best guess. Tap Edit to change the words.'),
+      step('Share chart', 'Send it as a PDF or a message.')),
+    h('p.soft', {}, 'Typed the words yourself? Tap Light up the words, then tap as each line starts. Got a bass part? Name that track Bass, and the chords get more accurate.')]);
 }
 // The rhyming words are only fetched once somebody asks for a rhyme.
 let rhymeList = null;
 const rhymes = () => rhymeList ||= fetch('rhymes.txt').then(r => { if (!r.ok) throw new Error(`Rhymes: ${r.status}`); return r.text(); }).then(rhymer).catch(error => { rhymeList = null; throw error; });
 function lyricsPanel(song, take) {
-  if (!prefs.roomSeen) requestAnimationFrame(() => { if (!prefs.roomSeen && state.tab === 'lyrics' && state.song && !active && !tapping && !document.querySelector('dialog[open]')) writingRoom(); });
   if (tapping && tapping.take !== take) endTiming();
   const flip = h('button.accent', { onclick: () => { if (state.editing) saveLyrics(song); state.editing = !state.editing; render(); } }, state.editing ? 'Done' : 'Edit');
-  if (!state.editing) return [!tapping && h('div.row.roomhead', {}, h('b.grow.serif', {}, 'The Lyric Room'), h('button.accent', { onclick: writingRoom }, 'How it works')), h('div.row.loose', {}, songFacts(song), nameButton(song)), song.lyrics.trim() ? [h('div.row.head', {}, h('h2.grow', {}, 'Lyrics'), !tapping && flip), followTools(song, take), followSheet(song, take), tapping ? tapBar() : [h('br'), lyricMic(song)]]
-    : [trackTools(song, take), lyricMic(song), h('div.empty', {}, h('p', {}, 'Or type your words, and drop chords in as you go.'), h('br'), h('button.primary', { onclick: () => { state.editing = true; render(); document.querySelector('textarea.lyrics').focus(); } }, 'Start writing'))]].filter(Boolean);
+  fillChart(song, take);
+  const write = h('button.accent', { onclick: () => { state.editing = true; render(); document.querySelector('textarea.lyrics').focus(); } }, 'Or type the words yourself');
+  if (!state.editing) return [!tapping && h('div.row.roomhead', {}, h('b.grow.serif', {}, 'Your chart'), h('button.accent', { onclick: chartHelp }, 'How it works'), song.lyrics.trim() && flip), h('div.row.loose', {}, songFacts(song), nameButton(song)),
+    ...(song.lyrics.trim() ? [followTools(song, take), followSheet(song, take), tapping && tapBar()] : [trackTools(song, take), write])].filter(Boolean);
   let timer;
   const box = h('textarea.lyrics', { value: song.lyrics, placeholder: '[Verse]\n[Am]Words with [F]chords in brackets', 'aria-label': 'Lyrics', autocapitalize: 'sentences',
     oninput: () => { song.lyrics = box.value; clearTimeout(timer); timer = setTimeout(() => saveLyrics(song), 300); }, onblur: () => saveLyrics(song) });
@@ -1637,45 +1697,7 @@ function lyricsPanel(song, take) {
   }
   box.addEventListener('pointerup', () => { if (rhyming) setTimeout(rhymeWith, 30); });
   fill(...usual);
-  return [h('div.row.head', {}, h('h2', {}, 'Lyrics'), flip), strip, box];
-}
-// Writes down what you sing or say, underneath what is already there.
-function lyricMic(song) {
-  const partial = h('p.partial.serif', { role: 'status' }), box = h('div.air');
-  const mic = studioMic(() => {
-    if (writer) return writer.stop();
-    let count = 0;
-    mic.set(true);
-    partial.textContent = 'Go ahead…';
-    writer = listenForLyrics({
-      onPartial: text => { if (text || count) partial.textContent = text; },
-      onLine: text => {
-        count++;
-        song.lyrics = song.lyrics.replace(/\s*$/, '') + (song.lyrics.trim() ? '\n' : '') + text[0].toUpperCase() + text.slice(1) + '\n';
-        saveLyrics(song);
-        render();
-      },
-      onEnd: problem => {
-        writer = null;
-        mic.set(false);
-        partial.textContent = '';
-        if (problem === 'unavailable') {
-          state.editing = true;
-          render();
-          document.querySelector('textarea.lyrics')?.focus();
-          ask('Use the microphone on your keyboard', { text: 'This browser doesn’t let Songreel write down your singing. Tap the lyrics, then the small microphone on your phone’s keyboard, and sing or speak.', actions: [['OK', true]] });
-        } else if (problem === 'blocked') toast('Songreel isn’t allowed to listen. Allow the microphone and speech recognition for this site in your phone’s Settings.');
-        else if (problem === 'offline') toast('Writing down lyrics needs the internet. Try again when you’re connected.');
-        else if (problem === 'quiet') toast('Didn’t catch that. Try singing a little clearer, or speak the line.');
-        render();
-      },
-    });
-  });
-  // The microphone stays put while lines arrive, so one that is listening is reused.
-  if (writer && lyricMic.live?.song === song) return lyricMic.live.box;
-  box.append(mic, h('p.soft', {}, 'Sing clearly, or just speak. Your browser sends the sound to Apple or Google to be written down.'), partial);
-  lyricMic.live = { song, box };
-  return box;
+  return [h('div.row.head', {}, h('h2', {}, 'Edit the chart'), flip), strip, box];
 }
 async function deleteSong(song) {
   const count = takesIn(song.id).length;
@@ -1693,6 +1715,7 @@ function songSheet(song) {
     const take = findTake(state.take);
     const set = change => { Object.assign(song, change); saveSong(song); draw(); };
     return [h('input.title', { type: 'text', value: song.title, 'aria-label': 'Session name', onchange: e => { song.title = e.target.value.trim() || song.title; saveSong(song); } }),
+      h('p.soft.kept', {}, '✓ Saved on this phone as you go. There’s no save button to remember.'),
       keyPicker(song.key, key => set({ key })),
       stepper('Capo', song.capo, 0, 11, 1, capo => set({ capo }), v => v ? `Fret ${v}` : 'None'),
       song.capo > 0 && song.key && h('p.soft', {}, `Sounds in ${keyName(song.key)}. Play ${keyName(shiftKey(song.key, -song.capo))} shapes.`),
@@ -1715,7 +1738,7 @@ class Player {
     this.audio.preservesPitch = this.audio.webkitPreservesPitch = true;
     this.length = fullLength(take);
     this.load();
-    for (const type of ['play', 'pause', 'seeked', 'ended']) this.audio.addEventListener(type, () => { if (type === 'play') this.live?.context.resume(); else if (type !== 'seeked' && this.stopped) { this.hush(); if (this.leaving) this.shut(); } this.tick(); draw(); if (type === 'ended' && this.loop && this.loop[1] > this.length - 0.3) { this.seek(this.loop[0]); this.audio.play().catch(() => {}); } });
+    for (const type of ['play', 'pause', 'seeked', 'ended']) this.audio.addEventListener(type, () => { if (type !== 'seeked') this.awake(type === 'play'); if (type === 'play') this.live?.context.resume(); else if (type !== 'seeked' && this.stopped) { this.hush(); if (this.leaving) this.shut(); } this.tick(); draw(); if (type === 'ended' && this.loop && this.loop[1] > this.length - 0.3) { this.seek(this.loop[0]); this.audio.play().catch(() => {}); } });
   }
   // Mixes the take again, after a layer changes, and carries on from the same place.
   // Asking again while it is busy makes it start over once, when it is done.
@@ -1773,6 +1796,13 @@ class Player {
     this.draw();
     // After stopping, keep drawing until the needle has fallen.
     if (!this.audio.paused || this.settling?.()) this.frame = requestAnimationFrame(() => this.tick());
+  }
+  // Nobody touches the phone while reading along, and it would go dark.
+  async awake(on) {
+    if (!on) { this.lock?.release().catch(() => {}); this.lock = null; return; }
+    if (state.tab !== 'lyrics' || this.lock || !navigator.wakeLock) return;
+    const lock = await navigator.wakeLock.request('screen').catch(() => null);
+    if (this.audio.paused) lock?.release().catch(() => {}); else this.lock = lock;
   }
   async toggle() {
     if (!this.stopped) { this.swapping = false; return this.audio.pause(); }
@@ -2158,8 +2188,6 @@ async function deepEdit(take) {
   if (active) return;
   active = true;
   player?.audio.pause();
-  writer?.abandon();
-  writer = null;
   endTiming();
   let made = null;
   try {
@@ -2668,8 +2696,6 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
   active = true;
   scrollTo(0, 0);
   player?.audio.pause();
-  writer?.abandon();
-  writer = null;
   endTiming();
   const song = findSong(songId), home = ['record', 'keys'].includes(state.tab) ? state.tab : 'mix';
   // Every other channel plays while one is recorded again.
