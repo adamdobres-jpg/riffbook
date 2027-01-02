@@ -11,7 +11,7 @@ import { rhymer, wordAt } from './rhymes.js';
 import { isBackup, makeBackup, openBackup } from './backup.js';
 import { chordName, KINDS, plainKind, sameNotes, voicing } from './harmony.js';
 import { changeChord, linesOf, matchHeard, moveTimes, placeChords, rowAt, sungRows, takeApart, timesFor, wordsFor } from './follow.js';
-import { loudest, renderEdit, renderHeld } from './edit.js';
+import { loudest, renderEdit } from './edit.js';
 import { CUTS, FLAT, START, applyEffects, cutsFor, graphic, working } from './effects.js';
 import { Live } from './live.js';
 import { cutRounds, easeEnds, punchIn, tidyLoop } from './rounds.js';
@@ -2157,19 +2157,33 @@ function tapeDeck(take, slim) {
     if (loopStart !== null) { c.fillStyle = '#d9660f'; c.fillRect(Math.min(x(loopStart), w - 3), 0, 3, hgt); }
     const long = x(take.duration), outline = { wide: long, middle: hgt / 2, tall: hgt * 0.9, ink: css.color, inks: parts.map(s => [SECTIONS[s.kind][1], x(s.start), x(s.end)]) }, bars = resample(take.peaks, outlineSize(take.peaks, long));
     for (const [from, to, alpha] of [[0, x(time), 1], [x(time), w, time ? 0.5 : 1]]) { c.save(); c.beginPath(); c.rect(from, 0, to - from, hgt); c.clip(); c.globalAlpha = alpha; wave(c, bars, outline); c.restore(); }
+    // A handle on the red line, to show that it can be dragged.
+    const at = Math.min(w - 6, Math.max(6, x(time)));
     c.fillStyle = '#ff5a36';
-    c.fillRect(Math.min(x(time), w - 2), 0, 2, hgt);
+    c.fillRect(at - 1, 0, 2, hgt);
+    c.beginPath(); c.roundRect(at - 5, hgt / 2 - 9, 10, 18, 4); c.fill();
+    c.fillStyle = '#fff'; c.fillRect(at - 2, hgt / 2 - 4, 1, 8); c.fillRect(at + 1, hgt / 2 - 4, 1, 8);
     canvas.setAttribute('aria-valuenow', Math.round(time));
   }
+  // The wave in the slim bar can be taken hold of a little above and below it, with the time shown clear of the finger.
+  const strip = h('div.scrub', {}, canvas), bubble = h('div.scrubtime.nums', { 'aria-hidden': 'true' });
   const timeAt = e => { const box = canvas.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)) * total; };
-  canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); scrub = timeAt(e); draw(); });
-  canvas.addEventListener('pointermove', e => { if (scrub !== null) { scrub = timeAt(e); draw(); } });
-  canvas.addEventListener('pointerup', () => { if (scrub !== null) player.seek(scrub); scrub = null; draw(); });
-  canvas.addEventListener('pointercancel', () => { scrub = null; draw(); });
+  const slide = e => {
+    scrub = timeAt(e);
+    const box = canvas.getBoundingClientRect(), x = Math.min(innerWidth - 44, Math.max(44, box.left + scrub / total * box.width)), above = box.top > 48;
+    bubble.textContent = precise(scrub);
+    bubble.style.cssText = `left:${x}px;top:${above ? box.top - 50 : box.bottom + 34}px`;
+    draw();
+  };
+  const letGo = seek => { if (scrub !== null && seek) player.seek(scrub); scrub = null; bubble.remove(); strip.classList.remove('held'); draw(); };
+  strip.addEventListener('pointerdown', e => { if (off || scrub !== null) return; e.preventDefault(); strip.setPointerCapture(e.pointerId); strip.classList.add('held'); document.body.append(bubble); slide(e); });
+  strip.addEventListener('pointermove', e => { if (scrub !== null && strip.hasPointerCapture(e.pointerId)) slide(e); });
+  strip.addEventListener('pointerup', e => { if (strip.hasPointerCapture(e.pointerId)) letGo(true); });
+  for (const type of ['pointercancel', 'lostpointercapture']) strip.addEventListener(type, () => { if (scrub !== null) letGo(false); });
   canvas.addEventListener('keydown', e => { const by = { ArrowRight: 5, ArrowLeft: -5 }[e.key]; if (by) player.seek(player.time + by); });
   drawDeck = draw;
   if (!take && !slim) wakeUp(spools);
-  if (slim) return { slim: h('div.slim', {}, take && key('start', 'To the start', { onclick: () => { player.toStart(); draw(); } }), play, take && loopButton, take ? h('div.grow', {}, canvas, h('div.row.soft.nums', {}, words, now)) : h('span.grow.soft', {}, 'No take on the machine'), rec) };
+  if (slim) return { slim: h('div.slim', {}, take && key('start', 'To the start', { onclick: () => { player.toStart(); draw(); } }), play, take && loopButton, take ? h('div.grow', {}, strip, h('div.row.soft.nums', {}, words, now)) : h('span.grow.soft', {}, 'No take on the machine'), rec) };
   const pinned = pinnedDeck(h('div.deck', {}, rec, rewind, play, stop, loopButton), () => take ? now.textContent || '0:00.0' : ''), scroller = trackScroller(lanes.el);
   deckStrip = pinned.strip;
   onScroll = () => { if (!pinned.home.isConnected || !pinned.strip.isConnected) return; pinned.follow(); scroller.show(); };
@@ -2352,10 +2366,10 @@ async function trackEdit(take, channel) {
     if (!samples.length) throw new Error('This track has no sound');
     document.querySelector('.toast')?.remove();
     app.inert = true;
-    openStudio({ take: { title: name, sampleRate: rate, marks: [] }, samples, sections: SECTIONS, single: true, ui: { h, fit, ask, icon },
+    openStudio({ take: { title: name, sampleRate: rate, marks: [] }, samples, sections: SECTIONS, single: true, ui: { h, fit, ask, icon }, auto: { on: prefs.autoFade !== false, keep: on => { prefs.autoFade = on; savePrefs(); } },
       save: async (edit, how) => {
         if (how === 'marks') return true;
-        const sound = how === 'hold' ? renderHeld(samples, rate, edit) : renderEdit(samples, rate, edit), id = crypto.randomUUID(), before = { ...channel }, all = channelTakes(channel);
+        const sound = renderEdit(samples, rate, edit), id = crypto.randomUUID(), before = { ...channel }, all = channelTakes(channel);
         try {
           channel.others = [...(channel.others || []), { ...soundOf(channel), id, number: Math.max(...all.map(t => t.number)) + 1, made: Date.now(), duration: sound.length / rate, peaks: peaksOf(sound, rate) }];
           chooseTake(take, channel, id);
@@ -2384,22 +2398,22 @@ async function deepEdit(take) {
     if (!samples.length) throw new Error('This take has no sound');
     document.querySelector('.toast')?.remove();
     app.inert = true;
-    openStudio({ take, samples, sections: SECTIONS, ui: { h, fit, ask, icon },
+    openStudio({ take, samples, sections: SECTIONS, ui: { h, fit, ask, icon }, auto: { on: prefs.autoFade !== false, keep: on => { prefs.autoFade = on; savePrefs(); } },
       save: async (edit, how) => {
         try {
-          if (how === 'marks') { await db.put('takes', { ...take, marks: edit.marks }); take.marks = edit.marks; } else made = await saveEdit(take, edit, how === 'replace');
+          if (how === 'marks') { await db.put('takes', { ...take, marks: edit.marks }); take.marks = edit.marks; } else made = await saveEdit(take, edit);
           return true;
         } catch (error) { failed(error); return false; }
       },
       close: () => {
         active = false;
         app.inert = false;
-        if (made) { open(made.songId, made.id); toast(`Saved as “${made.title}”.`); } else render();
+        if (made) { open(made.songId, made.id); toast(`Saved as “${made.title}”. The original is kept too.`); } else render();
       } });
   } catch (error) { console.error(error); active = false; app.inert = false; toast('This take couldn’t be opened for editing.'); }
 }
-// An edit is always stored as a new take, and the old one goes in the same step, so nothing can be lost halfway.
-async function saveEdit(take, edit, replace) {
+// An edit is always stored as a new take, and the old one is kept.
+async function saveEdit(take, edit) {
   const sounds = [];
   const cut = async (sound, how = edit) => {
     const samples = renderEdit(await int16Of(sound.id), sound.sampleRate, how, sound.offset || 0), id = crypto.randomUUID();
@@ -2407,7 +2421,7 @@ async function saveEdit(take, edit, replace) {
     return { ...sound, id, offset: 0, duration: samples.length / sound.sampleRate, peaks: peaksOf(samples, sound.sampleRate) };
   };
   // A take that is not in use may run on past the end of the song. Unless the end was cut, it keeps all of itself.
-  const last = edit.clips.at(-1), whole = last.to > fullLength(take) - 0.05;
+  const last = edit.clips.at(-1), whole = !last.silent && last.to > fullLength(take) - 0.05;
   const others = async channel => {
     const made = [];
     for (const o of channel.others || []) made.push(await cut(o, whole ? { ...edit, clips: edit.clips.with(-1, { ...last, to: Math.max(last.to, (o.offset || 0) + o.duration) }) } : edit));
@@ -2417,11 +2431,11 @@ async function saveEdit(take, edit, replace) {
   const base = sounds[0], layers = [];
   for (const layer of layersOf(take)) layers.push({ ...layer, ...await cut(soundOf(layer)), others: await others(layer) });
   let title = take.title;
-  for (let n = 1; !replace && takesIn(take.songId).some(t => t.title === title); n++) title = `${take.title} edit${n > 1 ? ` ${n}` : ''}`;
+  for (let n = 1; takesIn(take.songId).some(t => t.title === title); n++) title = `${take.title} edit${n > 1 ? ` ${n}` : ''}`;
   const peaks = [...loudest(base.samples, Math.floor(take.sampleRate / 20))], duration = base.samples.length / take.sampleRate;
-  const made = { ...take, id: base.id, sound: undefined, offset: 0, others: await others(take), title, layers, duration, marks: edit.marks, times: moveTimes(take.times, edit), peaks: resample(peaks, Math.min(400, peaks.length)), ...(replace ? {} : { created: Date.now(), favorite: false }) };
-  await db.storeEdit(made, sounds, replace && [take.id, ...soundsOf(take)]);
-  state.takes = [...state.takes.filter(t => !replace || t !== take), made];
+  const made = { ...take, id: base.id, sound: undefined, offset: 0, others: await others(take), title, layers, duration, marks: edit.marks, times: moveTimes(take.times, edit), peaks: resample(peaks, Math.min(400, peaks.length)), created: Date.now(), favorite: false };
+  await db.storeEdit(made, sounds);
+  state.takes = [...state.takes, made];
   return made;
 }
 

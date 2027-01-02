@@ -1,4 +1,4 @@
-import { SHORTEST, canHold, clipAt, cutAt, fadeAt, lengthOf, longestFade, loudest, moveClip, placed, rejoin, removeClip, renderEdit, repeatClip, setFade, setMark, soundChanged, startEdit, trimClip, unbroken } from './edit.js';
+import { SHORTEST, autoFade, autoFades, clipAt, cutAt, fadeAt, fillGap, isolate, lengthOf, longestFade, loudest, moveClip, placed, rejoin, renderEdit, repeatClip, setFade, setMark, snap, soundChanged, startEdit, takeOut, trimClip, trimInPlace, unbroken } from './edit.js';
 import { wavHeader } from './music.js';
 
 const RULER = 28, FLAGS = 38, JOINS = 36, CLOSEST = 800; // CLOSEST: pixels per second when zoomed right in.
@@ -8,12 +8,13 @@ const PATHS = {
 };
 const stamp = s => { const n = Math.round(Math.max(0, s) * 100); return `${Math.floor(n / 6000)}:${String(Math.floor(n / 100) % 60).padStart(2, '0')}.${String(n % 100).padStart(2, '0')}`; };
 
-// The deep edit window. samples is the whole take, mixed. single: it is one track of several, so it has no markers, and may
-// be kept in time with the others. save(edit, how) resolves to true once it is safely stored.
-export function openStudio({ take, samples, sections, single, ui: { h, fit, ask, icon }, save, close }) {
+// The deep edit window. samples is the whole take, mixed. single: it is one track of several, so it has no markers, and
+// trimming it leaves gaps to keep it in time with the others. auto: { on, keep(on) } is whether crossfades choose their own
+// length. save(edit, how) resolves to true once it is safely stored.
+export function openStudio({ take, samples, sections, single, ui: { h, fit, ask, icon }, auto, save, close }) {
   const rate = take.sampleRate, total = samples.length / rate, fine = loudest(samples, 64), coarse = loudest(fine.map(v => v * 32768), 16);
   const top = Math.max(0.05, coarse.reduce((a, b) => Math.max(a, b), 0));
-  let edit = startEdit(total, take.marks), past = [], future = [], picked = { clip: 0 }, adding = false;
+  let edit = startEdit(total, take.marks), past = [], future = [], picked = { clip: 0 }, adding = false, selecting = false, range = null, asking = false;
   let zoom = 0, left = 0, head = 0, drag = null, dirty = true, frame = 0, busy = false, sounding = null, url = null;
   const audio = new Audio(), touches = new Map();
   audio.preload = 'auto';
@@ -29,17 +30,39 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
     if (picked.clip >= edit.clips.length) picked = { clip: edit.clips.length - 1 };
     if (picked.join > edit.clips.length) picked = {};
     if (picked.mark && !edit.marks.some(m => m.id === picked.mark)) picked = {};
+    range = null;
     dirty = true;
   }
+  const faded = next => auto.on ? autoFades(samples, rate, next) : next;
   function change(next, pick) {
     if (!next || next === edit) return;
+    next = faded(next);
     past.push(edit);
     future = [];
     if (pick) picked = pick;
     show(next);
     tools();
   }
-  const step = (from, to) => { if (!from.length) return; to.push(edit); show(from.pop()); tools(); };
+  // Takes out what is selected, or else the piece that is picked, once it is known what to do with the space.
+  async function takeAway() {
+    if (asking || busy || !range && (picked.clip === undefined || edit.clips[picked.clip].silent)) return;
+    const was = edit, part = range ? isolate(edit, range.from, range.to) : { edit, first: picked.clip, last: picked.clip + 1 };
+    if (!part) return;
+    audio.pause();
+    const over = ['Slide it over', 'over'], gap = ['Leave a gap', 'gap'], all = part.last - part.first === part.edit.clips.length;
+    const order = all ? [gap] : single ? [gap, over] : [over, gap];
+    asking = true;
+    const how = await ask(range ? 'Delete this part?' : 'Delete this piece?', { text: all ? 'This is everything, so it will be silent.' : single ? 'Slide what comes after over to close the space, or leave a silent gap. A gap keeps this track in time with the others.' : 'Slide what comes after over to close the space, or leave a silent gap there.',
+      actions: order.map(([label, value], i) => [label, value, i ? 'accent' : 'primary']) });
+    asking = false;
+    if (!how || edit !== was || !screen.isConnected) return;
+    const at = placed(part.edit)[part.first].start;
+    selecting = false;
+    change(takeOut(part.edit, part.first, part.last, how === 'gap'), how === 'gap' ? { clip: part.first } : part.first ? { join: part.first } : { clip: 0 });
+    if (how === 'over' && picked.join >= edit.clips.length) { picked = { clip: edit.clips.length - 1 }; tools(); }
+    seek(at);
+  }
+  const step = (from, to) => { if (!from.length) return; to.push(edit); show(from.pop()); if (picked.join !== undefined) picked = { clip: clipAt(edit, head) }; tools(); };
 
   // ---- Listening ----
   // The sound is made only when it is asked for. A media element plays even when the phone is switched to silent.
@@ -50,7 +73,9 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
     if (!audio.paused) audio.currentTime = head;
     dirty = true;
   }
-  function play(from = head) {
+  let until = null; // Where to stop, when only a part is being heard.
+  function play(from = head, to = null) {
+    until = to;
     if (sounding !== edit) {
       const out = renderEdit(samples, rate, edit);
       URL.revokeObjectURL(url);
@@ -62,7 +87,7 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
     audio.play().catch(console.error);
   }
   audio.addEventListener('loadedmetadata', () => { if (Math.abs(audio.currentTime - head) > 0.05) audio.currentTime = head; });
-  audio.addEventListener('pause', () => { head = Math.min(audio.currentTime, length()); });
+  audio.addEventListener('pause', () => { until = null; head = Math.min(audio.currentTime, length()); });
   for (const type of ['play', 'pause']) audio.addEventListener(type, () => { playing(); dirty = true; });
   const toggle = () => { if (audio.paused) play(); else audio.pause(); };
 
@@ -100,21 +125,31 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
       button('Earlier', () => nudge(mark, -0.05)), button('Later', () => nudge(mark, 0.05)),
       button('Hear it', () => play(mark.time)), mark.kind !== 'keeper' && button('Pick up section', () => pickUp(mark)),
       button('Remove marker', () => change({ ...edit, marks: edit.marks.filter(m => m !== mark) }, {}), { className: 'tool bad' })];
-    else if (picked.join !== undefined) row = fadeTools(picked.join);
+    else if (selecting) row = [button('Select', stopSelecting, { 'aria-pressed': 'true' }),
+      ...range ? [button('Delete', takeAway, { className: 'tool bad' }), button('Hear it', () => play(range.from, range.to)),
+        button('Cut around it', () => { const part = isolate(edit, range.from, range.to); selecting = false; if (!part) return tools(); if (part.edit === edit) { picked = { clip: part.first }; range = null; dirty = true; return tools(); } change(part.edit, { clip: part.first }); })]
+        : [h('span.say', {}, 'Drag across the part you want. Two fingers zoom and move.')]];
+    else if (picked.join !== undefined) row = [fadeTools(picked.join), selectKey()];
     else {
-      const i = picked.clip, only = edit.clips.length < 2, none = i === undefined;
+      const i = picked.clip, only = edit.clips.length < 2, none = i === undefined, silent = edit.clips[i]?.silent;
       row = [button('Cut here', () => {
         const next = cutAt(edit, now());
         if (next) change(next, { clip: clipAt(next, now() + SHORTEST / 2) });
-      }, { className: 'tool main' }),
+      }, { className: 'tool main' }), selectKey(),
+      silent && button('Close this gap', () => change(takeOut(edit, i, i + 1, false), { clip: Math.max(0, i - 1) }), { disabled: only }),
+      silent && button('Bring the sound back', () => change(fillGap(edit, i), { clip: i })),
+      !silent && button('Delete piece', takeAway, { disabled: none, className: 'tool bad' }),
       !single && button('+ Marker', () => { adding = true; tools(); }),
-      button('Delete piece', () => change(removeClip(edit, i), {}), { disabled: none || only, className: 'tool bad' }),
       button('Repeat', () => change(repeatClip(edit, i), { clip: i + 1 }), { disabled: none }),
       button('Move back', () => change(moveClip(edit, i, -1), { clip: i - 1 }), { disabled: none || i === 0 }),
-      button('Move ahead', () => change(moveClip(edit, i, 1), { clip: i + 1 }), { disabled: none || i === edit.clips.length - 1 })];
+      button('Move ahead', () => change(moveClip(edit, i, 1), { clip: i + 1 }), { disabled: none || i === edit.clips.length - 1 }), autoKey()];
     }
     bar.replaceChildren(...row.flat().filter(Boolean));
   }
+  const selectKey = () => button('Select', () => { selecting = true; range = null; dirty = true; tools(); }, { 'aria-pressed': 'false' });
+  function stopSelecting() { selecting = false; range = null; dirty = true; tools(); }
+  // While this is on, each new cut gets a crossfade of a length that suits the sound. Turning it on does the ones already there.
+  const autoKey = () => button('Auto crossfade', () => { auto.on = !auto.on; auto.keep(auto.on); const next = faded(edit); if (JSON.stringify(next) !== JSON.stringify(edit)) change(next); else tools(); }, { 'aria-pressed': String(auto.on) });
   const nudge = (mark, by) => change(setMark(edit, mark.id, { time: Math.min(length() - SHORTEST, Math.max(0, mark.time + by)) }));
   // Cuts at both ends of a section, so that a whole chorus can be moved or repeated.
   function pickUp(mark) {
@@ -127,14 +162,16 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
   }
   function fadeTools(i) {
     const at = placed(edit)[i]?.start ?? length(), hear = button('Hear it', () => play(at - 2));
+    if (unbroken(edit, i) && edit.clips[i].silent) return [h('span.say', {}, 'It is silent on both sides of this cut.')];
+    if (edit.clips[i === 0 ? 0 : i - 1].silent && (i === 0 || i === edit.clips.length)) return [h('span.say', {}, 'It is silent here.')];
     if (unbroken(edit, i)) return [h('span.say', {}, 'The sound runs straight through this cut, so it needs no crossfade.'), button('Undo this cut', () => change(rejoin(edit, i), { clip: i - 1 }))];
-    const name = i === 0 ? 'Fade in' : i === edit.clips.length ? 'Fade out' : 'Crossfade', most = Math.min(4, longestFade(edit, i));
+    const inner = i > 0 && i < edit.clips.length, name = i === 0 || edit.clips[i - 1].silent ? 'Fade in' : i === edit.clips.length || edit.clips[i].silent ? 'Fade out' : 'Crossfade', most = Math.min(4, longestFade(edit, i));
     const text = v => v < 0.005 ? 'None' : `${v.toFixed(2)} s`, says = h('span.nums.amount', {}, text(fadeAt(edit, i)));
     let before = null;
     // Squared, so that short fades have most of the slider.
     return [h('label.say.fade', {}, name, h('input.fader', { type: 'range', min: 0, max: 1, step: 0.005, value: Math.sqrt(fadeAt(edit, i) / most),
       oninput: e => { before ??= edit; const v = e.target.value ** 2 * most; show(setFade(edit, i, v)); says.textContent = text(v); },
-      onchange: () => { if (before) { past.push(before); future = []; before = null; tools(); } } }), says), hear];
+      onchange: () => { if (before) { past.push(before); future = []; before = null; tools(); } } }), says), inner && button('Auto', () => { const next = setFade(edit, i, autoFade(samples, rate, edit, i)); next.clips[i].auto = true; change(next); }, { 'aria-pressed': String(!!edit.clips[i].auto) }), hear];
   }
 
   // ---- Drawing ----
@@ -162,7 +199,7 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
   };
   function wave(c, clips, marks, place, scale, w, middle, tall) {
     let m = -1;
-    for (const clip of clips) for (let px = Math.max(0, Math.floor(place(clip.start))), end = Math.min(w, place(clip.end)); px < end; px++) {
+    for (const clip of clips) if (!clip.silent) for (let px = Math.max(0, Math.floor(place(clip.start))), end = Math.min(w, place(clip.end)); px < end; px++) {
       const t = clip.from + Math.max(0, px - place(clip.start)) / scale, high = Math.max(2, loudness(t, t + 1 / scale) * tall), out = t - clip.from + clip.start;
       while (marks[m + 1] && marks[m + 1].time <= out) m++;
       c.fillStyle = marks[m] ? sections[marks[m].kind][1] : '#f5aa42';
@@ -180,7 +217,11 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
       c.fillStyle = i === picked.clip ? '#4a3a2b' : '#2c231b';
       c.beginPath();
       c.roundRect(x(clip.start) + 1, a + 2, Math.max(1, x(clip.end) - x(clip.start) - 2), b - a - 4, 6);
-      c.fill();
+      if (!clip.silent) return c.fill();
+      // A gap is an empty, dashed box.
+      c.strokeStyle = i === picked.clip ? '#ffc66b' : '#6b5844'; c.lineWidth = 1.5; c.setLineDash([6, 5]); c.stroke(); c.setLineDash([]);
+      const l = Math.max(0, x(clip.start)), r = Math.min(w, x(clip.end));
+      if (r - l > 54) { c.font = '600 14px Jost, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#a8977b'; c.fillText('Gap', (l + r) / 2, middle); }
     });
     wave(c, clips, marks, x, zoom, w, middle, (b - a) * 0.86);
     // Time along the top.
@@ -196,11 +237,12 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
       const at = x(clips[i]?.start ?? end), f = fadeAt(edit, i) * zoom, on = picked.join === i;
       if (at < -f - 30 || at > w + f + 30) continue;
       if (f > 3) {
-        const [l, r] = i === 0 ? [at, at + f] : i === clips.length ? [at - f, at] : [at - f / 2, at + f / 2];
+        const rises = i < clips.length && !clips[i].silent, falls = i > 0 && !clips[i - 1].silent;
+        const [l, r] = !falls ? [at, at + f] : !rises ? [at - f, at] : [at - f / 2, at + f / 2];
         c.fillStyle = '#ffc66b26'; c.fillRect(l, a + 2, r - l, b - a - 4);
         c.strokeStyle = '#ffc66b'; c.lineWidth = 2; c.beginPath();
-        if (i > 0) { c.moveTo(l, a + 4); c.quadraticCurveTo((l + r) / 2, a + 4, r, b - 4); }
-        if (i < clips.length) { c.moveTo(l, b - 4); c.quadraticCurveTo((l + r) / 2, a + 4, r, a + 4); }
+        if (falls) { c.moveTo(l, a + 4); c.quadraticCurveTo((l + r) / 2, a + 4, r, b - 4); }
+        if (rises) { c.moveTo(l, b - 4); c.quadraticCurveTo((l + r) / 2, a + 4, r, a + 4); }
         c.stroke();
       }
       const px = joinX(i), y = b + JOINS / 2 + 1;
@@ -211,10 +253,17 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
       c.stroke();
     }
     // Handles on the piece that is picked.
-    const chosen = clips[picked.clip];
+    const chosen = trimmable() && clips[picked.clip];
     if (chosen) for (const [at, way] of [[x(chosen.start), 1], [x(chosen.end), -1]]) {
       c.fillStyle = '#ffc66b'; c.beginPath(); c.roundRect(way > 0 ? at : at - 12, a + 2, 12, b - a - 4, 5); c.fill();
       c.fillStyle = '#2a1608'; c.fillRect(at + way * 6 - 1, middle - 12, 2, 24);
+    }
+    // What is selected, with a grip at each end.
+    if (range) {
+      const l = x(range.from), r = x(range.to);
+      c.fillStyle = '#8fd3ff3d'; c.fillRect(l, a, r - l, b - a);
+      c.fillStyle = '#8fd3ff';
+      for (const at of [l, r]) { c.fillRect(at - 1, a, 2, b - a); c.beginPath(); c.arc(at, b - 12, 9, 0, 7); c.fill(); }
     }
     // Section flags.
     c.font = '600 14px Jost, sans-serif';
@@ -231,6 +280,7 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
     // The playhead, with a grip in the ruler.
     c.fillStyle = '#ff5a45'; c.fillRect(x(t) - 1, 0, 2, b);
     c.beginPath(); c.moveTo(x(t) - 9, 4); c.lineTo(x(t) + 9, 4); c.lineTo(x(t) + 9, 14); c.lineTo(x(t), 24); c.lineTo(x(t) - 9, 14); c.fill();
+    if (drag?.kind === 'select' && range) label(c, w, drag.to, a + 20);
     if (drag?.kind === 'mark') label(c, w, edit.marks.find(m => m.id === drag.id)?.time ?? 0, a + 20);
 
     const [o, ow, oh] = fit(map), scale = ow / end;
@@ -255,6 +305,7 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
     frame = requestAnimationFrame(loop);
     if (drag?.near) { left += drag.near * 9 / zoom; settleView(); move(drag.at); }
     if (!audio.paused) {
+      if (until !== null && audio.currentTime >= until) audio.pause();
       if (!drag && !touches.size && (x(now()) > wide() * 0.9 || x(now()) < 0)) { left = now() - wide() * 0.1 / zoom; settleView(); }
       dirty = true;
     }
@@ -265,9 +316,16 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
 
   const spot = e => { const box = canvas.getBoundingClientRect(); return [e.clientX - box.left, e.clientY - box.top]; };
   const nearest = (list, reach) => list.filter(([far]) => far <= reach).sort((p, q) => p[0] - q[0])[0]?.[1];
+  // A gap in one track of several is set by the sound beside it, so that the rest stays in time.
+  const trimmable = () => !selecting && !(single && edit.clips[picked.clip]?.silent);
   function grab([px, y], reach) {
     if (y < RULER) return { kind: 'head' };
     const high = canvas.clientHeight;
+    if (selecting) {
+      const end = range && nearest([[Math.abs(px - x(range.from)), 'from'], [Math.abs(px - x(range.to)), 'to']], reach);
+      // Taking hold of one end keeps the other where it is.
+      return end ? { kind: 'select', hold: range[end === 'from' ? 'to' : 'from'], off: range[end] - timeAt(px) } : { kind: 'select', hold: timeAt(px), off: 0 };
+    }
     if (y < RULER + FLAGS + 4) {
       const id = nearest(edit.marks.map(m => { const d = px - x(m.time); return [d < 0 ? -d : Math.max(0, d - 44) + d / 1000, m.id]; }), reach);
       if (id) return { kind: 'mark', id, off: edit.marks.find(m => m.id === id).time - timeAt(px) };
@@ -277,7 +335,7 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
       if (join !== undefined) return { kind: 'join', join };
     }
     const clip = placed(edit)[picked.clip];
-    if (clip && y > RULER + FLAGS && y < high - JOINS) {
+    if (clip && trimmable() && y > RULER + FLAGS && y < high - JOINS) {
       const end = nearest([[Math.abs(px - x(clip.start) - 6), 'from'], [Math.abs(px - x(clip.end) + 6), 'to']], reach);
       if (end) return { kind: 'trim', i: picked.clip, end, was: clip[end] };
     }
@@ -287,18 +345,34 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
     const d = drag;
     if (d.kind === 'head') seek(timeAt(px));
     else if (d.kind === 'view') { left = d.left - (px - d.px) / zoom; settleView(); }
+    else if (d.kind === 'select') {
+      const inside = t => Math.min(length(), Math.max(0, t)), hold = inside(d.hold);
+      d.to = inside(timeAt(px) + d.off);
+      range = { from: Math.min(hold, d.to), to: Math.max(hold, d.to) };
+    }
     else if (d.kind === 'mark') {
       const to = timeAt(px) + d.off, cut = placed(edit).map(c => c.start).find(s => Math.abs(s - to) * zoom < 7);
       show(setMark(d.before, d.id, { time: Math.min(length() - SHORTEST, Math.max(0, cut ?? to)) }));
     } else if (d.kind === 'trim') {
-      show(trimClip(d.before, d.i, d.end, d.was + (px - d.px) / zoom, total));
+      const to = d.was + (px - d.px) / zoom;
+      if (single) {
+        const inner = d.before.clips.length;
+        show(trimInPlace(d.before, d.i, d.end, to));
+        // The piece in hand stays picked when a gap before it comes or goes.
+        if (d.end === 'from') picked = { clip: d.i + edit.clips.length - inner };
+        dirty = true;
+        return;
+      }
+      show(trimClip(d.before, d.i, d.end, to, total));
       // Pulling the front of a piece slides what comes before it, so the handle stays under the finger.
       if (d.end === 'from') left = d.left - (edit.clips[d.i].from - d.was);
     }
     dirty = true;
   }
   function drop() {
-    if (drag?.before && drag.before !== edit) { past.push(drag.before); future = []; }
+    if (drag?.before && drag.before !== edit) { past.push(drag.before); future = []; if (drag.kind === 'trim') show(faded(edit)); }
+    // An end beside a cut goes to the cut, and what is shown is exactly what will be taken out.
+    if (range && ['select', 'pinch'].includes(drag?.kind)) { range = { from: snap(edit, range.from), to: snap(edit, range.to) }; if (range.to - range.from < SHORTEST) range = null; }
     drag = null;
     settleView();
     tools();
@@ -312,11 +386,12 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
     touches.set(e.pointerId, at);
     if (touches.size === 2) {
       if (drag?.before) { show(drag.before); drag.before = null; }
+      if (drag?.kind === 'select') range = drag.old;
       const { px, apart } = pinch();
       drag = { kind: 'pinch', apart, zoom, held: timeAt(px) };
       return;
     }
-    drag = { ...grab(at, e.pointerType === 'mouse' ? 10 : 20), px: at[0], y: at[1], left };
+    drag = { ...grab(at, e.pointerType === 'mouse' ? 10 : 20), px: at[0], y: at[1], left, old: range };
     if (drag.kind === 'head') { drag.moved = true; seek(timeAt(at[0])); }
     if (drag.kind === 'mark') { picked = { mark: drag.id }; adding = false; tools(); dirty = true; }
   });
@@ -340,7 +415,7 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
       else if (drag.kind === 'join') drag.kind = 'view';
     }
     drag.at = at;
-    drag.near = ['head', 'mark'].includes(drag.kind) ? (at[0] < 28 ? -1 : at[0] > wide() - 28 ? 1 : 0) : 0;
+    drag.near = ['head', 'mark', 'select'].includes(drag.kind) ? (at[0] < 28 ? -1 : at[0] > wide() - 28 ? 1 : 0) : 0;
     move(at);
   });
   const lifted = (e, tapped) => {
@@ -348,7 +423,8 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
     // After a pinch, wait for both fingers rather than jumping to the one that is left.
     if (drag?.kind === 'pinch') { if (!touches.size) drop(); return; }
     if (tapped && drag && !drag.moved) {
-      if (drag.kind === 'join') { picked = { join: drag.join }; adding = false; }
+      if (drag.kind === 'select') { range = null; seek(timeAt(drag.px)); }
+      else if (drag.kind === 'join') { picked = { join: drag.join }; adding = false; }
       else if (drag.kind !== 'mark') { const t = Math.min(length(), Math.max(0, timeAt(drag.px))); picked = { clip: clipAt(edit, t) }; seek(t); }
     }
     drop();
@@ -375,6 +451,8 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
     else if (e.key === ' ' && !e.target.closest('button')) toggle();
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') seek(now() + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 0.1));
     else if (e.key === 'c') { const next = cutAt(edit, now()); if (next) change(next, { clip: clipAt(next, now() + SHORTEST / 2) }); }
+    else if (e.key === 'Delete' || e.key === 'Backspace') takeAway();
+    else if (e.key === 'Escape' && selecting) stopSelecting();
     else return;
     e.preventDefault();
   });
@@ -400,8 +478,8 @@ export function openStudio({ take, samples, sections, single, ui: { h, fit, ask,
     if (busy) return;
     audio.pause();
     if (!changed()) return shut();
-    const how = !soundChanged(edit, total) ? 'marks' : single ? !canHold(edit) ? 'new' : await ask('Keep this track in time?', { text: 'Silence where you cut keeps the rest lined up with the other tracks.', actions: [['Leave silence', 'hold', 'primary'], ['Close the gaps', 'new']] }) : await ask('Save this edit', { text: 'A new take keeps the original as well.', actions: [['Save as a new take', 'new', 'primary'], ['Replace the original', 'replace', 'danger']] });
-    if (!how || busy || !screen.isConnected) return;
+    // What was there before is always kept, so there is nothing to ask.
+    const how = soundChanged(edit, total) ? 'new' : 'marks';
     busy = true;
     screen.classList.add('saving');
     // Lets the screen show that it is working before the heavy part begins.
