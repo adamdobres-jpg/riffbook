@@ -1,5 +1,5 @@
-// Lyrics that keep up with a recording. Timings belong to a take, as [{ text, time }], one for each line that is sung, so that
-// they still fit after the words around them are changed. No browser APIs, so Node can test it.
+// Lyrics that keep up with a recording. Timings belong to a take, as [{ text, time, words }], one for each line that is sung, so that
+// they still fit after the words around them are changed. words is there when the singing was heard: when each word starts, or null where it was missed. No browser APIs, so Node can test it.
 import { parseChord, parseLyrics } from './music.js';
 import { placed } from './edit.js';
 
@@ -14,24 +14,47 @@ function inStep(a, b) {
   for (let i = 0, j = 0; i < a.length && j < b.length;) if (a[i] === b[j]) pairs.push([i++, j++]); else if (long[i + 1][j] >= long[i][j + 1]) i++; else j++;
   return pairs;
 }
-// When each row starts, or null where nobody has said.
-export function timesFor(rows, saved) {
-  const times = rows.map(() => null), pairs = inStep(rows.map(r => plain(r.text)), (saved || []).map(s => plain(s.text)));
+// What was saved for each row, or null where nobody has said.
+function savedFor(rows, saved) {
+  const found = rows.map(() => null), pairs = inStep(rows.map(r => plain(r.text)), (saved || []).map(s => plain(s.text)));
   let i = 0, j = 0;
   for (const [a, b] of [...pairs, [rows.length, (saved || []).length]]) {
     // A line that was reworded is still the same line, if nothing was added or taken out beside it.
-    if (a - i === b - j) while (i < a) times[i++] = saved[j++].time;
-    if (a < rows.length) times[a] = saved[b].time;
+    if (a - i === b - j) while (i < a) found[i++] = saved[j++];
+    if (a < rows.length) found[a] = saved[b];
     i = a + 1; j = b + 1;
   }
-  return times;
+  return found;
+}
+// When each row starts, or null where nobody has said.
+export const timesFor = (rows, saved) => savedFor(rows, saved).map(s => s ? s.time : null);
+// When each word of each row starts, or null for a row nobody has timed. Longer words take longer, and words that were heard stay where they
+// were heard. The rest is a guess: a slow song gets slow words, going by how far apart its lines usually are.
+export function wordsFor(rows, saved) {
+  const found = savedFor(rows, saved), starts = found.filter(Boolean).map(s => s.time).sort((a, b) => a - b);
+  const split = rows.map(r => r.text.split(' ')), size = words => words.reduce((n, w) => n + w.length + 2, 0), next = s => starts.find(t => t > s.time) ?? Infinity;
+  const paces = found.flatMap((s, i) => s && next(s) < Infinity ? [(next(s) - s.time) / size(split[i])] : []).sort((a, b) => a - b);
+  const pace = Math.min(0.25, Math.max(0.05, paces.length > 2 ? paces[paces.length >> 1] * 0.85 : 0.1));
+  return found.map((s, i) => {
+    if (!s) return null;
+    const words = split[i], room = (next(s) - s.time) * 0.85, each = Math.min(pace, room / size(words)), at = [], known = s.words?.length === words.length ? s.words : [];
+    words.reduce((n, w) => { at.push(s.time + n * each); return n + w.length + 2; }, 0);
+    const guess = [...at], sure = [0];
+    for (let k = 1; k < words.length; k++) if (known[k] != null && known[k] > at[sure.at(-1)] && known[k] < next(s)) { at[k] = known[k]; sure.push(k); }
+    sure.forEach((from, n) => {
+      const to = sure[n + 1];
+      for (let k = from + 1; k < (to ?? words.length); k++) at[k] = to ? at[from] + (guess[k] - guess[from]) / (guess[to] - guess[from]) * (at[to] - at[from]) : Math.min(at[from] + guess[k] - guess[from], next(s));
+    });
+    return at;
+  });
 }
 // Which row is being sung, or -1 before the first.
 export function rowAt(times, time) { let at = -1; times.forEach((t, i) => { if (t !== null && t <= time && (at < 0 || t >= times[at])) at = i; }); return at; }
 // Timings after the recording was cut up. What was cut out goes, and something repeated keeps its first time round.
 export const moveTimes = (saved, edit) => (saved || []).flatMap(s => {
   const clip = placed(edit).find(c => s.time >= c.from - 0.001 && s.time < c.to);
-  return clip ? [{ ...s, time: Math.max(0, clip.start + s.time - clip.from) }] : [];
+  const move = t => Math.max(0, clip.start + t - clip.from);
+  return clip ? [{ ...s, time: move(s.time), ...(s.words && { words: s.words.map(t => t === null || t >= clip.to ? null : move(t)) }) }] : [];
 }).sort((a, b) => a.time - b.time);
 
 // ---- Chords in a line ----
@@ -94,19 +117,20 @@ export function placeChords(lyrics, rows, times, heard, end) {
 export function linesOf(heard) {
   const lines = [];
   for (const h of heard) { const line = lines.at(-1); if (!line || h.time - line.at(-1).time > 1.1 || line.length >= 12) lines.push([h]); else line.push(h); }
-  return lines.map(line => { const text = line.map(h => h.word).join(' '); return { text: text[0].toUpperCase() + text.slice(1), time: line[0].time }; });
+  return lines.map(line => { const text = line.map(h => h.word).join(' '); return { text: text[0].toUpperCase() + text.slice(1), time: line[0].time, words: line.map(h => h.time) }; });
 }
 // Finds lyrics that were already written in what was heard. Gives back timings, or null if it doesn't sound like the same song.
 export function matchHeard(rows, heard) {
-  const words = rows.flatMap((r, row) => plain(r.text).split(' ').map((word, n) => ({ word, row, n }))), times = rows.map(() => null), hits = rows.map(() => 0), lengths = rows.map(r => plain(r.text).split(' ').length);
+  const said = rows.map(r => r.text.split(' ').map(() => null)), words = rows.flatMap((r, row) => r.text.split(' ').flatMap((raw, k) => plain(raw).split(' ').filter(Boolean).map(word => ({ word, row, k }))).map((w, n) => ({ ...w, n }))), times = rows.map(() => null), hits = rows.map(() => 0), lengths = rows.map(r => plain(r.text).split(' ').length);
   for (const [i, j] of inStep(words.map(w => w.word), heard.map(h => plain(h.word)))) {
-    const { row, n } = words[i];
+    const { row, n, k } = words[i];
     hits[row]++;
+    said[row][k] ??= heard[j].time;
     times[row] ??= Math.max(0, heard[j].time - n * 0.3);
   }
   // One stray "the" doesn't make a line.
-  const found = rows.map((r, i) => ({ text: r.text, time: times[i], sure: hits[i] >= Math.min(2, lengths[i]) && hits[i] / lengths[i] >= 0.3 })).filter(r => r.sure);
+  const found = rows.map((r, i) => ({ text: r.text, time: times[i], words: said[i], sure: hits[i] >= Math.min(2, lengths[i]) && hits[i] / lengths[i] >= 0.3 })).filter(r => r.sure);
   let last = -1;
-  const kept = found.filter(r => r.time > last && (last = r.time, true)).map(({ text, time }) => ({ text, time }));
+  const kept = found.filter(r => r.time > last && (last = r.time, true)).map(({ text, time, words }) => ({ text, time, words }));
   return kept.length && kept.length >= rows.length * 0.3 ? kept : null;
 }

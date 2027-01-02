@@ -290,6 +290,17 @@ test('timings stay with their lines', async () => {
   assert.deepEqual(f.moveTimes(saved, { ...cut, clips: cut.clips.toReversed() }).map(s => [s.text, s.time]), [['Three to go', 1], ['One little line', 5]]);
 });
 
+test('words light up one at a time', async () => {
+  const f = await import('../follow.js'), rows = f.sungRows('One two three four\nNot timed\nFive six\nSeven eight');
+  const made = f.wordsFor(rows, [{ text: 'One two three four', time: 2, words: [2, null, 4, null] }, { text: 'Five six', time: 6 }, { text: 'Seven eight', time: 9 }]);
+  assert.equal(made[1], null);
+  assert.deepEqual([made[0][0], made[0][2], made[2][0], made[3][0]], [2, 4, 6, 9]);
+  for (const [row, end] of [[0, 6], [2, 9], [3, 12]]) made[row].forEach((t, i) => assert(t > (made[row][i - 1] ?? -1) && t < end));
+  const heard = f.matchHeard(f.sungRows('Don’t stop — now'), [['dont', 1], ['stop', 2], ['now', 4]].map(([word, time]) => ({ word, time })));
+  assert.deepEqual(heard[0].words, [1, 2, null, 4]);
+  assert.deepEqual(f.wordsFor(f.sungRows('Don’t stop — now'), heard)[0].filter((t, i) => i !== 2), [1, 2, 4]);
+});
+
 test('chords go above the right words, and can be changed', async () => {
   const f = await import('../follow.js'), song = '[Verse]\nOne two three four\n[G]Not timed\nFive six';
   const rows = f.sungRows(song), made = f.placeChords(song, rows, [2, null, 6], [{ time: 0, name: 'Am' }, { time: 3.2, name: 'F' }, { time: 6.1, name: 'C' }, { time: 9, name: 'G' }], 10);
@@ -304,7 +315,7 @@ test('chords go above the right words, and can be changed', async () => {
 test('words heard while singing become lines, or find the ones already written', async () => {
   const f = await import('../follow.js'), say = (text, from) => text.split(' ').map((word, i) => ({ word, time: from + i * 0.4 }));
   const heard = [...say('i think im writing a song', 2), ...say('and its all about you', 7)];
-  assert.deepEqual(f.linesOf(heard), [{ text: 'I think im writing a song', time: 2 }, { text: 'And its all about you', time: 7 }]);
+  assert.deepEqual(f.linesOf(heard), [{ text: 'I think im writing a song', time: 2, words: heard.slice(0, 6).map(h => h.time) }, { text: 'And its all about you', time: 7, words: heard.slice(6).map(h => h.time) }]);
   const found = f.matchHeard(f.sungRows("I think I'm writing a song\nAnd it's about you"), heard);
   assert.deepEqual(found.map(r => r.time), [2, 7]);
   assert.equal(f.matchHeard(f.sungRows('Nothing like it\nAt all whatsoever'), heard), null);

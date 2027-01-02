@@ -10,7 +10,7 @@ import { canListen, listenForLyrics } from './lyrics.js';
 import { rhymer, wordAt } from './rhymes.js';
 import { isBackup, makeBackup, openBackup } from './backup.js';
 import { chordName, KINDS, plainKind, sameNotes, voicing } from './harmony.js';
-import { changeChord, linesOf, matchHeard, moveTimes, placeChords, rowAt, sungRows, takeApart, timesFor } from './follow.js';
+import { changeChord, linesOf, matchHeard, moveTimes, placeChords, rowAt, sungRows, takeApart, timesFor, wordsFor } from './follow.js';
 import { loudest, renderEdit, renderHeld } from './edit.js';
 import { applyEffects, working } from './effects.js';
 import { fader, meter, rack } from './rack.js';
@@ -906,15 +906,21 @@ const chordMark = (chord, index, n, tap, unsure) => tap ? h('b', { role: 'button
 
 // ---- Lyrics that follow the recording ----
 
-// Lights up the line being sung and keeps it in view. now() gives the time, or null while nothing plays. scroller: what scrolls.
+// Lights up the line being sung, a word at a time, and keeps it in view. saved may still be growing. now() gives the time, or null while nothing plays. scroller: what scrolls.
 let touched = 0;
 for (const type of ['touchmove', 'wheel']) addEventListener(type, () => { touched = performance.now(); }, { passive: true });
 function follower(sheetEl, lyrics, saved, now) {
-  const rows = sungRows(lyrics), times = timesFor(rows, saved), els = rows.map(r => sheetEl.querySelector(`[data-line="${r.index}"]`));
-  let lit = -1;
+  const rows = sungRows(lyrics), els = rows.map(r => sheetEl.querySelector(`[data-line="${r.index}"]`));
+  // A chord can split a word in two, and both halves light up together.
+  const spoken = els.map(el => { let n = -1, fresh = true; return [...el?.querySelectorAll('.word') || []].map(span => { const text = span.lastChild.textContent; if (text.trim() && fresh) n++; fresh = /\s$/.test(text) || (fresh && !text.trim()); return { span, n }; }); });
+  const paint = (row, word) => spoken[row]?.forEach(({ span, n }) => { span.classList.toggle('sung', n >= 0 && n <= word); span.classList.toggle('singing', n >= 0 && n === word); });
+  let lit = -1, said = -1, times, words, known;
   return () => {
-    const time = now(), at = time === null ? -1 : rowAt(times, time);
+    const mark = `${saved.length} ${saved.at(-1)?.time}`;
+    if (mark !== known) { known = mark; times = timesFor(rows, saved); words = wordsFor(rows, saved); }
+    const time = now(), at = time === null ? -1 : rowAt(times, time), word = at < 0 ? -1 : words[at].findLastIndex(t => t <= time);
     sheetEl.classList.toggle('following', at >= 0);
+    if (at !== lit || word !== said) { if (at !== lit) paint(lit, -1); paint(at, said = word); }
     if (at === lit) return;
     els[lit]?.classList.remove('now');
     els[lit = at]?.classList.add('now');
@@ -987,8 +993,12 @@ function singBar() {
 }
 function tapBar() {
   if (tapping.sing) return singBar();
+  // The words light up as each line is tapped in, just as they will when it is played back.
+  const live = [], sync = () => live.splice(0, live.length, ...tapping.times.map((time, i) => ({ text: tapping.rows[i].text, time })));
+  let light = null;
   const next = h('b'), count = h('span'), back = h('button.accent', { onclick: () => {
     const was = tapping.times.pop();
+    sync();
     if (was !== undefined) player.seek(was - 3);
     player.audio.play().catch(() => {});
     show();
@@ -998,10 +1008,8 @@ function tapBar() {
     next.textContent = rows[times.length].text;
     count.textContent = `Tap when you hear line ${times.length + 1} of ${rows.length}`;
     back.disabled = !times.length;
-    document.querySelectorAll('.sheet .now').forEach(el => el.classList.remove('now'));
-    const el = document.querySelector(`.sheet [data-line="${rows[times.length].index}"]`);
-    el?.classList.add('now');
-    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    // Before the first tap there is nothing to light up, so the first line is only brought into view.
+    if (!times.length) document.querySelector(`.sheet [data-line="${rows[0].index}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   };
   const mark = () => {
     if (!tapping) return;
@@ -1009,12 +1017,17 @@ function tapBar() {
     if (player.audio.paused) { player.audio.play().catch(() => {}); return; }
     // A finger lands a moment after the ear.
     tapping.times.push(Math.max(0, player.time - HAND, (tapping.times.at(-1) ?? -1) + 0.05));
+    sync();
     navigator.vibrate?.(8);
     if (tapping.times.length === tapping.rows.length) stopTapping(true); else show();
   };
   const big = h('button.primary.tapline', { onpointerdown: e => { e.preventDefault(); mark(); }, onclick: e => { if (!e.detail) mark(); } }, count, next);
   // The recording is over, so there is nothing left to tap to.
-  drawFollow = () => { if (tapping && player?.audio.ended) stopTapping(true); };
+  drawFollow = () => {
+    if (tapping && player?.audio.ended) return void stopTapping(true);
+    const sheetEl = tapping && big.isConnected && document.querySelector('.panel .sheet');
+    if (sheetEl) (light ||= follower(sheetEl, findSong(tapping.take.songId).lyrics, live, () => player?.time ?? null))();
+  };
   requestAnimationFrame(() => { if (tapping && big.isConnected) show(); });
   return h('div.tapbar', {}, big, h('div.row', {}, h('button', { onclick: () => stopTapping(false) }, 'Cancel'), back, h('button.accent', { onclick: () => stopTapping(true) }, 'Save')));
 }
@@ -1184,7 +1197,7 @@ const nameButton = song => UNTITLED.test(song.title) && h('button.accent', { onc
 function followTools(song, take) {
   if (!take || tapping || !sungRows(song.lyrics).length) return null;
   const timed = timesFor(sungRows(song.lyrics), take.times).filter(t => t !== null).length;
-  return h('div.chips.followtools', {}, h('button.option', { onclick: e => timingWays(song, take, e.currentTarget) }, timed ? 'Time the words again' : 'Follow along'), chordsButton(song, take));
+  return h('div.chips.followtools', {}, h('button.option', { onclick: e => timingWays(song, take, e.currentTarget) }, timed ? 'Time the words again' : 'Light up the words'), chordsButton(song, take));
 }
 function followSheet(song, take) {
   const rows = sungRows(song.lyrics), times = timesFor(rows, take?.times);
@@ -1202,7 +1215,7 @@ function writingRoom() {
     h('div.sample', { 'aria-hidden': 'true' }, lyricSheet('[G]Midnight on the [Am7]radio', { unsure: name => name === 'Am7' })),
     h('ol.steps', {},
       step('Get your words down', 'Tap the microphone and sing them, or type them in.'),
-      step('Tap Follow along', 'Your recording plays, and you tap as each line starts, or just sing along. From then on, the words light up in time.'),
+      step('Tap Light up the words', 'Your recording plays, and you tap as each line starts, or just sing along. From then on, each word lights up as you sang it.'),
       step('Tap Smart Chords', 'It listens to your guitar or piano and puts the chords above your words.'),
       step('Tap any chord to change it', 'Hear it, swap it or pick from every kind. An arrow ▾ means it’s a best guess, so see what else it could be.')),
     h('p.soft', {}, 'Stuck for a word? Tap Edit, then Rhymes. You need a recording for steps 2 and 3. Got a bass part? Name that track Bass, and the chords get more accurate.')]);
