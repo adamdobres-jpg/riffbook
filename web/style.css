@@ -109,7 +109,7 @@ input[type=text].tapename { width: 0; }
 .mute { flex: none; width: 58px; min-height: 42px; border-radius: 5px; font-size: 14px; font-weight: 600; color: #26241f; background: linear-gradient(#f6efdd, #cfc5aa); box-shadow: inset 0 1px 0 #fff, 0 3px 0 #0e0f0f; }
 .mute[aria-pressed=true] { background: linear-gradient(#e2473a, #f4675a); color: #fff; transform: translateY(2px); box-shadow: 0 1px 0 #0e0f0f, 0 0 12px #f4513fa0; }
 /* The mixer */
-.console { display: flex; gap: 0; margin: 0 -8px; height: 420px; height: clamp(445px, calc(100dvh - var(--top) - 158px - env(safe-area-inset-bottom)), 620px); border-radius: 12px; overflow: hidden; border: 1px solid #0b0c0d; padding: 0 7px; background: url(art/wood.webp) left top / 7px 100% no-repeat, url(art/wood.webp) right top / 7px 100% no-repeat, url(art/plate-black.webp) center / cover; color: #f4e9d4; box-shadow: 0 8px 20px #0006; }
+.console { display: flex; gap: 0; margin: 0 -8px; height: 420px; height: clamp(445px, calc(100dvh - var(--top) - 218px - env(safe-area-inset-bottom)), 620px); border-radius: 12px; overflow: hidden; border: 1px solid #0b0c0d; padding: 0 7px; background: url(art/wood.webp) left top / 7px 100% no-repeat, url(art/wood.webp) right top / 7px 100% no-repeat, url(art/plate-black.webp) center / cover; color: #f4e9d4; box-shadow: 0 8px 20px #0006; }
 .lanes { flex: 1; min-width: 0; display: flex; box-shadow: inset 7px 0 7px -6px #000c; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .channel { flex: 1 0 72px; max-width: 104px; min-width: 0; display: flex; flex-direction: column; gap: 5px; padding: 8px 5px 9px; border-right: 1px solid #000; box-shadow: inset 1px 0 0 #ffffff1c; }
 .channel .send { flex: none; width: 100%; min-height: 34px; font-size: 13px; gap: 6px; }
@@ -726,15 +726,26 @@ progress { width: 100%; height: 8px; margin: 12px 0; accent-color: var(--accent)
 /* Which time round it is, when looping, goes on one line above the keys. */
 .recorder.keyed .gap, .recorder.keyed .turns span { display: none; } .recorder.keyed .turns { order: 1; justify-content: flex-start; margin: 0 0 0 200px; } @media (orientation: portrait) { .recorder.keyed .turns { margin-left: 158px; } } @media (orientation: portrait) and (max-width: 350px) { .recorder.keyed .turns { margin-left: 150px; } } .recorder.keyed .fromtop { order: 2; } .recorder.keyed .turns b { font-size: 18px; line-height: 20px; }
 
-/* The machine's keys, once it has been scrolled away, and the fader that slides past the tracks */
+/* The machine's keys, once it has been scrolled away, and the grip that scrolls past the tracks */
 .pinned { position: fixed; top: var(--top); left: 0; right: 0; z-index: 3; max-width: 640px; margin: auto; display: flex; align-items: center; gap: 10px; padding: 6px 12px 10px; background: var(--bg); border-bottom: 1px solid var(--line); box-shadow: 0 7px 14px -6px #0006; animation: pinned .18s ease-out; } .pinned[hidden] { display: none; }
 @keyframes pinned { from { transform: translateY(-14px); opacity: 0; } }
 .pinned .deck { flex: 1; gap: 2px; padding: 3px; } .pinned .key { height: 46px; } .pinned .key span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .pinned > b { flex: none; min-width: 58px; text-align: right; font-weight: 500; color: var(--ink); } .pinned > b:empty { display: none; }
-.multi.gliding .lanes24 { margin-right: 30px; }
-.glider { position: fixed; right: max(3px, calc(50vw - 317px)); z-index: 2; width: 30px; pointer-events: none; background: linear-gradient(90deg, #0000 13px, #14100c 13px 17px, #fff6 17px 18px, #0000 18px); border-radius: 3px; } .glider[hidden] { display: none; }
-.glider i { position: absolute; inset: 0 0 auto; height: 44px; background: url(art/fader.webp) center / auto 44px no-repeat; filter: drop-shadow(0 4px 3px #0008); pointer-events: auto; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } .glider i::after { content: ""; position: absolute; inset: -10px -4px -10px -6px; }
-.glider span { position: absolute; right: 38px; top: 5px; padding: 5px 12px; border-radius: 8px; white-space: nowrap; font: 600 15px/24px var(--sans); color: #ffd48a; background: #1b130e; box-shadow: 0 0 0 1px #000, 0 4px 12px #0009; opacity: 0; transition: opacity .2s; pointer-events: none; } .glider.held span { opacity: 1; }
+.multi.gliding .lanes24 { margin-right: 20px; }
+.glider { position: fixed; right: max(0px, calc(50vw - 320px)); z-index: 2; width: 26px; pointer-events: none; } .glider[hidden] { display: none; }
+.glider i { position: absolute; inset: 0 5px auto; height: 44px; border-radius: 8px; color: var(--soft); background: var(--card); box-shadow: 0 0 0 1px var(--line), 0 1px 4px #0003; pointer-events: auto; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } .glider i::after { content: ""; position: absolute; inset: -10px -5px -10px -12px; }
+.glider svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } .glider.held i { color: #fff; background: var(--accent); }
+.glider span { position: absolute; right: 30px; top: 5px; padding: 5px 12px; border-radius: 8px; white-space: nowrap; font: 600 15px/24px var(--sans); color: #ffd48a; background: #1b130e; box-shadow: 0 0 0 1px #000, 0 4px 12px #0009; opacity: 0; transition: opacity .2s; pointer-events: none; } .glider.held span { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .pinned { animation: none; } }
 .deckhome { display: flow-root; } .glider + .panel { min-height: 0; }
 .pinned .deck { margin: 0; border: 0; border-radius: 9px; background: #0c0b0a; box-shadow: inset 0 2px 5px #000; } .pinned .key svg { width: 22px; height: 22px; }
 .number b.two { font-size: 14px; letter-spacing: -.05em; margin-left: -3px; }
+
+/* Only the caps of the faders are for holding. The rest lets the page, or the row of channels, be scrolled. */
+.slot-fader, .rail, .octaves.many .rail { touch-action: pan-x pan-y; cursor: default; } .slot-fader .cap, .rail .cap { touch-action: none; cursor: grab; } .lanes .slot-fader .cap, .lanes .knob, .octaves.many .rail .cap { touch-action: pan-x; }
+.slot-fader .cap::after, .rail .cap::after { content: ""; position: absolute; inset: -9px -5px; }
+
+/* The fade-out, under the faders */
+.fadeout { display: flex; align-items: center; gap: 10px; margin: 8px -8px 0; padding: 7px 8px 7px 14px; border-radius: 10px; border: 1px solid #0b0c0d; color: #efe6d2; background: linear-gradient(#3a3836, #262423); box-shadow: inset 0 1px 0 #fff2; font-size: 15px; font-weight: 600; }
+.fadeout small { display: block; font-size: 12px; font-weight: 400; color: #c9bfa9; white-space: nowrap; } .fadeout small button { min-height: 24px; margin: -3px 0; font-size: 13px; font-weight: 600; color: #ffc56a; background: none; }
+.secs { display: flex; gap: 3px; padding: 3px; border-radius: 7px; background: #120d0a; box-shadow: inset 0 1px 4px #000; } .secs button { min-width: 36px; min-height: 38px; padding: 0 5px; border-radius: 5px; font-size: 14px; font-weight: 600; color: #c9bfa9; background: none; } .secs .on { color: #2a1a06; background: linear-gradient(#ffcf7d, #f2a43c); }
+.fadeout > span { white-space: nowrap; } @media (max-width: 360px) { .fadeout { gap: 6px; padding-left: 10px; } .secs { gap: 0; } .secs button { min-width: 30px; padding: 0 2px; } }

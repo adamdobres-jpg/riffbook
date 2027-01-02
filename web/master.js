@@ -26,7 +26,7 @@ function run(x, [b0, b1, b2, a1, a2], out = x) {
   for (let i = 0; i < x.length; i++) { const v = x[i], y = b0 * v + z1; z1 = b1 * v - a1 * y + z2; z2 = b2 * v - a2 * y; out[i] = y; }
   return out;
 }
-function pass(type, f, rate, q = Math.SQRT1_2) {
+export function pass(type, f, rate, q = Math.SQRT1_2) {
   const w = 2 * Math.PI * Math.min(f, rate * 0.47) / rate, c = Math.cos(w), k = Math.sin(w) / (2 * q), a = 1 + k, b = type === 'low' ? (1 - c) / 2 : (1 + c) / 2;
   return [b / a, (type === 'low' ? 2 * b : -2 * b) / a, b / a, -2 * c / a, (1 - k) / a];
 }
