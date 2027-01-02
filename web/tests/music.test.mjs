@@ -316,6 +316,7 @@ test('words heard while singing become lines, or find the ones already written',
   const f = await import('../follow.js'), say = (text, from) => text.split(' ').map((word, i) => ({ word, time: from + i * 0.4 }));
   const heard = [...say('i think im writing a song', 2), ...say('and its all about you', 7)];
   assert.deepEqual(f.linesOf(heard), [{ text: 'I think im writing a song', time: 2, words: heard.slice(0, 6).map(h => h.time) }, { text: 'And its all about you', time: 7, words: heard.slice(6).map(h => h.time) }]);
+  assert.deepEqual(f.linesOf([['so', 0, 3], ['long,', 3.1, 4], ['my', 4.6, 4.8], ['old', 4.8, 5], ['friend.', 5, 6], ['Go', 6.1, 7]].map(([word, time, end]) => ({ word, time, end }))).map(l => l.text), ['So long', 'My old friend', 'Go']);
   const found = f.matchHeard(f.sungRows("I think I'm writing a song\nAnd it's about you"), heard);
   assert.deepEqual(found.map(r => r.time), [2, 7]);
   assert.equal(f.matchHeard(f.sungRows('Nothing like it\nAt all whatsoever'), heard), null);
@@ -407,4 +408,30 @@ test('rhymes, near rhymes, and words nobody listed', async () => {
   assert.deepEqual([find('zzz').exact, find('').exact], [[], []]);
   const song = '[Verse]\n[Am]Walking in the [F]light\n\n[C]';
   assert.deepEqual([song.length, 20, song.indexOf('light') + 5, 2, 0].map(at => wordAt(song, at)), ['light', 'in', 'light', '', '']);
+});
+
+test('a sung track is got ready to be written down', async () => {
+  const t = await import('../transcribe.js'), R = t.RATE;
+  // A vowel is a buzz with two loud places in it.
+  const vowel = (seconds, [f1, f2], pitch = 180) => Float32Array.from({ length: seconds * R }, (_, i) => { let v = 0; for (let n = 1; n * pitch < 4000; n++) v += Math.sin(2 * Math.PI * n * pitch * i / R + Math.sin(i / R * 30) * 0.1 * n) * (Math.exp(-(((n * pitch - f1) / 150) ** 2)) + 0.6 * Math.exp(-(((n * pitch - f2) / 200) ** 2)) + 0.01); return v * 0.15; });
+  const join = (...parts) => { const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; } return out; }, quiet = s => new Float32Array(s * R);
+  const ah = [700, 1200], ee = [300, 2300], sung = join(quiet(1), vowel(0.3, ee), vowel(3, ah), vowel(0.3, ee), quiet(2), vowel(0.5, ah), quiet(1));
+  const found = t.phrases(sung);
+  assert.equal(found.length, 2);
+  assert(Math.abs(found[0].from - 1) < 0.05 && Math.abs(found[0].to - 4.6) < 0.05);
+  assert.deepEqual(t.phrases(quiet(3)), []);
+  // The held note loses its middle, and times after it still come back right.
+  const short = t.shorten(sung), gone = (sung.length - short.samples.length) / R;
+  assert(gone > 2 && gone < 2.8, `${gone}`);
+  assert.equal(short.back(1), 1);
+  assert(Math.abs(short.back(6.6 - gone) - 6.6) < 0.001);
+  const quick = join(vowel(0.3, ee), vowel(0.3, ah), vowel(0.3, ee));
+  assert.equal(t.shorten(quick).samples.length, quick.length);
+  const long = t.pieces(join(...Array.from({ length: 20 }, () => [vowel(2, ah), quiet(0.6)]).flat()));
+  assert(long.length > 1 && long.every((p, i) => p.to - p.from < 25 && p.from >= (long[i - 1]?.to ?? 0)));
+  const words = t.tidy([{ text: ' [Music]', timestamp: [0, 1] }, { text: ' Stay,', timestamp: [0.1, 0.5] }, { text: ' ♪', timestamp: [0.5, 0.6] }, { text: ' now', timestamp: [0.6, 0.9] }], { from: 1, to: 4.6, back: x => x > 0.4 ? x + 2 : x });
+  assert.deepEqual(words.map(w => w.word), ['Stay,', 'now']);
+  assert(Math.abs(words[0].time - 1.1) < 1e-9 && Math.abs(words[0].end - 3.5) < 1e-9);
+  assert.equal(t.hold(words, found)[0].end, words[1].time);
+  assert(Math.abs(t.hold(words, found)[1].end - 4.6) < 0.05);
 });
