@@ -606,6 +606,7 @@ function render() {
   const song = findSong(state.song), take = findTake(state.take);
   // On a phone held sideways, the mixer has the whole screen to itself.
   app.classList.toggle('mixdesk', !!song && !!take && state.tab === 'mix' && !state.channel);
+  app.classList.toggle('onebar', app.classList.contains('mixdesk') || !!song && state.tab === 'keys');
   // And on the Record page the machine stands to the left of the tracks.
   app.classList.toggle('recdesk', !!song && state.tab === 'record');
   if (player?.take !== take) { player?.close(); player = take ? new Player(take, () => { drawDeck(); drawMeters(); drawFollow(); }) : null; }
@@ -2780,7 +2781,7 @@ function openKeys() {
   tapped(up, () => { show(bed.first + 12); draw(); });
   // Says so each time the keys are opened, until the phone has been turned with them open.
   const upright = matchMedia('(orientation: portrait) and (pointer: coarse)'), turned = () => { if (upright.matches) return; tip?.remove(); prefs.turnedKeys = true; savePrefs(); };
-  const tip = upright.matches && !prefs.turnedKeys && toast(h('span.turntip', {}, icon(TURN), 'Turn your phone sideways for more room'));
+  const tip = upright.matches && !prefs.turnedKeys ? toast(h('span.turntip', {}, icon(TURN), 'Turn your phone sideways for more room')) : null;
   if (tip) upright.addEventListener('change', turned);
   const sign = h('div.fallboard', { 'aria-hidden': 'true' }, 'Songreel');
   const panel = h('section.keys', { 'aria-label': 'Keyboard' }, h('div.keybar', {}, h('div.row.keytop', {}, kinds, where),
