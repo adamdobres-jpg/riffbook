@@ -1,3 +1,4 @@
+import { beatsOf } from './rounds.js';
 import { toInt16 } from './music.js';
 import { putAudio } from './db.js';
 import { Drummer } from './drums.js';
@@ -112,9 +113,10 @@ function clickAt(context, time, accent, out) {
 export class Recording {
   // lag: how much later sound comes back than the phone reports, in seconds, if it has been measured.
   // audioId: where the sound is stored. click: { bpm, beats, bars, keepGoing } or null, with the feel and the kit if a drummer plays in place of the click. backing: a WAV blob to play along to.
+  // loop: [from, to], the part of the backing that goes round and round, in seconds. round is then how long each time takes.
   // played: an instrument on the screen to record, { context, out }, in place of the microphone.
-  constructor(audioId, click, onEnd, backing, { volume = 1, natural = true, lag = USUAL_LAG, played = null } = {}) {
-    Object.assign(this, { played, audioId, click, onEnd, backing, volume, natural, lag, frames: 0, peaks: [], level: 0, writes: [], pending: [], pendingFrames: 0, piece: 0, peak: 0, peakFrames: 0 });
+  constructor(audioId, click, onEnd, backing, { volume = 1, natural = true, lag = USUAL_LAG, played = null, loop = null } = {}) {
+    Object.assign(this, { loop, played, audioId, click, onEnd, backing, volume, natural, lag, frames: 0, peaks: [], level: 0, writes: [], pending: [], pendingFrames: 0, piece: 0, peak: 0, peakFrames: 0 });
   }
 
   async start() {
@@ -128,7 +130,13 @@ export class Recording {
     // Everything heard but not recorded goes through here, so that it can be cut off at once.
     const heard = this.heard = context.createGain();
     heard.connect(context.destination);
-    const backing = this.backing && await context.decodeAudioData(await this.backing.arrayBuffer());
+    let backing = this.backing && await context.decodeAudioData(await this.backing.arrayBuffer());
+    if (backing && this.loop) {
+      const whole = backing, rate = context.sampleRate, from = Math.round(this.loop[0] * rate), size = Math.round((this.loop[1] - this.loop[0]) * rate);
+      backing = context.createBuffer(whole.numberOfChannels, size, rate);
+      for (let c = 0; c < whole.numberOfChannels; c++) backing.copyToChannel(whole.getChannelData(c).subarray(from, from + size), c);
+      this.round = size / rate;
+    }
     this.downbeat = context.currentTime + (backing ? 1.5 : 0);
     if (this.click) {
       const first = context.currentTime + 0.3, beat = 60 / this.click.bpm, count = this.click.beats * this.click.bars;
@@ -138,6 +146,10 @@ export class Recording {
       if (drummer && this.click.keepGoing) {
         const carryOn = () => drummer.play(this.click.feel, this.downbeat, beat, context.currentTime + 0.8);
         this.clicker = setInterval(carryOn, 100);
+      } else if (this.click.keepGoing && this.round) {
+        const beats = beatsOf(this.loop[0], this.round, beat);
+        let [at, n] = beats.next().value;
+        this.clicker = setInterval(() => { while (this.downbeat + at < context.currentTime + 0.5) { clickAt(context, this.downbeat + at, n % this.click.beats === 0, heard); [at, n] = beats.next().value; } }, 100);
       } else if (this.click.keepGoing) {
         let next = 0;
         this.clicker = setInterval(() => {
@@ -148,6 +160,7 @@ export class Recording {
     if (backing) {
       const player = context.createBufferSource();
       player.buffer = backing;
+      player.loop = !!this.round;
       // Phones turn themselves down while the microphone is on, so the backing can be turned up past
       // full. The limiter stops that from distorting. None of this touches what is saved.
       this.backingLevel = context.createGain();
