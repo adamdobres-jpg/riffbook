@@ -1036,11 +1036,12 @@ async function hearFeel(song, feel, changed) {
     toast('The drums need the internet the first time. Try again when you’re online.');
   }
 }
+const hasDrums = take => layersOf(take).some(l => l.drums || l.name === 'Drums');
 // The drums that were played along to, kept as a track of their own beneath the take.
 async function addDrums(take, { feel, bpm }) {
-  const rate = take.sampleRate, samples = await drumTrack(feel, bpm, take.duration, rate), id = crypto.randomUUID();
+  const rate = take.sampleRate, samples = await drumTrack(feel, bpm, fullLength(take), rate), id = crypto.randomUUID();
   for (let at = 0, n = 0; at < samples.length; at += rate, n++) await db.putAudio(id, n, toInt16(samples.subarray(at, at + rate)).buffer);
-  take.layers = [...layersOf(take), { id, name: 'Drums', track: freeTrack(tracksOf(take)), offset: 0, volume: 0.8, duration: samples.length / rate, sampleRate: rate, made: Date.now(), peaks: peaksOf(toInt16(samples), rate) }];
+  take.layers = [...layersOf(take), { id, name: 'Drums', drums: feel, track: freeTrack(tracksOf(take)), offset: 0, volume: 0.8, duration: samples.length / rate, sampleRate: rate, made: Date.now(), peaks: peaksOf(toInt16(samples), rate) }];
 }
 // A small dial. Drag it to turn it, or tap its left or right side for one step. Its name gives way to the setting once it is turned, and tapping that puts it back.
 // turn(value) runs as it moves, and settle(value) once it has stopped.
@@ -2318,13 +2319,15 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
   endTiming();
   const song = findSong(songId), home = ['record', 'keys'].includes(state.tab) ? state.tab : 'mix';
   // Every other channel plays while one is recorded again. With no others there is the click, if it is on.
-  const alone = again && !layersOf(over).length, click = prefs.click && (!over || alone) ? { bpm: song?.bpm || prefs.bpm, beats: song?.beats || prefs.beats, bars: prefs.bars, keepGoing: prefs.keepGoing || prefs.drummer } : null;
+  const alone = again && !layersOf(over).length, first = !over || alone;
+  // The drummer also joins in on a later track, until the drums are one of the tracks that play.
+  let click = prefs.click && (first || prefs.drummer && !hasDrums(over)) ? { bpm: !first && over.clicked && over.bpm || song?.bpm || prefs.bpm, beats: song?.beats || prefs.beats, bars: prefs.bars, keepGoing: prefs.keepGoing || prefs.drummer } : null;
   if (click && prefs.drummer) {
     const feel = feelOf(song), slow = new Promise((_, no) => setTimeout(no, 8000, new Error('The drums took too long')));
     click.beats = GROOVES[feel].beats;
-    try { Object.assign(click, { feel, kit: await Promise.race([loadKit(), slow]) }); } catch (error) { console.error(error); toast('The drums couldn’t be fetched, so here’s the click.'); }
+    try { Object.assign(click, { feel, kit: await Promise.race([loadKit(), slow]) }); } catch (error) { console.error(error); toast(first ? 'The drums couldn’t be fetched, so here’s the click.' : 'The drums couldn’t be fetched, so they sit this one out.'); if (!first) click = null; }
   }
-  const take = newTake(songId, click ? { bpm: click.bpm, beats: click.beats } : {});
+  const take = newTake(songId, click ? { bpm: click.bpm, beats: click.beats, clicked: true } : {});
   const number = again && Math.max(...channelTakes(again).map(t => t.number)) + 1;
   const layer = again ? { id: take.id, number, made: Date.now(), offset: 0, duration: 0, sampleRate: 48000, recording: true } : over && { id: take.id, name: findSong(songId)?.names?.[track] || (played ? partName(over, track, played.name) : `Track ${track}`), track, offset: 0, volume: 1, duration: 0, sampleRate: 48000, recording: true };
   const behind = alone ? null : again ? await wavOf(over, { without: again }).catch(() => player?.blob) : over && player?.blob;
@@ -2452,6 +2455,7 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
       player?.load();
       showTab(home);
       if (reason || told) toast(reason || told);
+      else if (click?.kit && !first && !over.clicked) toast('The drums can drift from a first track that wasn’t played to a beat. You can mute them in Mix.');
       else if (again && home !== 'mix') toast(`Recorded as take ${number}. The others are kept.`);
       return;
     }
