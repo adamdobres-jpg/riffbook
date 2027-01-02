@@ -571,3 +571,17 @@ test('moving faders and pans sounds like the mix it will become', async () => {
   live.fill(L, R);
   for (let i = 0; i < 128; i++) assert(Math.abs(L[i] * 32767 - want[2 * (from + i)]) < 6 && Math.abs(R[i] * 32767 - want[2 * (from + i) + 1]) < 6, `${i} ${L[i] * 32767} ${want[2 * (from + i)]}`);
 });
+
+test('a loop that is recorded over is cut into takes', async () => {
+  const { beatsOf, cutRounds, easeEnds, punchIn, tidyLoop } = await import('../rounds.js'), near = (a, b) => a.forEach((v, i) => assert(Math.abs(v - b[i]) < 1e-9, `${a} ${b}`));
+  near(tidyLoop([1.1, 4.9], 20, 0.5), [1, 5]); near(tidyLoop([0, 9.7], 9.7, 0.5), [0, 10]); near(tidyLoop([1.1, 4.9], 20, null), [1.1, 4.9]); near(tidyLoop([2, 2.1], 20, 0.5), [2, 2.5]);
+  const beats = beatsOf(1, 2, 0.5), got = Array.from({ length: 6 }, () => beats.next().value);
+  near(got.map(b => b[0]), [0, 0.5, 1, 1.5, 2, 2.5]); near(got.map(b => b[1]), [2, 3, 4, 5, 2, 3]);
+  assert.deepEqual(cutRounds(1000, 300, 10), { cuts: [[0, 300], [300, 600], [600, 900], [900, 1000]], full: 3 });
+  assert.equal(cutRounds(950, 300, 10).cuts.length, 3); assert.deepEqual(cutRounds(100, 300, 10), { cuts: [[0, 100]], full: 0 });
+  const old = new Int16Array(1000).fill(100), piece = new Int16Array(200).fill(-500), put = punchIn(old, piece, 300, 1000);
+  assert.equal(put.samples.length, 1000); assert.equal(put.samples[299], 100); assert.equal(put.samples[400], -500); assert.equal(put.samples[500], 100); assert.equal(put.before, 0);
+  const past = punchIn(old, piece, 900, 1000); assert.equal(past.samples.length, 1100); assert.equal(past.samples[1000], -500);
+  const early = punchIn(old, piece, -50, 1000); assert.equal(early.before, 50); assert.equal(early.samples.length, 1050); assert.equal(early.samples[200], 100); assert.equal(early.samples[60], -500);
+  assert.equal(easeEnds(piece, 1000)[0], 0); assert.equal(easeEnds(piece, 1000)[100], -500);
+});
