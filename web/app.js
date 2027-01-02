@@ -70,6 +70,7 @@ function toast(message) {
   const el = h('div.toast', { role: 'status' }, message);
   document.body.append(el);
   setTimeout(() => el.remove(), 6000);
+  return el;
 }
 const failed = error => { console.error(error); toast('That couldn’t be saved. Your phone may be out of storage.'); };
 
@@ -1262,17 +1263,18 @@ function drumLane(song, take, channel, laid) {
   showDrums();
   return row;
 }
-// A small dial. Drag it to turn it, or tap its left or right side for one step. Its name gives way to the setting once it is turned, and tapping that puts it back.
+// A small dial. Drag it to turn it, or tap its left or right side for one step. Two quick taps put it back to where it began. Its name gives way to the setting once it is turned, and tapping that puts it back.
+// named: its name comes back once it has been let be, and stays lit while it is turned from where it began.
 // turn(value) runs as it moves, and settle(value) once it has stopped.
-function dial(label, value, { min, max, step, home, format, turn, settle, always }) {
-  let drag = null, wait;
+function dial(label, value, { min, max, step, home, format, turn, settle, always, named }) {
+  let drag = null, wait, rest, tappedAt = -1e9;
   const knob = h('div.knob', { role: 'slider', tabIndex: 0, 'aria-label': label, 'aria-valuemin': min, 'aria-valuemax': max }, h('i'));
   const back = h('button.reading.nums', { onclick: () => set(home) });
-  const show = () => {
+  const show = turning => {
     knob.firstChild.style.rotate = `${((value - min) / (max - min) - 0.5) * 270}deg`;
     knob.setAttribute('aria-valuenow', value);
     knob.setAttribute('aria-valuetext', format(value));
-    back.textContent = value === home && !always ? label : format(value);
+    back.textContent = value === home && !always || named && !turning ? label : format(value);
     back.setAttribute('aria-label', `${label}, ${format(value)}${value === home ? '' : '. Put back to normal'}`);
     back.classList.toggle('on', value !== home);
   };
@@ -1280,7 +1282,8 @@ function dial(label, value, { min, max, step, home, format, turn, settle, always
     to = Math.min(max, Math.max(min, +(Math.round(to / step) * step).toFixed(4)));
     if (to === value) return;
     value = to;
-    show();
+    show(true);
+    if (named) { clearTimeout(rest); rest = setTimeout(show, 1500); }
     turn?.(value);
     clearTimeout(wait);
     if (settle) wait = setTimeout(() => settle(value), 250);
@@ -1294,7 +1297,10 @@ function dial(label, value, { min, max, step, home, format, turn, settle, always
     if (drag.moved) set(drag.from + (by - drag.shy) / 150 * (max - min));
   });
   knob.addEventListener('pointerup', e => {
-    if (drag && !drag.moved && drag.calm && !drag.swiped) { const box = knob.getBoundingClientRect(); set(value + (e.clientX < box.left + box.width / 2 ? -step : step)); }
+    if (drag?.moved) tappedAt = -1e9;
+    else if (drag?.calm && e.timeStamp - tappedAt < 350) { tappedAt = -1e9; set(home); }
+    else if (drag?.calm) tappedAt = e.timeStamp;
+    if (drag && !drag.moved && drag.calm && !drag.swiped && tappedAt > 0) { const box = knob.getBoundingClientRect(); set(value + (e.clientX < box.left + box.width / 2 ? -step : step)); }
     drag = null;
   });
   knob.addEventListener('pointercancel', () => { drag = null; });
@@ -2581,6 +2587,7 @@ function showUndo() {
 }
 
 // The desk: every channel standing side by side, and the master at the end.
+const TURN = 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1M20.5 8a9 9 0 0 1 0 8M3.5 16a9 9 0 0 1 0-8';
 const PADLOCK = 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3';
 function mixer(take) {
   const meters = [], status = h('p.mixing', { role: 'status' });
@@ -2723,10 +2730,10 @@ function openKeys() {
   fresh();
   // For a guitar that is flat or sharp: up to a half step either way from what the tuner goes by, in hundredths of one.
   const retune = () => { instrument.a4 = prefs.a4 * 2 ** (prefs.tune / 1200); };
-  const tune = dial('Tune', prefs.tune, { min: -100, max: 100, step: 1, home: 0, format: v => v ? `${v < 0 ? '−' : '+'}${Math.abs(v)}¢` : 'In tune', turn: v => { prefs.tune = v; retune(); }, settle: savePrefs });
+  const tune = dial('Tune', prefs.tune, { named: true, min: -100, max: 100, step: 1, home: 0, format: v => v ? `${v < 0 ? '−' : '+'}${Math.abs(v)}¢` : 'In tune', turn: v => { prefs.tune = v; retune(); }, settle: savePrefs });
   tune.classList.add('tube', 'tune');
   // To sit the keys with the other tracks as you play. It doesn't go down to nothing, or they would seem broken the next time.
-  const loud = dial('Volume', prefs.keysHeard, { min: 5, max: 100, step: 5, home: 100, format: v => `${v}%`, turn: v => { prefs.keysHeard = v; instrument.setLoudness(v / 100); told ||= toast('Only how loud you hear the keys. They record at full level.') || true; }, settle: savePrefs });
+  const loud = dial('Volume', prefs.keysHeard, { named: true, min: 5, max: 100, step: 5, home: 100, format: v => `${v}%`, turn: v => { prefs.keysHeard = v; instrument.setLoudness(v / 100); told ||= toast('Only how loud you hear the keys. They record at full level.') || true; }, settle: savePrefs });
   let told = false;
   loud.classList.add('tube', 'loud');
   instrument.setLoudness(prefs.keysHeard / 100);
@@ -2741,9 +2748,9 @@ function openKeys() {
   const show = from => bed.show(from), sizes = h('button.pitch.size', { 'aria-haspopup': 'menu', onclick: () => dropDown(sizes, Object.entries(KEY_SIZES).map(([id, { label, about }]) => [id, label, about]), prefs.keyWidth, id => { prefs.keyWidth = id; savePrefs(); show(bed.first); draw(); }) }, 'Size ▾');
   const kinds = h('div.kinds', { role: 'group', 'aria-label': 'Instrument' });
   const firsts = {}, locked = kind => kind !== 'piano' && !prefs.plus;
-  const tube = dial('Tube', prefs.tube, { min: 0, max: 100, step: 5, home: 0, format: v => `${v}%`, turn: v => { prefs.tube = v; instrument.setTube(v / 100); }, settle: savePrefs });
+  const tube = dial('Tube', prefs.tube, { named: true, min: 0, max: 100, step: 5, home: 0, format: v => `${v}%`, turn: v => { prefs.tube = v; instrument.setTube(v / 100); }, settle: savePrefs });
   tube.classList.add('tube');
-  const pulse = dial('Tremolo', prefs.tremolo, { min: 0, max: 100, step: 5, home: 35, format: v => `${v}%`, turn: v => { prefs.tremolo = v; instrument.setTremolo(v / 100); }, settle: savePrefs });
+  const pulse = dial('Tremolo', prefs.tremolo, { named: true, min: 0, max: 100, step: 5, home: 35, format: v => `${v}%`, turn: v => { prefs.tremolo = v; instrument.setTremolo(v / 100); }, settle: savePrefs });
   pulse.classList.add('tube', 'pulse');
   instrument.setTremolo(prefs.tremolo / 100);
   instrument.setTube(prefs.tube / 100);
@@ -2762,12 +2769,16 @@ function openKeys() {
   tapped(extra, () => { if (instrument.kind === 'organ') instrument.setSpin(!instrument.spin); else instrument.setSustain(!instrument.sustain); draw(); });
   tapped(down, () => { show(bed.first - 12); draw(); });
   tapped(up, () => { show(bed.first + 12); draw(); });
+  // Says so each time the keys are opened, until the phone has been turned with them open.
+  const upright = matchMedia('(orientation: portrait) and (pointer: coarse)'), turned = () => { if (upright.matches) return; tip?.remove(); prefs.turnedKeys = true; savePrefs(); };
+  const tip = upright.matches && !prefs.turnedKeys && toast(h('span.turntip', {}, icon(TURN), 'Turn your phone sideways for more room'));
+  if (tip) upright.addEventListener('change', turned);
   const sign = h('div.fallboard', { 'aria-hidden': 'true' }, 'Songreel');
   const panel = h('section.keys', { 'aria-label': 'Keyboard' }, h('div.keybar', {}, h('div.row.keytop', {}, kinds, where),
     h('div.row.keytools', {}, down, up, sizes, tune, loud, tube, pulse, extra)), sign, drawn, h('div.upper', {}, upper.el), bed.el, wait);
   keys = { context, out: instrument.out, panel, instrument, get name() { return SOUNDS[instrument.kind].name; },
     refresh() { where.textContent = `Track ${state.track} ▾`; },
-    close() { bed.close(); upper.close(); context.close(); panel.remove(); document.body.classList.remove('haskeys'); } };
+    close() { upright.removeEventListener('change', turned); tip?.remove(); bed.close(); upper.close(); context.close(); panel.remove(); document.body.classList.remove('haskeys'); } };
   // A swipe along the keys plays them. One that starts on the wood beside them must not be taken for the phone's own swipe back.
   panel.addEventListener('touchstart', e => { if (!e.target.closest('button, .knob')) e.preventDefault(); }, { passive: false });
   document.body.append(panel);
