@@ -12,7 +12,7 @@ const ABOUT = { comp: 'Evens out loud and quiet. Lower the threshold for more.',
 
 // turning(fx) runs all the while a control moves, with the effects as they would be.
 // track: what the effects are kept on, as track.fx. changed() runs once a setting has settled. state.rack is which one is open.
-export function rack({ h, fit, dial }, track, state, changed, more, turning = () => {}) {
+export function rack({ h, fit, dial, cut, prefs = {}, save: keep = () => {}, hear = () => null }, track, state, changed, more, turning = () => {}) {
   const el = h('div.rack');
   const fx = kind => track.fx?.[kind] || START[kind];
   const put = (kind, change) => { track.fx = { ...track.fx, [kind]: { ...structuredClone(fx(kind)), ...change } }; };
@@ -32,17 +32,34 @@ export function rack({ h, fit, dial }, track, state, changed, more, turning = ()
   function panel(kind) {
     const on = fx(kind).on;
     return h('div.unit', { role: 'group', 'aria-label': KINDS[kind][1] },
-      h('div.row', {}, h('b.grow', {}, KINDS[kind][1]), h('button.power', { 'aria-pressed': String(on), 'aria-label': `${KINDS[kind][1]} on`, onclick: () => { put(kind, { on: !fx(kind).on }); light(kind); turning(track.fx); changed(); } }, on ? 'On' : 'Off')),
+      h('div.row', {}, h('b.grow', {}, KINDS[kind][1]), kind === 'eq' && h('button.rta', { 'aria-pressed': String(!!prefs.rta), 'aria-label': 'RTA. Shows the frequencies as it plays', onclick: e => { prefs.rta = !prefs.rta; keep(); e.currentTarget.setAttribute('aria-pressed', String(prefs.rta)); el.querySelector('.curve').redraw(); } }, 'RTA'), h('button.power', { 'aria-pressed': String(on), 'aria-label': `${KINDS[kind][1]} on`, onclick: () => { put(kind, { on: !fx(kind).on }); light(kind); turning(track.fx); changed(); } }, on ? 'On' : 'Off')),
       h('div.presets', {}, Object.keys(PRESETS[kind]).map(name => h(`button${on && suits(kind, name) ? '.on' : ''}`, { onclick: () => { settle(kind, structuredClone(PRESETS[kind][name])); draw(); } }, name))),
-      kind === 'eq' ? equalizer() : [h('div.knobs', {}, (kind === 'comp' ? COMP : REVERB).map(([label, name, min, max, step, format]) => knob(label, fx(kind)[name], { min, max, step, home: START[kind][name], format, turn: v => turn(kind, { [name]: v }), settle: v => settle(kind, { [name]: v }) }))),
+      kind === 'eq' ? equalizer() : [kind === 'comp' && cut && reduction(), h('div.knobs', {}, (kind === 'comp' ? COMP : REVERB).map(([label, name, min, max, step, format]) => knob(label, fx(kind)[name], { min, max, step, home: START[kind][name], format, turn: v => turn(kind, { [name]: v }), settle: v => settle(kind, { [name]: v }) }))),
         h('p.soft', {}, ABOUT[kind])]);
+  }
+  // How far it is being turned down right now. The bar grows from the right, as it does on a studio compressor, and a line stays at the deepest for a moment.
+  function reduction() {
+    const MARKS = [20, 15, 10, 6, 3, 0], at = d => Math.sqrt(Math.min(20, d) / 20) * 100;
+    const bar = h('i'), deepest = h('u'), text = h('b.nums', {}, '0 dB'), box = h('div.reduction', { role: 'img', 'aria-label': 'Gain reduction' }, h('div.row', {}, h('small.grow', {}, 'Gain reduction'), text), h('div.trough', {}, bar, deepest), h('div.marks', {}, MARKS.map(m => h('small', { style: `right:${at(m)}%` }, m ? `−${m}` : '0'))));
+    let shown = 0, low = 0, held = 0, wrote = 0;
+    const frame = now => {
+      if (!box.isConnected) return;
+      const v = cut();
+      shown = v > shown ? v : Math.max(v, shown - 0.5);
+      if (shown >= low || now - held > 1200) { if (shown >= low) held = now; low = Math.max(shown, low - 0.3); }
+      bar.style.width = `${at(shown)}%`; deepest.style.right = `${at(low)}%`; deepest.hidden = low < 0.2;
+      if (now - wrote > 120) { wrote = now; text.textContent = low < 0.1 ? '0 dB' : `−${low.toFixed(1)} dB`; }
+      requestAnimationFrame(frame);
+    };
+    setTimeout(() => requestAnimationFrame(frame));
+    return box;
   }
   const knob = (label, value, options) => h('div.slot', {}, h('small', { 'aria-hidden': 'true' }, label), dial(label, value, { ...options, always: true }));
 
   // The graph shows what the four bands do together. Each has a point to drag: across for its frequency, up and down for its gain.
   function equalizer() {
     let band = state.band ?? 2, drag = null;
-    const live = structuredClone(fx('eq').bands), canvas = h('canvas.curve', { 'aria-hidden': 'true' }), dials = h('div.knobs'), picks = h('div.bands', { role: 'group', 'aria-label': 'Band' });
+    const bars = spectrum(), live = structuredClone(fx('eq').bands), canvas = h('canvas.curve', { 'aria-hidden': 'true' }), dials = h('div.knobs'), picks = h('div.bands', { role: 'group', 'aria-label': 'Band' });
     const save = () => { settle('eq', { bands: structuredClone(live) }); }, moved = () => { curve(); turn('eq', { bands: live }); };
     const pitchAt = (x, w) => LOWEST - 0.3 + x / w * (HIGHEST - LOWEST + 0.6), xOf = (pitch, w) => (pitch - LOWEST + 0.3) / (HIGHEST - LOWEST + 0.6) * w, yOf = (gain, hgt) => hgt / 2 - gain / (RANGE + 3) * hgt / 2;
     function curve() {
@@ -50,13 +67,14 @@ export function rack({ h, fit, dial }, track, state, changed, more, turning = ()
       const [c, w, hgt] = fit(canvas);
       c.font = '600 10px Jost, sans-serif';
       c.textAlign = 'center';
-      for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) { const x = xOf(Math.log2(f), w); c.fillStyle = '#ffffff18'; c.fillRect(x, 0, 1, hgt); if (![50, 200, 2000].includes(f)) { c.fillStyle = '#ffffff80'; c.fillText(f < 1000 ? f : `${f / 1000}k`, x, hgt - 5); } }
+      for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) { const x = xOf(Math.log2(f), w); c.fillStyle = '#ffffff18'; c.fillRect(x, 0, 1, hgt); if (!prefs.rta && ![50, 200, 2000].includes(f)) { c.fillStyle = '#ffffff80'; c.fillText(f < 1000 ? f : `${f / 1000}k`, x, hgt - 5); } }
+      if (prefs.rta) { const at = f => xOf(Math.log2(f), w); bars.draw(c, at, at(2 ** (1 / 3)) - at(1), hgt); c.font = '600 10px Jost, sans-serif'; }
       for (const g of [-12, 0, 12]) { c.fillStyle = g ? '#ffffff14' : '#ffffff45'; c.fillRect(0, yOf(g, hgt), w, 1); }
       const gains = response({ bands: live }, Array.from({ length: Math.ceil(w / 2) + 1 }, (_, i) => hertz(pitchAt(i * 2, w))));
       c.beginPath();
       gains.forEach((g, i) => c.lineTo(i * 2, yOf(g, hgt)));
       c.strokeStyle = '#ffb65c'; c.lineWidth = 2.5; c.lineJoin = 'round'; c.stroke();
-      c.lineTo(w, yOf(0, hgt)); c.lineTo(0, yOf(0, hgt)); c.fillStyle = '#ffb65c2e'; c.fill();
+      c.lineTo(w, yOf(0, hgt)); c.lineTo(0, yOf(0, hgt)); if (!prefs.rta) { c.fillStyle = '#ffb65c2e'; c.fill(); }
       live.forEach((b, i) => {
         c.beginPath(); c.arc(xOf(b.pitch, w), yOf(b.gain, hgt), i === band ? 11 : 8.5, 0, 7);
         c.fillStyle = COLORS[i]; c.fill();
@@ -93,7 +111,9 @@ export function rack({ h, fit, dial }, track, state, changed, more, turning = ()
     const drop = () => { if (drag?.moved) save(); drag = null; };
     canvas.addEventListener('pointerup', drop);
     canvas.addEventListener('pointercancel', drop);
-    new ResizeObserver(curve).observe(canvas);
+    const look = () => bars.run(canvas, () => prefs.rta, hear, curve);
+    canvas.redraw = () => { curve(); look(); };
+    new ResizeObserver(() => { curve(); look(); }).observe(canvas);
     controls();
     return [canvas, picks, dials];
   }
@@ -119,12 +139,41 @@ export function analyzer() {
     });
   };
 }
+// Real time: what is being heard at this moment, as a bar for each third of an octave. They rise at once and fall slowly, and a line
+// stays at the top for a while. hear() gives { samples, rate, at }, or null while nothing plays.
+function spectrum() {
+  const levels = THIRDS.map(() => 0), tops = THIRDS.map(() => 0);
+  let analyze = null, looking = false;
+  return {
+    run(canvas, wanted, hear, draw) {
+      if (looking || !wanted()) return;
+      looking = true;
+      const frame = () => {
+        if (!canvas.isConnected || !wanted()) { looking = false; levels.fill(0); tops.fill(0); return; }
+        const heard = hear(), now = heard && (analyze ||= analyzer())(heard.samples, heard.rate, heard.at);
+        if (now || tops.some(v => v > 0.001)) { levels.forEach((was, i) => { const v = Math.max(now ? now[i] : 0, was - 0.022); levels[i] = v < 0.001 ? 0 : v; tops[i] = Math.max(v, tops[i] - 0.005, 0); }); draw(); }
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    },
+    // xOf: where a frequency is. wide: how much room a third of an octave has.
+    draw(c, xOf, wide, hgt) {
+      THIRDS.forEach((f, i) => {
+        const x = xOf(f) - wide / 2 + 0.75, tall = levels[i] * (hgt - 14);
+        c.fillStyle = '#4fb3a5'; c.globalAlpha = 0.75; c.fillRect(x, hgt - 14 - tall, wide - 1.5, tall);
+        c.globalAlpha = 1; if (tops[i] > 0.01) { c.fillStyle = '#a5efe2'; c.fillRect(x, hgt - 15 - tops[i] * (hgt - 14), wide - 1.5, 1.5); }
+      });
+      c.font = '600 10px Jost, sans-serif'; c.textAlign = 'center'; c.fillStyle = '#ffffff90';
+      for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) c.fillText(f < 1000 ? f : `${f / 1000}k`, xOf(f), hgt - 3);
+    },
+  };
+}
 // The graphic equalizer on the whole mix. The sliders stand under the curve they make together. Two taps on one put it back to the middle.
 // prefs.bands: how many sliders. prefs.rta: whether to show what is playing behind the curve. hear() gives { samples, rate, at }, or null while nothing plays.
 const MOST = 12;
 export function graphicEQ({ h, fit, prefs, save, hear, turning = () => {} }, take, changed) {
-  const get = () => take.finish?.graphic || { on: false, gains: prefs.bands === 31 ? THIRDS.map(() => 0) : FLAT }, gains = [...get().gains], levels = THIRDS.map(() => 0), tops = THIRDS.map(() => 0);
-  let starts, analyze = null, looking = false;
+  const get = () => take.finish?.graphic || { on: false, gains: prefs.bands === 31 ? THIRDS.map(() => 0) : FLAT }, gains = [...get().gains], bars = spectrum();
+  let starts;
   const power = h('button.power', { 'aria-label': 'Graphic EQ on', onclick: () => put(!get().on) }), canvas = h('canvas.curve.short', { 'aria-hidden': 'true' }), sliders = [], octaves = h('div.octaves');
   const presets = h('div.presets', { role: 'group', 'aria-label': 'Starting points' }, Object.keys(GRAPHICS).map((name, i) => h('button', { onclick: () => { gains.splice(0, gains.length, ...starts[i]); put(true); } }, name)));
   const sizes = [10, 31].map(n => h('button', { onclick: () => { if (gains.length === n) return; prefs.bands = n; save(); gains.splice(0, gains.length, ...regraph(gains, n)); build(); if (take.finish?.graphic) put(get().on); } }, `${n} bands`));
@@ -135,16 +184,7 @@ export function graphicEQ({ h, fit, prefs, save, hear, turning = () => {} }, tak
     if (!canvas.isConnected) return;
     const [c, w, hgt] = fit(canvas), y = gain => hgt / 2 - gain / (MOST + 4) * hgt / 2;
     const list = centers(gains), step = list.length === 10 ? 1 : 1 / 3, span = list.length * step, xOf = f => (Math.log2(f / list[0]) + step / 2) / span * w;
-    if (prefs.rta) {
-      const wide = w / span / 3;
-      THIRDS.forEach((f, i) => {
-        const x = xOf(f) - wide / 2 + 0.75, tall = levels[i] * (hgt - 14);
-        c.fillStyle = '#4fb3a5'; c.globalAlpha = 0.75; c.fillRect(x, hgt - 14 - tall, wide - 1.5, tall);
-        c.globalAlpha = 1; if (tops[i] > 0.01) { c.fillStyle = '#a5efe2'; c.fillRect(x, hgt - 15 - tops[i] * (hgt - 14), wide - 1.5, 1.5); }
-      });
-      c.font = '600 10px Jost, sans-serif'; c.textAlign = 'center'; c.fillStyle = '#ffffff90';
-      for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) c.fillText(f < 1000 ? f : `${f / 1000}k`, xOf(f), hgt - 3);
-    }
+    if (prefs.rta) bars.draw(c, xOf, w / span / 3, hgt);
     for (const g of [-MOST, 0, MOST]) { c.fillStyle = g ? '#ffffff14' : '#ffffff45'; c.fillRect(0, y(g), w, 1); }
     // Each slider stands right under its own place on the curve.
     const made = response(graphic(gains), Array.from({ length: Math.ceil(w / 2) + 1 }, (_, i) => list[0] * 2 ** (i * 2 / w * span - step / 2)));
@@ -153,18 +193,7 @@ export function graphicEQ({ h, fit, prefs, save, hear, turning = () => {} }, tak
     c.strokeStyle = get().on ? '#ffb65c' : '#8d7f6a'; c.lineWidth = 2.5; c.lineJoin = 'round'; c.stroke();
     c.lineTo(w, y(0)); c.lineTo(0, y(0)); if (!prefs.rta) { c.fillStyle = get().on ? '#ffb65c2e' : '#ffffff10'; c.fill(); }
   }
-  // Real time: what is being heard at this moment, as a bar for each third of an octave. They rise at once and fall slowly, and a line stays at the top for a while.
-  function look() {
-    if (looking || !prefs.rta) return;
-    looking = true;
-    const frame = () => {
-      if (!canvas.isConnected || !prefs.rta) { looking = false; levels.fill(0); tops.fill(0); return; }
-      const heard = hear(), now = heard && (analyze ||= analyzer())(heard.samples, heard.rate, heard.at);
-      if (now || tops.some(v => v > 0.001)) { levels.forEach((was, i) => { const v = Math.max(now ? now[i] : 0, was - 0.022); levels[i] = v < 0.001 ? 0 : v; tops[i] = Math.max(v, tops[i] - 0.005, 0); }); curve(); }
-      requestAnimationFrame(frame);
-    };
-    requestAnimationFrame(frame);
-  }
+  const look = () => bars.run(canvas, () => prefs.rta, hear, curve);
   function build() {
     starts = Object.values(GRAPHICS).map(all => regraph(all, gains.length));
     sliders.length = 0;

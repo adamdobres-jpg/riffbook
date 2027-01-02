@@ -67,7 +67,8 @@ function equalize(x, eq, rate) {
   }
 }
 // Turns down what is louder than the threshold, easing in over 6 dB around it. Both sides of a stereo sound are turned down
-// together, so that nothing seems to move. state carries it over from one piece of a sound to the next.
+// together, so that nothing seems to move. state.cuts, if it is there, gets how far it was turned down, in decibels, CUTS times a second. state carries it over from one piece of a sound to the next.
+export const CUTS = 50;
 export function compress(sides, { threshold, ratio, attack, release, makeup }, rate, state = {}) {
   const block = 16, ease = ms => 1 - Math.exp(-block / (rate * ms / 1000)), down = ease(attack), up = ease(release), lift = 10 ** (makeup / 20), knee = 6;
   let { cut = 0, last = lift } = state;
@@ -77,6 +78,7 @@ export function compress(sides, { threshold, ratio, attack, release, makeup }, r
     for (const x of sides) for (let j = i; j < end; j++) top = Math.max(top, Math.abs(x[j]));
     const over = 20 * Math.log10(top) - threshold, wide = over <= -knee / 2 ? 0 : over >= knee / 2 ? over : (over + knee / 2) ** 2 / (2 * knee), want = wide * (1 - 1 / ratio);
     cut += (want - cut) * (want > cut ? down : up);
+    if (state.cuts) { const at = Math.floor(i * CUTS / rate); if (cut > state.cuts[at]) state.cuts[at] = cut; }
     const next = lift * 10 ** (-cut / 20);
     for (const x of sides) for (let j = i; j < end; j++) x[j] *= last + (next - last) * (j - i + 1) / block;
     last = next;
@@ -107,12 +109,14 @@ export function reverberate(x, { amount, size, tone }, rate, room = roomOf(rate)
 }
 // For a whole mix: one or two sides, as numbers up to 1, changed where they are.
 export function shape(sides, rate, { eq, comp }) { for (const x of sides) equalize(x, eq, rate); if (comp) compress(sides, comp, rate); }
+// How much room to note it in, for a sound of so many samples.
+export const cutsFor = (samples, rate, fx) => fx.comp?.on ? new Float32Array(Math.ceil(samples.length * CUTS / rate) + 6 * CUTS) : undefined;
 // samples: Int16Array. Gives back Float32Array on the same scale, which may go past it, as the fader comes after.
-export function applyEffects(samples, rate, fx) {
+export function applyEffects(samples, rate, fx, cuts) {
   const ring = fx.reverb?.on ? Math.round(rate * (1 + 4 * fx.reverb.size / 100)) : 0, x = new Float32Array(samples.length + ring);
   for (let i = 0; i < samples.length; i++) x[i] = samples[i] / 32768;
   if (fx.eq?.on) equalize(x, fx.eq, rate);
-  if (fx.comp?.on) compress([x], fx.comp, rate);
+  if (fx.comp?.on) compress([x], fx.comp, rate, { cuts });
   if (fx.reverb?.on) reverberate(x, fx.reverb, rate);
   for (let i = 0; i < x.length; i++) x[i] *= 32768;
   return x;
