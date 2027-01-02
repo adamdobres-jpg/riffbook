@@ -614,3 +614,12 @@ progress { width: 100%; height: 8px; margin: 12px 0; accent-color: var(--accent)
 .tofolder { background: #6b4226; } .folders [aria-pressed=true] { background: var(--accent); color: light-dark(#fff8ea, #2a1608); }
 .infolder { justify-content: space-between; margin-top: 8px; } .newfolder { margin-top: 10px; } .newfolder input { margin: 0; width: 0; } .newfolder button { flex: none; min-height: 44px; padding: 0 12px; }
 .chips.scroll > span { flex: none; align-self: center; font-size: 15px; } .chips.scroll > span b { color: var(--ink); } .chips .shutrhymes { padding: 0; width: 44px; background: none; color: var(--soft); }
+
+/* The drummer's own track, in gold */
+.lane.drums { background: linear-gradient(#6b4a14, #4b320c); border-top: 1px solid #e0a53a66; } .lane.drums[hidden] { display: none; }
+.lane.drums .tape { background: linear-gradient(#ffd98a, #eeb04a); } .lane.drums .blank { margin-left: 0; background: #0003; box-shadow: inset 0 0 0 1px #ffcf7a40; color: #ffdc9c; font-size: 13px; }
+.kit { flex: none; width: var(--name); height: 100%; min-height: 0; padding: 0 2px 0 6px; display: flex; align-items: center; gap: 4px; color: #ffe2ab; font-size: 12.5px; font-weight: 600; text-align: left; white-space: nowrap; }
+.kit svg { display: block; width: 20px; height: 20px; overflow: visible; } .kit i { margin-left: 1px; font: 8px sans-serif; opacity: .8; }
+@media (max-width: 350px) { .kit { padding-left: 4px; gap: 2px; font-size: 11.5px; } .kit svg { width: 16px; height: 16px; } }
+.drumming { flex: none; gap: 6px; margin: -2px 0 8px; padding: 3px 10px; border-radius: 9px; font-size: 14px; font-weight: 600; color: #ffe2ab; background: linear-gradient(#6b4a14, #4b320c); } .drumming svg { display: block; width: 22px; height: 22px; overflow: visible; } .drumming span:nth-child(2) { min-width: 46px; }
+@media (max-height: 600px) { .drumming { margin-bottom: 4px; } .drumming canvas { height: 20px !important; } }

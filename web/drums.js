@@ -68,6 +68,13 @@ export class Drummer {
     }
   }
 }
+// How loud the drums are at a moment, from 0 to 1, to draw them as they play.
+export function loudAt(feel, bpm, seconds) {
+  const { beats } = GROOVES[feel], beat = seconds * bpm / 60, bar = Math.floor(beat / beats);
+  return beat < 0 ? 0 : Math.max(0, ...barOf(feel, bar).map(hit => { const since = (beat - bar * beats - hit.beat) * 60 / bpm; return since < 0 ? 0 : hit.loud / 128 * Math.exp(-since * 14); }));
+}
+// How many bars a stretch of drums comes to. A bar that is cut short counts.
+export const barsIn = (feel, bpm, seconds) => Math.max(1, Math.ceil(seconds * bpm / 60 / GROOVES[feel].beats - 0.02));
 // What was played along to, as a track of its own. Gives back samples.
 export async function drumTrack(feel, bpm, seconds, rate) {
   const context = new OfflineAudioContext(1, Math.max(1, Math.round(seconds * rate)), rate);

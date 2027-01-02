@@ -19,7 +19,7 @@ import { finishUnits } from './finish.js';
 import { lineUp } from './lineup.js';
 import { RATE as HEARD_RATE } from './transcribe.js';
 import { RATE as CHORD_RATE } from './ears.js';
-import { Drummer, GROOVES, drumTrack, loadKit } from './drums.js';
+import { Drummer, GROOVES, barsIn, drumTrack, loadKit, loudAt } from './drums.js';
 import { LOOKS, canMakeVideo, openVideo, sungLines } from './video.js';
 import { openStudio } from './studio.js';
 import { ALL_KEYS, commonChords, keyName, louder, mix, nextTitle, noteName, parseChord, parseLyrics, prefersFlats, resample, shiftKey, spans, stereoMix, toInt16, toMono, transposeSong, unweave, wavHeader, zip } from './music.js';
@@ -201,7 +201,7 @@ async function raise(take, channel) {
 }
 // The take as it should sound: each channel through its effects, then mixed together.
 // kept: a Map that holds on to finished channels, so that only the one that changed is worked out again.
-// solo: a Set of the only channels to hear, which are heard as they are, without the finishing. without: a channel to leave out.
+// solo: a Set of the only channels to hear, which are heard as they are, without the finishing. without: a list of channels to leave out.
 // flat: in mono, whatever the pans say. The blob's `sides` is 2 if it is in stereo, which it is once anything is panned.
 // onReport: told what the mastering found and did. levels: a Map to fill with how loud each channel is.
 async function wavOf(take, { kept = new Map(), solo, without, levels, flat, onReport } = {}) {
@@ -211,7 +211,7 @@ async function wavOf(take, { kept = new Map(), solo, without, levels, flat, onRe
     const channels = [take, ...layers], used = new Set(), heard = [], recipe = [];
     for (const c of channels) {
       const id = soundId(c), loud = (c.volume ?? 1) * master;
-      if (c === without || !loud || (solo?.size ? !solo.has(c) : c.muted)) continue;
+      if (without?.includes(c) || !loud || (solo?.size ? !solo.has(c) : c.muted)) continue;
       const on = working(c.fx), name = `${id} ${c.duration} ${c.raised || ''} ${on ? JSON.stringify(c.fx) : ''}`;
       let samples = kept.get(name);
       if (!samples) {
@@ -373,7 +373,7 @@ async function packSession(song, take, message) {
   for (const [, c] of channels) sounds.push({ id: soundId(c), samples: await int16Of(soundId(c)) });
   const file = new File(pack({ trade: song.trade, from: prefs.name, message, song: { title: song.title, lyrics: song.lyrics, key: song.key, bpm: song.bpm, beats: song.beats, capo: song.capo },
     take: take && { id: take.id, title: take.title, key: take.key, bpm: take.bpm, master: take.master, marks: take.marks, times: take.times,
-      channels: channels.map(([track, c]) => ({ ...soundOf(c), sound: soundId(c), kin: [...new Set([...channelTakes(c).map(t => t.id), ...(c.kin || [])])], track, name: channelName(take, c), by: c.by || prefs.name, volume: c.volume, pan: c.pan, muted: c.muted, fx: c.fx })) } }, sounds),
+      channels: channels.map(([track, c]) => ({ ...soundOf(c), sound: soundId(c), kin: [...new Set([...channelTakes(c).map(t => t.id), ...(c.kin || [])])], track, name: channelName(take, c), by: c.by || prefs.name, volume: c.volume, pan: c.pan, muted: c.muted, fx: c.fx, drums: c.drums, beat: c.beat })) } }, sounds),
   fileName(`${song.title}, from ${prefs.name}`) + ENDING, { type: 'application/octet-stream' });
   song.known = [...new Set([...(song.known || []), ...sounds.map(s => s.id)])];
   song.agreed = song.lyrics;
@@ -423,10 +423,10 @@ async function openSession(file) {
     if (!take && sent.take?.channels.length) {
       const [first, ...rest] = sent.take.channels, { id: sound, track, name, ...main } = bare(first), { channels, ...about } = sent.take;
       take = { ...newTake(song.id), ...about, ...main, sound, channelName: /^Track \d+$/.test(name) ? '' : name, songId: song.id, kin: first.kin,
-        layers: rest.map((c, i) => ({ ...bare(c), kin: c.kin, track: c.track > 1 ? c.track : i + 2 })) };
+        layers: rest.map((c, i) => ({ ...bare(c), kin: c.kin, track: c.track > 1 || c.drums ? c.track : i + 2 })) };
       await db.storeEdit(take, sent.take.channels.map(audio));
       state.takes.push(take);
-      added = sent.take.channels.map((c, i) => `Track ${i ? take.layers[i - 1].track : 1}${c.by ? `, by ${c.by}` : ''}`);
+      added = sent.take.channels.map((c, i) => `${c.drums ? 'Drums' : `Track ${i ? take.layers[i - 1].track : 1}`}${c.by ? `, by ${c.by}` : ''}`);
       open(song.id, take.id, { tab: 'record' });
     } else {
       open(song.id, take?.id, { tab: 'record' });
@@ -439,9 +439,10 @@ async function openSession(file) {
           remember(take);
           take.layers = [...layersOf(take), ...found.layers.map(c => ({ ...bare(c), kin: c.kin }))];
           for (const { track, channel } of found.takes) { const c = on.get(track), { id, number, offset, duration, sampleRate, made, raised, called, by, peaks } = bare(channel); c.others = [...(c.others || []), { id, number, offset, duration, sampleRate, made, raised, called, by, peaks }]; }
+          settleDrums(take);
           await db.storeEdit(take, [...found.layers, ...found.takes.map(t => t.channel)].map(audio));
           remember(take, `what ${friend} added`);
-          added = [...found.layers.map(c => `Track ${c.track} is new${c.by ? `, by ${c.by}` : ''}`), ...found.takes.map(t => `Track ${t.track} has a new take${t.channel.by ? `, by ${t.channel.by}` : ''}`)];
+          added = [...found.layers.map(c => `${c.drums ? 'The drummer' : `Track ${c.track}`} is new${c.by ? `, by ${c.by}` : ''}`), ...found.takes.map(t => `${t.track ? `Track ${t.track}` : 'The drums'} ${t.track ? 'has' : 'have'} a new take${t.channel.by ? `, by ${t.channel.by}` : ''}`)];
           player?.load();
         }
       }
@@ -944,6 +945,7 @@ function dropFrom(button, menu, onClose) {
   addEventListener('scroll', shut, { passive: true });
   return dialog;
 }
+let showClick = () => {};
 // What keeps time: nothing, the metronome or the drummer. Each has a sliding switch with its name on, turning one on turns the other off, and a drawer slides
 // out beneath: for the metronome, whether it clicks all the way or only counts you in, and for the drummer, what to play. The tempo is set above them, whether either is on or not.
 function clickSwitch(song) {
@@ -955,7 +957,7 @@ function clickSwitch(song) {
   const clicks = h('div.ways', { role: 'group', 'aria-label': 'When it clicks' }, ways), plays = h('div.ways', { role: 'group', 'aria-label': 'What the drummer plays' }, feels), drawer = h('div.drawer', {}, clicks);
   const tempo = h('button.bpm.nums', { onclick: () => tempoSheet(song) }), tap = h('button.tap', { onpointerdown: e => tapTempo(e, set), onclick: e => { if (!e.detail) tapTempo(e, set); } }, 'Tap');
   let saving;
-  const show = () => {
+  const show = showClick = () => {
     for (const [el, on] of [[metronome, prefs.click && !prefs.drummer], [drums, prefs.click && prefs.drummer]]) { el.classList.toggle('swinging', on); el.setAttribute('aria-checked', String(on)); el.style.setProperty('--beat', `${60 / clickTempo(song)}s`); }
     if (prefs.click) drawer.replaceChildren(prefs.drummer ? plays : clicks);
     drawer.classList.toggle('open', prefs.click);
@@ -973,7 +975,7 @@ function clickSwitch(song) {
     song.bpm = Math.min(240, Math.max(40, Math.round(bpm)));
     show();
     clearTimeout(saving);
-    saving = setTimeout(() => { if (findSong(song.id)) saveSong(song); if (preview) hearFeel(song, preview.feel, show); }, 300);
+    saving = setTimeout(() => { if (findSong(song.id)) saveSong(song); if (preview) hearFeel(song, preview.feel); const take = findTake(state.take); if (onlyDrums(take) && state.song === song.id && drumBpm(song, take, take) !== song.bpm) layDrums(song, { bpm: song.bpm }); }, 300);
   }
   // One at a time, or hold it down to run.
   const nudge = (by, label, sign) => {
@@ -990,36 +992,44 @@ function clickSwitch(song) {
     Object.assign(prefs, { click: on, drummer, keepGoing: all });
     savePrefs();
     show();
+    showDrums();
     document.querySelector('.lamp')?.remove();
     if (prefs.click) document.querySelector('.machine.face').append(clickLamp());
   }
   function pickFeel(feel) {
     if (preview?.feel === feel) return stopPreview();
-    const was = GROOVES[feelOf(song)], next = GROOVES[feel];
-    // Each comes at the tempo it sounds best at, unless you have set your own. That can't carry over to another count of beats.
-    if (!song.bpm || song.bpm === was.bpm || (song.beats || 4) !== next.beats) song.bpm = next.bpm;
-    Object.assign(song, { groove: feel, beats: next.beats });
-    saveSong(song);
-    hearFeel(song, feel, show);
+    const take = findTake(state.take), had = take && drumsOf(take);
+    if (!suits(take, feel)) return;
+    chooseFeel(song, take, feel);
+    hearFeel(song, feel);
     show();
+    // Drums that are there already are played again the new way.
+    if (had && had.drums !== feel) layDrums(song, { feel, ...(onlyDrums(take) && { bpm: song.bpm }) }); else if (!had) document.querySelector('.lane.drums .kit span')?.firstChild.replaceWith(GROOVES[feel].label);
   }
   show();
   return [strip, h('div.keepers', { role: 'group', 'aria-label': 'Keeping time' }, metronome, drums), drawer];
+}
+function chooseFeel(song, take, feel) {
+  const was = GROOVES[feelOf(song)], next = GROOVES[feel];
+  // Each comes at the tempo it sounds best at, unless you have set your own or played to it. Yours can't carry over to another count of beats.
+  if (!(take?.clicked && !onlyDrums(take)) && (!song.bpm || song.bpm === was.bpm || (song.beats || 4) !== next.beats)) song.bpm = next.bpm;
+  Object.assign(song, { groove: feel, beats: next.beats });
+  saveSong(song);
 }
 // What the drummer plays in this session: what was picked, or else the first that fits its beats.
 function feelOf(song) {
   const fits = feel => GROOVES[feel]?.beats === (song?.beats || prefs.beats);
   return fits(song?.groove) ? song.groove : Object.keys(GROOVES).find(fits) || 'folk';
 }
-// Four bars of it, to see whether it suits. changed: called when it starts and stops.
+// Four bars of it, to see whether it suits.
 let preview = null;
 function stopPreview() { const was = preview; preview = null; was?.stop(); }
-async function hearFeel(song, feel, changed) {
+async function hearFeel(song, feel) {
   stopPreview();
   player?.audio.pause();
   const context = openPlayer(), beat = 60 / clickTempo(song), { beats } = GROOVES[feel];
   let timer, end;
-  const mine = preview = { feel, stop() { clearInterval(timer); clearTimeout(end); context.close().catch(() => {}); changed(); } };
+  const mine = preview = { feel, stop() { clearInterval(timer); clearTimeout(end); context.close().catch(() => {}); showClick(); } };
   try {
     const drummer = new Drummer(context, context.destination, await loadKit());
     if (preview !== mine) return;
@@ -1036,12 +1046,106 @@ async function hearFeel(song, feel, changed) {
     toast('The drums need the internet the first time. Try again when you’re online.');
   }
 }
-const hasDrums = take => [take, ...layersOf(take)].some(l => l.drums || l.name === 'Drums');
-// The drums that were played along to, kept as a track of their own beneath the take.
-async function addDrums(take, { feel, bpm }) {
-  const rate = take.sampleRate, samples = await drumTrack(feel, bpm, fullLength(take), rate), id = crypto.randomUUID();
-  for (let at = 0, n = 0; at < samples.length; at += rate, n++) await db.putAudio(id, n, toInt16(samples.subarray(at, at + rate)).buffer);
-  take.layers = [...layersOf(take), { id, name: 'Drums', drums: feel, track: freeTrack(tracksOf(take)), offset: 0, volume: 0.8, duration: samples.length / rate, sampleRate: rate, made: Date.now(), peaks: peaksOf(toInt16(samples), rate) }];
+const isDrums = channel => !!channel.drums && Object.hasOwn(GROOVES, channel.drums), drumsOf = take => tracksOf(take).get(0);
+const onlyDrums = take => !!take && isDrums(take) && !layersOf(take).length;
+// Just as the drummer played them, so they can carry on past the end. Not so once they have been cut or moved.
+const asPlayed = channel => channel.beat?.sound === soundId(channel) && !channel.offset;
+const drumBpm = (song, take, channel) => channel?.beat?.bpm || take?.clicked && take.bpm || clickTempo(song);
+// Everything but the drums, which may run on past the end of it.
+const songLength = take => Math.max(0, ...[...tracksOf(take)].filter(([n]) => n).map(([, c]) => (c.offset || 0) + c.duration));
+// Plays the drums onto their own track, in place of any that are there.
+async function addDrums(take, { feel, bpm }, seconds) {
+  const rate = take.sampleRate, samples = toInt16(await drumTrack(feel, bpm, seconds, rate)), id = crypto.randomUUID(), had = drumsOf(take);
+  for (let at = 0, n = 0; at < samples.length; at += rate, n++) await db.putAudio(id, n, samples.slice(at, at + rate).buffer);
+  const sound = { drums: feel, beat: { sound: id, bpm }, offset: 0, duration: samples.length / rate, sampleRate: rate, made: Date.now(), raised: undefined, peaks: peaksOf(samples, rate) };
+  if (had) { const old = soundId(had); Object.assign(had, sound, { kin: [...(had.kin || []), old] }, had === take ? { sound: id } : { id }); binned([old]); }
+  else take.layers = [...layersOf(take), { id, name: 'Drums', track: 0, volume: 0.8, ...sound }];
+}
+// Track 1 is the take itself, so when something else is to be there it is moved in, with everything that was set on it.
+function moveUp(take, channel) {
+  const { name, others = [], volume, pan, fx, muted, cleaned, words, heard, drums, beat, kin } = channel;
+  Object.assign(take, soundOf(channel), { id: take.id, sound: soundId(channel), others, volume, pan, fx, muted, cleaned, drums, beat, kin, channelName: /^Track \d+$/.test(name) ? '' : name }, words && { words }, heard && { heard });
+  take.layers = layersOf(take).filter(l => l !== channel);
+}
+// Once something is recorded over drums that were alone, it becomes the take and the drums go beneath it. Gives back whether it did.
+function settleDrums(take) {
+  const first = isDrums(take) && [...tracksOf(take)].find(([n]) => n)?.[1];
+  if (!first) return false;
+  const { volume, pan, fx, muted, drums, beat, kin, others = [] } = take, under = { ...soundOf(take), name: 'Drums', track: 0, volume, pan, fx, muted, drums, beat, kin, others };
+  moveUp(take, first);
+  take.layers = [...take.layers, under];
+  return true;
+}
+// Lays drums down, or plays the ones that are there again. bars: how many, 'song' for as long as what is recorded, or nothing for as many as before.
+let laying = false;
+async function layDrums(song, { bars, feel, bpm } = {}) {
+  if (active || laying) return;
+  const before = findTake(state.take), had = before && drumsOf(before), alone = !before || onlyDrums(before);
+  feel ||= had?.drums || feelOf(song); bpm ||= drumBpm(song, before, had);
+  const bar = GROOVES[feel].beats * 60 / bpm, old = had && { bar: GROOVES[had.drums].beats * 60 / drumBpm(song, before, had) };
+  const seconds = bars === 'song' ? songLength(before) : bars ? bars * bar : alone ? Math.round(had.duration / old.bar) * bar : had.duration;
+  const slow = setTimeout(() => toast('Getting the drummer…'), 500);
+  laying = true;
+  try {
+    const take = before || newTake(song.id, { channelName: 'Drums', volume: 0.8 });
+    if (before) { await loadKit(); if (active || !state.takes.includes(before)) return; await addDrums(take, { feel, bpm }, seconds); }
+    else {
+      await addDrums(take, { feel, bpm }, seconds);
+      moveUp(take, take.layers[0]);
+    }
+    if (alone) Object.assign(take, { bpm, beats: GROOVES[feel].beats, clicked: true });
+    await db.put('takes', take);
+    if (before) remember(take, had ? 'the change to the drums' : 'the drums');
+    else { state.takes.push(take); steps.push({ added: take, was: state.take, what: 'the drums' }); undone = []; }
+    Object.assign(song, { groove: feel, beats: GROOVES[feel].beats }); if (alone) song.bpm = bpm;
+    saveSong(song);
+    if (state.song !== song.id || active) return;
+    if (!before) state.take = take.id; else if (state.take === take.id) player?.load();
+    render();
+    document.querySelector('.toast')?.remove();
+    if (!had && !alone && !before.clicked) toast('The drums can drift from a track that wasn’t played to a beat. Tap Undo to take them off.');
+  } catch (error) { console.error(error); toast('The drums need the internet the first time. Try again when you’re online.'); }
+  finally { laying = false; clearTimeout(slow); }
+}
+// Another groove has to count the same as what was played to the last one.
+function suits(take, feel) {
+  const had = take && drumsOf(take), now = had ? GROOVES[had.drums].beats : take?.clicked && take.beats, next = GROOVES[feel];
+  if (!take || onlyDrums(take) || !now || now === next.beats) return true;
+  toast(`${next.label} counts in ${next.beats}, and what you’ve recorded counts in ${now}. It wouldn’t fit.`);
+  return false;
+}
+async function dropDrums(take) {
+  const had = drumsOf(take);
+  if (had === take) return deleteTake(take, 'Drums');
+  take.layers = layersOf(take).filter(l => l !== had);
+  player?.solo.delete(had);
+  binned([had.id, ...(had.others || []).map(o => o.id)]);
+  try { await db.put('takes', take); remember(take, 'deleting the drums'); } catch (error) { failed(error); }
+  player?.load();
+  render();
+  undoBar('Deleted the drums.', undo);
+}
+// The drummer's own track, in gold beneath the rest. It is there while the drummer is on, and for as long as there are drums on it.
+let showDrums = () => {};
+function drumLane(song, take, channel, laid) {
+  const feel = channel?.drums || feelOf(song), canvas = channel && h('canvas', { 'aria-hidden': 'true' }), count = channel && barsIn(feel, drumBpm(song, take, channel), channel.duration);
+  const which = h('button.kit', { 'aria-label': `Drums, ${GROOVES[feel].label}. Change the groove`, 'aria-haspopup': 'menu', onclick: () => dropDown(which, Object.entries(GROOVES).map(([id, g]) => [id, g.label, g.about]), feel, next => {
+    if (next === feel || !suits(take, next)) return;
+    if (channel) return layDrums(song, { feel: next, ...(onlyDrums(take) && GROOVES[next].beats !== GROOVES[feel].beats && { bpm: GROOVES[next].bpm }) });
+    chooseFeel(song, take, next);
+    render();
+  }) }, drumArt(), h('span', {}, GROOVES[feel].label, h('i', {}, '▾')));
+  const fill = from => dropDown(from, [...(take && songLength(take) ? [['song', 'The whole song', 'As long as what you’ve recorded']] : []), ...[4, 8, 16, 32].map(n => [n, `${n} bars`, precise(n * GROOVES[feel].beats * 60 / drumBpm(song, take, channel)).replace(/\.\d$/, '')])], count, bars => layDrums(song, { bars }));
+  const bars = h('button.which.many', { 'aria-label': channel ? `${count} bars. Change` : 'Fill bars', 'aria-haspopup': 'menu', onclick: () => fill(bars) }, h('small', {}, 'Bars'), h('span', {}, channel ? String(count) : '+', channel && h('i', {}, '▾')));
+  const mute = channel && h('button.hush', { 'aria-label': 'Mute the drums', 'aria-pressed': String(!!channel.muted), onclick: () => { channel.muted = !channel.muted; mute.setAttribute('aria-pressed', String(channel.muted)); row.classList.toggle('silent', channel.muted); mixChanged(take); } }, 'M');
+  const row = h(`div.lane.drums${channel?.muted ? '.silent' : ''}`, { role: 'group', 'aria-label': 'Drums' }, which, bars,
+    channel ? h('div.tape', {}, canvas) : h('button.tape.blank', { onclick: () => fill(bars) }, 'Plays along. Tap to fill bars'),
+    channel && h('button.cut', { 'aria-label': 'Delete the drums', onclick: () => dropDrums(take) }, icon(BIN)), mute);
+  row.mark = () => {};
+  if (channel) row.paint = laid(canvas, channel, '#4a2c00');
+  showDrums = () => { row.hidden = !song || !channel && !(prefs.click && prefs.drummer); };
+  showDrums();
+  return row;
 }
 // A small dial. Drag it to turn it, or tap its left or right side for one step. Its name gives way to the setting once it is turned, and tapping that puts it back.
 // turn(value) runs as it moves, and settle(value) once it has stopped.
@@ -1270,7 +1374,9 @@ function chordsButton(song, take) {
   const button = h('button.option', { onclick: () => {
     if (!take.times?.length || !timesFor(sungRows(song.lyrics), take.times).some(t => t !== null)) return ask('Time the words first', { text: 'Songreel needs to know when each line starts, so the chords land above the right one. It takes one listen: tap as each line begins, or sing along.', actions: [['Tap along', 'tap', 'primary'], ...(canListen() ? [['Sing along', 'sing']] : [])] }).then(how => { if (how && player) startTapping(song, take, how === 'sing'); });
     const on = tracksOf(take);
-    if (on.size < 2) return findChords(song, take, take);
+    on.delete(0);
+    if (!on.size) return toast('Record something first. The drums have no chords in them.');
+    if (on.size < 2) return findChords(song, take, [...on.values()][0]);
     dropDown(button, [...on].map(([n, c]) => [n, channelName(take, c), n === 1 ? 'Pick the guitar or piano, without singing if you can' : '']), null, n => findChords(song, take, on.get(n)));
   } }, 'Smart Chords');
   return button;
@@ -1725,13 +1831,17 @@ function tapeDeck(take, slim) {
 // ---- The multitrack ----
 // Track 1 is the take itself and the rest are its layers, each on a numbered track. Empty tracks are always there, waiting.
 const SIZES = [4, 8, 16, 24], TRACK_INKS = ['#6b4226', '#b5480f', '#2f6b73', '#84568f'];
+// The drummer has a place of its own beneath them all, which is track 0 and comes last. With nothing recorded yet, the drums are the take.
 function tracksOf(take) {
-  const on = new Map(take ? [[1, take]] : []), loose = [];
-  for (const layer of layersOf(take || {})) if (layer.track > 1 && !on.has(layer.track)) on.set(layer.track, layer); else loose.push(layer);
+  const on = new Map(take ? [[isDrums(take) ? 0 : 1, take]] : []), loose = [];
+  for (const layer of layersOf(take || {})) {
+    const n = isDrums(layer) && !on.has(0) ? 0 : layer.track;
+    if (n >= 0 && !on.has(n) && (n || isDrums(layer))) on.set(n, layer); else loose.push(layer);
+  }
   for (const layer of loose) on.set(freeTrack(on), layer);
-  return new Map([...on].sort((a, b) => a[0] - b[0]));
+  return new Map([...on].sort((a, b) => (a[0] || 99) - (b[0] || 99)));
 }
-function freeTrack(on) { let n = 2; while (on.has(n)) n++; return n; }
+function freeTrack(on) { let n = 1; while (on.has(n)) n++; return n; }
 const machineSize = (song, on) => { const used = Math.max(0, ...on.keys()); return Math.max(used, SIZES.find(n => n >= used && n >= (song?.tracks || prefs.tracks || 4)) || 24); };
 const peaksOf = (samples, rate) => { const peaks = [...loudest(samples, Math.floor(rate / 20))]; return resample(peaks, Math.min(400, peaks.length)); };
 // Record goes to the track that is picked. On an empty one it makes a layer, and on a full one another take of just that
@@ -1746,6 +1856,28 @@ function trackLanes(take, total, scrub, drop) {
   if (!(state.track <= size)) state.track = 1;
   const head = h('i.playhead'), loop = h('i.looped', { hidden: true }), over = h('div.over', { 'aria-hidden': 'true' }, loop, head);
   const pick = n => { state.track = n; for (const row of rows) row.mark(); showTranscriber(); };
+  // Draws a channel's sound along its tape, and lets a finger move the playhead there. Gives back what paints it.
+  const laid = (canvas, channel, ink, touched) => {
+    const timeAt = e => { const box = canvas.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)) * total; };
+    let held = false;
+    canvas.addEventListener('pointerdown', e => { held = true; canvas.setPointerCapture(e.pointerId); touched?.(); });
+    canvas.addEventListener('pointermove', e => { if (held) scrub(timeAt(e)); });
+    canvas.addEventListener('pointerup', e => { if (held) { scrub(timeAt(e)); drop(); } held = false; });
+    // The page is being scrolled instead.
+    canvas.addEventListener('pointercancel', () => { held = false; drop(); });
+    const paint = () => {
+      if (!canvas.isConnected || !channel.peaks) return;
+      const [c, w, hgt] = fit(canvas), from = (channel.offset || 0) / total * w, wide = channel.duration / total * w, bars = resample(channel.peaks, Math.max(1, Math.floor(wide / 4))), top = Math.max(0.05, ...bars), parts = channel === take ? spans(take) : [];
+      bars.forEach((peak, i) => {
+        const t = (i + 0.5) / bars.length * channel.duration, part = parts.find(s => t >= s.start && t < s.end), tall = Math.max(2, Math.sqrt(peak / top) * hgt * 0.88);
+        c.fillStyle = part ? SECTIONS[part.kind][1] : ink;
+        c.fillRect(from + i * 4, (hgt - tall) / 2, 2.5, tall);
+      });
+    };
+    // Layers from before there were tracks have no picture of their sound yet.
+    if (!channel.peaks) int16Of(soundId(channel)).then(samples => { channel.peaks = peaksOf(samples, channel.sampleRate); saveTake(take); paint(); }).catch(console.error);
+    return paint;
+  };
   for (let n = 1; n <= size; n++) {
     const channel = on.get(n), name = channel ? channelName(take, channel) : '', words = h('span.waiting'), canvas = channel && h('canvas', { 'aria-hidden': 'true' });
     const planned = !channel && song?.names?.[n], title = channel ? name !== `Track ${n}` ? name : friendOf(channel) : planned;
@@ -1764,27 +1896,11 @@ function trackLanes(take, total, scrub, drop) {
     };
     row.mark();
     if (channel) {
-      const timeAt = e => { const box = canvas.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)) * total; };
-      let held = false;
-      canvas.addEventListener('pointerdown', e => { held = true; canvas.setPointerCapture(e.pointerId); pick(n); });
-      canvas.addEventListener('pointermove', e => { if (held) scrub(timeAt(e)); });
-      canvas.addEventListener('pointerup', e => { if (held) { scrub(timeAt(e)); drop(); } held = false; });
-      // The page is being scrolled instead.
-      canvas.addEventListener('pointercancel', () => { held = false; drop(); });
-      row.paint = () => {
-        if (!canvas.isConnected || !channel.peaks) return;
-        const [c, w, hgt] = fit(canvas), from = (channel.offset || 0) / total * w, wide = channel.duration / total * w, bars = resample(channel.peaks, Math.max(1, Math.floor(wide / 4))), top = Math.max(0.05, ...bars), parts = channel === take ? spans(take) : [];
-        bars.forEach((peak, i) => {
-          const t = (i + 0.5) / bars.length * channel.duration, part = parts.find(s => t >= s.start && t < s.end), tall = Math.max(2, Math.sqrt(peak / top) * hgt * 0.88);
-          c.fillStyle = part ? SECTIONS[part.kind][1] : TRACK_INKS[(n - 1) % 4];
-          c.fillRect(from + i * 4, (hgt - tall) / 2, 2.5, tall);
-        });
-      };
-      // Layers from before there were tracks have no picture of their sound yet.
-      if (!channel.peaks) int16Of(soundId(channel)).then(samples => { channel.peaks = peaksOf(samples, channel.sampleRate); saveTake(take); row.paint(); }).catch(console.error);
+      row.paint = laid(canvas, channel, TRACK_INKS[(n - 1) % 4], () => pick(n));
     }
     rows.push(row);
   }
+  rows.push(drumLane(song, take, on.get(0), laid));
   const el = h('div.lanes24', {}, rows, take && over);
   new ResizeObserver(() => rows.forEach(r => r.paint?.())).observe(el);
   const sizes = h('button.option.sizes', { 'aria-haspopup': 'menu', 'aria-label': `${size} tracks. Change`, onclick: () => dropDown(sizes, [[4, '4 tracks', 'Like the first home studios'], [8, '8 tracks', 'Room for a small band'], [16, '16 tracks', 'Drums, doubles and harmonies'], [24, '24 tracks', 'The full-size studio machine']], size, n => {
@@ -1995,7 +2111,7 @@ const mixChanged = take => { saveTake(take); remember(take, 'the mix', 'mix'); p
 // ---- Undo ----
 // Each step holds what a take was like before. The sound itself is never thrown away by a change, only put in `trash`, which is
 // emptied the next time the app opens.
-const CHANGES = ['layers', 'others', 'sound', 'number', 'offset', 'duration', 'sampleRate', 'peaks', 'muted', 'volume', 'pan', 'fx', 'master', 'finish', 'channelName', 'raised', 'cleaned', 'late', 'made', 'called', 'by', 'drums'];
+const CHANGES = ['layers', 'others', 'sound', 'number', 'offset', 'duration', 'sampleRate', 'peaks', 'muted', 'volume', 'pan', 'fx', 'master', 'finish', 'channelName', 'raised', 'cleaned', 'late', 'made', 'called', 'by', 'drums', 'beat'];
 const seen = new Map();
 let undone = [], steps = [];
 const pictureOf = take => structuredClone(Object.fromEntries(CHANGES.map(k => [k, take[k]])));
@@ -2249,21 +2365,18 @@ function takesDrop(button, take, channel) {
   };
   const remove = async t => {
     dialog.close();
-    const name = takeName(t), { others = [] } = channel, next = others.reduce((a, b) => !a || b.number > a.number ? b : a, null), [track, below] = [...tracksOf(take)].find(([n]) => n > 1) || [];
+    const name = takeName(t), { others = [] } = channel, next = others.reduce((a, b) => !a || b.number > a.number ? b : a, null), [track, below] = [...tracksOf(take)].find(([, c]) => c !== take) || [];
     // The only thing there is: the whole recording goes.
     if (t.chosen && !next && channel === take && !below) return deleteTake(take, name);
-    const text = !t.chosen ? 'The other takes are kept.' : next ? `${takeName(next)} will play instead.` : channel !== take ? 'This track will be empty. The others are kept.' : `“${channelName(take, below)}” moves up to track 1.`;
+    const text = !t.chosen ? 'The other takes are kept.' : next ? `${takeName(next)} will play instead.` : channel !== take || !track ? 'This track will be empty. The others are kept.' : `“${channelName(take, below)}” moves up to track 1.`;
     if (!await ask(`Delete “${name}”?`, { text: `${text} Undo brings it back.`, actions: [['Delete take', true, 'danger']] })) return;
     if (t.chosen && next) chooseTake(take, channel, next.id);
     if (!t.chosen || next) channel.others = channel.others.filter(o => o.id !== t.id);
     else if (channel !== take) { take.layers = layersOf(take).filter(l => l !== channel); if (!take.layers.length) take.muted = false; }
     else {
-      // Track 1 is the take itself, so the next track down takes its place, with everything that was set on it.
-      const { id, name: called, others: more = [], volume, pan, fx, muted, cleaned, words, heard, drums } = below;
-      Object.assign(take, soundOf(below), { id: take.id, sound: id, others: more, volume, pan, fx, muted, cleaned, drums, channelName: /^Track \d+$/.test(called) ? '' : called }, words && { words }, heard && { heard });
-      take.layers = take.layers.filter(l => l !== below);
+      moveUp(take, below);
       const names = findSong(take.songId)?.names;
-      if (names) { delete names[track]; saveSong(findSong(take.songId)); }
+      if (names && track) { delete names[track]; saveSong(findSong(take.songId)); }
     }
     if (![take, ...layersOf(take)].includes(state.channel)) state.channel = null;
     player?.solo.clear();
@@ -2322,7 +2435,7 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
   const played = keys;
   if (!played && !await askMic()) return;
   keepSafe();
-  if (!played && over && !(again && !layersOf(over).length) && prefs.lag === undefined && !prefs.lagAsked) {
+  if (!played && over && !(again ? !layersOf(over).length : onlyDrums(over)) && prefs.lag === undefined && !prefs.lagAsked) {
     const how = await ask('Line up your layers first?', { text: 'Headphones play a little late. A 6 second sound check makes your layers land right on time.', actions: [['Do the sound check', 'check', 'primary'], ['Record now', 'go']] });
     if (!how) return;
     prefs.lagAsked = true; savePrefs();
@@ -2340,22 +2453,26 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
   endTiming();
   const song = findSong(songId), home = ['record', 'keys'].includes(state.tab) ? state.tab : 'mix';
   // Every other channel plays while one is recorded again. With no others there is the click, if it is on.
-  const alone = again && !layersOf(over).length, first = !over || alone;
-  // The drummer also joins in on a later track, until the drums are one of the tracks that play.
-  let click = prefs.click && (first || prefs.drummer && !hasDrums(over)) ? { bpm: !first && over.clicked && over.bpm || song?.bpm || prefs.bpm, beats: song?.beats || prefs.beats, bars: prefs.bars, keepGoing: prefs.keepGoing || prefs.drummer } : null;
+  const alone = again && !layersOf(over).length, kit = over && drumsOf(over), onDrums = !again && onlyDrums(over), first = !over || alone || onDrums;
+  // The drummer also joins in on a later track. Drums that are there already are played live again, so that they count you in and don't stop where they end,
+  // unless they were muted or changed. Then they play as they are, along with the other tracks.
+  const live = prefs.click && prefs.drummer && (!kit || again !== kit && !kit.muted && asPlayed(kit));
+  let click = live || prefs.click && !prefs.drummer && first && !kit ? { bpm: kit?.beat.bpm || !first && over.clicked && over.bpm || song?.bpm || prefs.bpm, beats: song?.beats || prefs.beats, bars: prefs.bars, keepGoing: prefs.keepGoing || prefs.drummer } : null;
   if (click && prefs.drummer) {
-    const feel = feelOf(song), slow = new Promise((_, no) => setTimeout(no, 8000, new Error('The drums took too long')));
+    const feel = kit?.drums || feelOf(song), slow = new Promise((_, no) => setTimeout(no, 8000, new Error('The drums took too long')));
     click.beats = GROOVES[feel].beats;
-    try { Object.assign(click, { feel, kit: await Promise.race([loadKit(), slow]) }); } catch (error) { console.error(error); toast(first ? 'The drums couldn’t be fetched, so here’s the click.' : 'The drums couldn’t be fetched, so they sit this one out.'); if (!first) click = null; }
+    try { Object.assign(click, { feel, kit: await Promise.race([loadKit(), slow]) }); } catch (error) { console.error(error); if (!kit) toast(first ? 'The drums couldn’t be fetched, so here’s the click.' : 'The drums couldn’t be fetched, so they sit this one out.'); if (!first || kit) click = null; }
   }
   const take = newTake(songId, click ? { bpm: click.bpm, beats: click.beats, clicked: true } : {});
   const number = again && Math.max(...channelTakes(again).map(t => t.number)) + 1;
   const layer = again ? { id: take.id, number, made: Date.now(), offset: 0, duration: 0, sampleRate: 48000, recording: true } : over && { id: take.id, name: findSong(songId)?.names?.[track] || (played ? partName(over, track, played.name) : `Track ${track}`), track, offset: 0, volume: 1, duration: 0, sampleRate: 48000, recording: true };
-  const behind = alone ? null : again ? await wavOf(over, { without: again }).catch(() => player?.blob) : over && player?.blob;
+  const sitOut = [again, click?.kit && kit].filter(Boolean), others = over ? [over, ...layersOf(over)].filter(c => !sitOut.includes(c)) : [];
+  const behind = !others.length ? null : sitOut.length ? await wavOf(over, { without: sitOut }).catch(() => player?.blob) : player?.blob;
   const recording = new Recording(take.id, click, reason => finish(reason), behind, { played, volume: played ? 1 : prefs.backing, natural: prefs.natural, lag: prefs.lag });
   let lock = null, frame = 0, ending = false, sung = null, deaf = false;
 
   const time = h('div.time.nums', {}, '0:00.0'), wave = h('canvas.grow', { style: 'height:56px;width:0' }), warn = h('p.soft.warn', { style: 'text-align:center' }), using = h('p.soft.using'), sign = h('div.sign', { 'aria-hidden': 'true' }, 'Recording');
+  const drumming = click?.kit && !played && h('canvas.grow', { style: 'height:30px;width:0' });
   const beats = click && h('div.beats', { 'aria-hidden': 'true' }, Array.from({ length: click.beats }, () => h('i')));
   const chips = sectionChips(kind => {
     let at = recording.seconds;
@@ -2379,7 +2496,7 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
   const screen = h(`div.recorder${played ? '.keyed' : ''}`, { role: 'dialog', 'aria-label': 'Recording' },
     h('div.top', {}, h('button.accent', { onclick: discard }, 'Discard'), h('span.songname.serif', {}, h('span', {}, again ? `${channelName(over, again)}, take ${number}` : over ? `Track ${track}` : song?.title || 'New take')), h('span', { style: 'width:64px' })),
     h('div.machine.face', {}, spools), h('div.machine.base', {}, h('div.deck', {}, lamp, idle('rewind', 'Rewind'), idle('play', 'Play'), !played && stop, idle('loop', 'Loop'))),
-    sign, played && h('div.stopper', {}, stop), h('div.row.live', {}, time, wave), using, beats, warn, over ? backing || '' : chips, words, top);
+    sign, played && h('div.stopper', {}, stop), h('div.row.live', {}, time, wave), drumming && h('div.row.drumming', { 'aria-hidden': 'true' }, drumArt(), h('span', {}, GROOVES[click.feel].label), drumming), using, beats, warn, backing || ((!over || onDrums) && chips) || '', words, top);
   document.body.append(screen);
 
   function draw() {
@@ -2398,6 +2515,11 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
       c.fillStyle = mark ? SECTIONS[mark.kind][1] : css.color;
       c.fillRect(w - (shown.length - i) * 4, (hgt - size) / 2, 2.5, size);
     });
+    if (drumming) {
+      const [d, wide, high] = fit(drumming), many = Math.floor(wide / 4), from = Math.max(0, recording.peaks.length - many);
+      d.fillStyle = '#d9982b';
+      for (let i = from; i < recording.peaks.length; i++) { const size = Math.max(2, loudAt(click.feel, click.bpm, (i + 0.5) / 20) * high); d.fillRect(wide - (recording.peaks.length - i) * 4, (high - size) / 2, 2.5, size); }
+    }
     const mic = recording.mic?.stream, name = played ? '' : mic ? micName(mic) + (isWanted(mic) ? '' : ' (your phone chose this one)') : '';
     if (using.textContent !== name) using.textContent = name;
     followNow();
@@ -2469,21 +2591,25 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
         again.muted = false;
       }
       const told = sung && !reason && useHeard(song, over, heard);
-      if (click?.kit) await addDrums(over, click).catch(error => { console.error(error); toast('The drums couldn’t be kept as a track.'); });
+      if (click?.kit && (!kit || songLength(over) > kit.duration + 0.01)) await addDrums(over, click, Math.max(songLength(over), kit?.duration || 0)).catch(error => { console.error(error); toast('The drums couldn’t be kept as a track.'); });
+      const marks = take.marks.filter(m => m.time < layer.duration);
+      const settled = settleDrums(over);
+      if (settled) { over.clicked = true; if (marks.length) over.marks = marks; }
       await saveTake(over);
-      await raise(over, again || layer).catch(console.error);
+      await raise(over, settled ? over : again || layer).catch(console.error);
+      if (settled) listen(over);
       remember(over, again ? `take ${number} of ${channelName(over, again)}` : layer.name);
       player?.load();
       showTab(home);
       if (reason || told) toast(reason || told);
-      else if (click?.kit && !first && !over.clicked) toast('The drums can drift from a first track that wasn’t played to a beat. You can mute them in Mix.');
+      else if (click?.kit && !kit && !first && !over.clicked) toast('The drums can drift from a first track that wasn’t played to a beat. You can mute them in Mix.');
       else if (again && home !== 'mix') toast(`Recorded as take ${number}. The others are kept.`);
       return;
     }
     Object.assign(take, { duration: recording.seconds, peaks: resample(recording.peaks, Math.min(400, recording.peaks.length)), recording: false });
     take.marks = take.marks.filter(m => m.time < take.duration);
     const told = sung && !reason && useHeard(song, take, heard);
-    if (click?.kit) await addDrums(take, click).catch(error => { console.error(error); toast('The drums couldn’t be kept as a track.'); });
+    if (click?.kit) await addDrums(take, click, fullLength(take)).catch(error => { console.error(error); toast('The drums couldn’t be kept as a track.'); });
     await saveTake(take);
     await raise(take, take).catch(console.error);
     state.takes.push(take);
@@ -2613,6 +2739,8 @@ try {
   // The machine is lettered on a canvas, which can't wait for a font by itself.
   await Promise.race([Promise.all(['700 11px Jost', '20px Yellowtail'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 1500))]).catch(() => {});
   [state.songs, state.takes] = await Promise.all([db.all('songs'), db.all('takes')]);
+  // The first drum tracks weren't marked as the drummer's. Anything recorded since then says how late it was, and those don't.
+  for (const take of state.takes) for (const l of layersOf(take)) if (l.name === 'Drums' && !l.drums && !l.by && l.made > Date.UTC(2027, 0, 1) && l.late === undefined) l.drums = feelOf(findSong(take.songId));
   await gatherLooseTakes();
   await emptyTrash().catch(console.error);
   tidySessions();
@@ -2622,6 +2750,7 @@ try {
     layer.duration = (await int16Of(layer.id)).length / layer.sampleRate;
     if (take.others?.includes(layer)) layer.peaks = resample([...loudest(await int16Of(layer.id), Math.floor(layer.sampleRate / 20))], 400);
     delete layer.recording;
+    if (settleDrums(take)) take.clicked = true;
     await saveTake(take);
   }
   for (const take of state.takes.filter(t => t.recording)) {
