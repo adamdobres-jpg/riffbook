@@ -2802,7 +2802,7 @@ function openKeys() {
     h('div.row.keytools', {}, down, up, sizes, tune, loud, tube, pulse, extra)), sign, drawn, h('div.upper', {}, upper.el), bed.el, wait);
   keys = { context, out: instrument.out, panel, instrument, get name() { return SOUNDS[instrument.kind].name; },
     refresh() { where.textContent = `Track ${state.track} ▾`; },
-    close() { upright.removeEventListener('change', turned); tip?.remove(); bed.close(); upper.close(); context.close(); panel.remove(); document.body.classList.remove('haskeys'); } };
+    close() { panel.remove(); document.body.classList.remove('haskeys'); upright.removeEventListener('change', turned); tip?.remove(); bed.close(); upper.close(); context.close(); } };
   // A swipe along the keys plays them. One that starts on the wood beside them must not be taken for the phone's own swipe back.
   panel.addEventListener('touchstart', e => { if (!e.target.closest('button, .knob')) e.preventDefault(); }, { passive: false });
   document.body.append(panel);
@@ -2811,7 +2811,8 @@ function openKeys() {
   show(SOUNDS[instrument.kind].from);
   draw();
 }
-function closeKeys() { const was = keys; keys = null; was.close(); }
+// Whatever goes wrong in putting the keys away, the page that was asked for still opens.
+function closeKeys() { const was = keys; keys = null; try { was.close(); } catch (error) { console.error(error); } }
 // Names a track: type one, or tap one of the usual ones. An empty track can be named before anything is on it (song.names).
 const PARTS = ['Voice', 'Harmony', 'Guitar', 'Bass', 'Piano', 'Electric piano', 'Organ', 'Drums', 'Shaker', 'Claps'];
 function nameDrop(button, song, take, n) {
@@ -3299,3 +3300,17 @@ try {
   app.replaceChildren(h('div.empty', {}, h('b', {}, 'Songreel can’t open its storage'), 'If you’re in Private Browsing, switch it off and try again.'));
 }
 navigator.serviceWorker?.register('sw.js').catch(console.error);
+// A phone can keep the app open for days, so it looks for a new version whenever it is come back to, and not only when it is opened.
+// With nothing under way on the start page the new one just opens. Anywhere else it is offered.
+let newer = false, looked = performance.now();
+function freshen() {
+  if (!newer || active || document.visibilityState === 'hidden' || document.querySelector('dialog, .toast')) return;
+  if (!state.song && !state.search && !sessionStorage.freshened) { sessionStorage.freshened = 1; location.reload(); return; }
+  toast([h('span', {}, 'A new version of Songreel is ready.'), h('button', { onclick: () => { if (!active) location.reload(); } }, 'Update')]);
+}
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data === 'newer') { newer = true; freshen(); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') return;
+  if (newer) freshen();
+  else if (performance.now() - looked > 60000) { looked = performance.now(); navigator.serviceWorker?.controller?.postMessage('look'); }
+});
