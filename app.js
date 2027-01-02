@@ -19,7 +19,7 @@ import { finishUnits } from './finish.js';
 import { lineUp } from './lineup.js';
 import { RATE as HEARD_RATE } from './transcribe.js';
 import { RATE as CHORD_RATE } from './ears.js';
-import { Drummer, GROOVES, barsIn, drumTrack, loadKit, loudAt } from './drums.js';
+import { Drummer, EDITION, GROOVES, barsIn, drumTrack, loadKit, loudAt } from './drums.js';
 import { LOOKS, canMakeVideo, openVideo, sungLines } from './video.js';
 import { openStudio } from './studio.js';
 import { ALL_KEYS, commonChords, keyName, louder, mix, nextTitle, noteName, parseChord, parseLyrics, prefersFlats, resample, shiftKey, spans, stereoMix, toInt16, toMono, transposeSong, unweave, wavHeader, zip } from './music.js';
@@ -1004,7 +1004,7 @@ function clickSwitch(song) {
     hearFeel(song, feel);
     show();
     // Drums that are there already are played again the new way.
-    if (had && had.drums !== feel) layDrums(song, { feel, ...(onlyDrums(take) && { bpm: song.bpm }) }); else if (!had) document.querySelector('.lane.drums .kit span')?.firstChild.replaceWith(GROOVES[feel].label);
+    if (had && (had.drums !== feel || isOlder(had))) layDrums(song, { feel, ...(onlyDrums(take) && { bpm: song.bpm }) }); else if (!had) document.querySelector('.lane.drums .kit span')?.firstChild.replaceWith(GROOVES[feel].label);
   }
   show();
   return [strip, h('div.keepers', { role: 'group', 'aria-label': 'Keeping time' }, metronome, drums), drawer];
@@ -1050,6 +1050,8 @@ const isDrums = channel => !!channel.drums && Object.hasOwn(GROOVES, channel.dru
 const onlyDrums = take => !!take && isDrums(take) && !layersOf(take).length;
 // Just as the drummer played them, so they can carry on past the end. Not so once they have been cut or moved.
 const asPlayed = channel => channel.beat?.sound === soundId(channel) && !channel.offset;
+// Played before the groove was changed for a better one. What is there stays as it was until something is done to it.
+const isOlder = channel => channel.beat?.edition !== EDITION;
 const drumBpm = (song, take, channel) => channel?.beat?.bpm || take?.clicked && take.bpm || clickTempo(song);
 // Everything but the drums, which may run on past the end of it.
 const songLength = take => Math.max(0, ...[...tracksOf(take)].filter(([n]) => n).map(([, c]) => (c.offset || 0) + c.duration));
@@ -1057,7 +1059,7 @@ const songLength = take => Math.max(0, ...[...tracksOf(take)].filter(([n]) => n)
 async function addDrums(take, { feel, bpm }, seconds) {
   const rate = take.sampleRate, samples = toInt16(await drumTrack(feel, bpm, seconds, rate)), id = crypto.randomUUID(), had = drumsOf(take);
   for (let at = 0, n = 0; at < samples.length; at += rate, n++) await db.putAudio(id, n, samples.slice(at, at + rate).buffer);
-  const sound = { drums: feel, beat: { sound: id, bpm }, offset: 0, duration: samples.length / rate, sampleRate: rate, made: Date.now(), raised: undefined, peaks: peaksOf(samples, rate) };
+  const sound = { drums: feel, beat: { sound: id, bpm, edition: EDITION }, offset: 0, duration: samples.length / rate, sampleRate: rate, made: Date.now(), raised: undefined, peaks: peaksOf(samples, rate) };
   if (had) { const old = soundId(had); Object.assign(had, sound, { kin: [...(had.kin || []), old] }, had === take ? { sound: id } : { id }); binned([old]); }
   else take.layers = [...layersOf(take), { id, name: 'Drums', track: 0, volume: 0.8, ...sound }];
 }
@@ -1130,7 +1132,7 @@ let showDrums = () => {};
 function drumLane(song, take, channel, laid) {
   const feel = channel?.drums || feelOf(song), canvas = channel && h('canvas', { 'aria-hidden': 'true' }), count = channel && barsIn(feel, drumBpm(song, take, channel), channel.duration);
   const which = h('button.kit', { 'aria-label': `Drums, ${GROOVES[feel].label}. Change the groove`, 'aria-haspopup': 'menu', onclick: () => dropDown(which, Object.entries(GROOVES).map(([id, g]) => [id, g.label, g.about]), feel, next => {
-    if (next === feel || !suits(take, next)) return;
+    if (next === feel && !(channel && isOlder(channel)) || !suits(take, next)) return;
     if (channel) return layDrums(song, { feel: next, ...(onlyDrums(take) && GROOVES[next].beats !== GROOVES[feel].beats && { bpm: GROOVES[next].bpm }) });
     chooseFeel(song, take, next);
     render();
@@ -2591,7 +2593,7 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
         again.muted = false;
       }
       const told = sung && !reason && useHeard(song, over, heard);
-      if (click?.kit && (!kit || songLength(over) > kit.duration + 0.01)) await addDrums(over, click, Math.max(songLength(over), kit?.duration || 0)).catch(error => { console.error(error); toast('The drums couldn’t be kept as a track.'); });
+      if (click?.kit && (!kit || isOlder(kit) || songLength(over) > kit.duration + 0.01)) await addDrums(over, click, Math.max(songLength(over), kit?.duration || 0)).catch(error => { console.error(error); toast('The drums couldn’t be kept as a track.'); });
       const marks = take.marks.filter(m => m.time < layer.duration);
       const settled = settleDrums(over);
       if (settled) { over.clicked = true; if (marks.length) over.marks = marks; }

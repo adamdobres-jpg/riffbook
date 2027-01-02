@@ -10,14 +10,18 @@ hollow/ Black And Blue Basses by Karoryfer Samples: the black hollow-bodied bass
         From https://github.com/sfzinstruments/karoryfer.black-and-blue-basses
         Changed for this app: three of the four touches, every other note, tone rolled down, lows filled out, warmed, made into MP3.
 
-drums-1/ Virtuosity Drums, recorded at Virtuosity Musical Instruments in Boston and played by Austin McMahon.
+drums-2/ Virtuosity Drums, recorded at Virtuosity Musical Instruments in Boston and played by Austin McMahon.
         Public domain (CC0 1.0), https://creativecommons.org/publicdomain/zero/1.0/
         From https://github.com/sfzinstruments/virtuosity_drums
         Changed for this app: some of the hits, the microphones mixed to one, trimmed, evened out in volume, joined up and made into MP3.
+        The brushes on the snare are from Swirly Drums by Karoryfer Samples.
+        Public domain (CC0 1.0), https://creativecommons.org/publicdomain/zero/1.0/
+        From https://github.com/sfzinstruments/karoryfer.swirly-drums
+        Changed for this app: some of the hits, two microphones mixed to one, the swish brought out, trimmed, evened out in volume, made into MP3.
 
 The drummer's playing: the Groove MIDI Dataset by Jon Gillick, Adam Roberts, Jesse Engel, Douglas Eck and David Bamman (Google Magenta).
         Creative Commons Attribution 4.0, https://creativecommons.org/licenses/by/4.0/
         From https://magenta.tensorflow.org/datasets/groove
-        Changed for this app: eight bars from each of three performances, put in a new order, with some snare hits moved to the side of the drum.
+        Changed for this app: eight bars from each of three performances, put in a new order, with one of them moved from the hi-hat and snare to brushes on the snare.
 
 In piano and hollow, the file names are the note's MIDI number, then how hard it was played: 0 softly, 1 firmly, 2 hard.
