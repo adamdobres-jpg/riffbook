@@ -7,6 +7,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Record your song in layers on your phone, mix it, and get a chart with the words and chords.">
 <link rel="icon" href="icon.png">
+<!-- Added to a Home Screen from here, it still opens the app. -->
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="apple-touch-icon" href="../icon-180.png?3">
+<meta name="apple-mobile-web-app-title" content="Songreel">
+<meta property="og:title" content="Songreel">
+<meta property="og:description" content="Record your song in layers on your phone, mix it, and get a chart with the words and chords.">
+<meta property="og:image" content="https://adamdobres-jpg.github.io/riffbook/welcome/poster.jpg">
 <link rel="preload" href="shrikhand.woff2" as="font" type="font/woff2" crossorigin>
 <style>
 @font-face{font-family:Shrikhand;src:url(shrikhand.woff2) format("woff2");font-display:swap}
@@ -59,6 +66,9 @@ nav a:last-child{background:var(--cream);color:var(--ink)}
 .home p{margin-top:16px;font-size:19px}
 .home ol{margin:0;padding:0;list-style:none;counter-reset:n;display:grid;gap:12px}
 .home li{counter-increment:n;display:flex;gap:16px;align-items:center;background:var(--cream);border-radius:18px;padding:16px 20px;font-size:19px}
+.home li b{font-weight:700}.home li small{display:block;font-size:16px;line-height:1.35;color:#4b5a5c}.home li svg{width:26px;height:26px;vertical-align:-5px;fill:none;stroke:#0a66d6;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.home ol[hidden]{display:none}.home .btn{margin-top:26px}.btn.dark{background:linear-gradient(#245b65,#14383f);box-shadow:0 4px 0 #081d21,inset 0 1px 0 #ffffff40}.home .hint{font-size:16px}
+.pick{display:flex;gap:6px;padding:5px;margin-bottom:14px;border-radius:16px;background:#a8480e40}.pick button{flex:1;min-height:46px;border:0;border-radius:12px;font:700 18px/1 Jost,sans-serif;color:var(--ink);background:none;cursor:pointer}.pick [aria-pressed=true]{background:var(--teal);color:var(--cream)}
 .home li::before{content:counter(n);flex:none;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:var(--teal);color:var(--cream);font-weight:700}
 
 .ask{background:var(--teal);color:var(--cream)}
@@ -85,20 +95,27 @@ footer span{margin-right:auto}
 </head>
 <body>
 <section class="hero">
- <nav><svg xmlns="http://www.w3.org/2000/svg" viewBox="90 45 330 425" aria-hidden="true"><defs><linearGradient id="iconb" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#1d4a52"/><stop offset="1" stop-color="#0c2329"/></linearGradient></defs><g transform="translate(25.6 25.6) scale(.9)"><path d="M365.4 118.8A118 118 0 1 0 256 281A68 68 0 1 1 193.0 374.5" fill="none" stroke="#fbf1da" stroke-width="25.6"/><path d="M342.2 128.2A93 93 0 1 0 256 256A93 93 0 1 1 169.8 383.8" fill="none" stroke="#f6c05a" stroke-width="25.6"/><path d="M319.0 137.5A68 68 0 1 0 256 231A118 118 0 1 1 146.6 393.2" fill="none" stroke="#ee7a2c" stroke-width="25.6"/><circle cx="256" cy="163" r="48" fill="#fbf1da"/><path d="M232.4 132.7A38.4 38.4 0 0 1 279.6 132.7L265.8 143.8A21.6 21.6 0 0 0 246.2 143.8Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><path d="M294.0 157.7A38.4 38.4 0 0 1 270.4 198.6L267.8 181.1A21.6 21.6 0 0 0 277.6 164.1Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><path d="M241.6 198.6A38.4 38.4 0 0 1 218.0 157.7L234.4 164.1A21.6 21.6 0 0 0 244.2 181.1Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><circle cx="256" cy="163" r="12" fill="#d8391f"/><circle cx="256" cy="163" r="4" fill="#fbf1da"/><circle cx="256" cy="349" r="48" fill="#fbf1da"/><path d="M270.4 313.4A38.4 38.4 0 0 1 294.0 354.3L277.6 347.9A21.6 21.6 0 0 0 267.8 330.9Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><path d="M279.6 379.3A38.4 38.4 0 0 1 232.4 379.3L246.2 368.2A21.6 21.6 0 0 0 265.8 368.2Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><path d="M218.0 354.3A38.4 38.4 0 0 1 241.6 313.4L244.2 330.9A21.6 21.6 0 0 0 234.4 347.9Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><circle cx="256" cy="349" r="12" fill="#d8391f"/><circle cx="256" cy="349" r="4" fill="#fbf1da"/></g></svg><b>Songreel</b><a href="#tour">What it does</a><a href="#questions">Questions</a><a href="https://adamdobres-jpg.github.io/riffbook/">Open the app</a></nav>
+ <nav><svg xmlns="http://www.w3.org/2000/svg" viewBox="90 45 330 425" aria-hidden="true"><defs><linearGradient id="iconb" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#1d4a52"/><stop offset="1" stop-color="#0c2329"/></linearGradient></defs><g transform="translate(25.6 25.6) scale(.9)"><path d="M365.4 118.8A118 118 0 1 0 256 281A68 68 0 1 1 193.0 374.5" fill="none" stroke="#fbf1da" stroke-width="25.6"/><path d="M342.2 128.2A93 93 0 1 0 256 256A93 93 0 1 1 169.8 383.8" fill="none" stroke="#f6c05a" stroke-width="25.6"/><path d="M319.0 137.5A68 68 0 1 0 256 231A118 118 0 1 1 146.6 393.2" fill="none" stroke="#ee7a2c" stroke-width="25.6"/><circle cx="256" cy="163" r="48" fill="#fbf1da"/><path d="M232.4 132.7A38.4 38.4 0 0 1 279.6 132.7L265.8 143.8A21.6 21.6 0 0 0 246.2 143.8Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><path d="M294.0 157.7A38.4 38.4 0 0 1 270.4 198.6L267.8 181.1A21.6 21.6 0 0 0 277.6 164.1Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><path d="M241.6 198.6A38.4 38.4 0 0 1 218.0 157.7L234.4 164.1A21.6 21.6 0 0 0 244.2 181.1Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><circle cx="256" cy="163" r="12" fill="#d8391f"/><circle cx="256" cy="163" r="4" fill="#fbf1da"/><circle cx="256" cy="349" r="48" fill="#fbf1da"/><path d="M270.4 313.4A38.4 38.4 0 0 1 294.0 354.3L277.6 347.9A21.6 21.6 0 0 0 267.8 330.9Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><path d="M279.6 379.3A38.4 38.4 0 0 1 232.4 379.3L246.2 368.2A21.6 21.6 0 0 0 265.8 368.2Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><path d="M218.0 354.3A38.4 38.4 0 0 1 241.6 313.4L244.2 330.9A21.6 21.6 0 0 0 234.4 347.9Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><circle cx="256" cy="349" r="12" fill="#d8391f"/><circle cx="256" cy="349" r="4" fill="#fbf1da"/></g></svg><b>Songreel</b><a href="#homescreen">Get it</a><a href="#tour">What it does</a><a href="#questions">Questions</a><a href="../">Open the app</a></nav>
  <div class="split">
   <div class="pitch">
    <h1>Record your song. Get the chart.</h1>
    <p>A tape machine, a mixing desk and someone to write down the chords, all on your phone.</p>
-   <a class="btn" href="https://adamdobres-jpg.github.io/riffbook/">Try it free</a>
-   <small>Nothing to install, and no account to make.</small>
+   <a class="btn" href="../">Try it free</a>
+   <small>Songreel Pro is switched on for you. No account, no card.</small>
   </div>
   <div class="film">
    <svg class="rings" viewBox="0 0 1500 1500" aria-hidden="true"><circle cx="750" cy="750" r="740" fill="#ee7b2c"/><circle cx="750" cy="750" r="660" fill="#f5c45e"/><circle cx="750" cy="750" r="580" fill="#fbeed3"/><circle cx="750" cy="750" r="500" fill="#17393f"/></svg>
-   <video id="film" src="songreel-promo.mp4" poster="poster.jpg" muted loop playsinline preload="metadata" aria-label="Songreel in use: recording a part, stacking tracks, mixing, and following the words and chords"></video>
+   <video id="film" src="songreel-promo.mp4" poster="poster.jpg" muted loop playsinline preload="metadata" aria-label="Songreel in use: hitting a wrong note and starting again with one tap, stacking tracks, mixing, and following the words and chords"></video>
    <button id="sound" type="button">Play with sound</button>
   </div>
  </div>
+</section>
+
+<section class="home" id="homescreen">
+ <div><h2>Put it on your Home Screen first</h2><p>Do this before you record. Songs you make in the browser don’t move over to the Home Screen app, and your phone can clear them.</p><a class="btn dark" href="../">Open Songreel</a><p class="hint">Came here from Instagram or Facebook? Open this page in Safari or Chrome first.</p></div>
+ <div class="ways"><div role="group" aria-label="Your phone" class="pick"><button type="button" aria-pressed="true" data-for="iphone">iPhone</button><button type="button" aria-pressed="false" data-for="android">Android</button></div>
+ <ol id="iphone"><li><span>Tap <b>Open Songreel</b>, in Safari</span></li><li><span>Tap the Share button <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.5M8 7l4-4 4 4M7 10.5H5.500v10h13v-10H17"/></svg><small>Can’t see it? Tap the three dots next to the address first.</small></span></li><li><span>Scroll down and tap <b>Add to Home Screen</b></span></li><li><span>Tap <b>Add</b>, then open Songreel from your Home Screen</span></li></ol>
+ <ol id="android" hidden><li><span>Tap <b>Open Songreel</b>, in Chrome</span></li><li><span>Tap the three dots at the top right</span></li><li><span>Tap <b>Add to Home screen</b>, then <b>Install</b></span></li><li><span>Open Songreel from your Home Screen</span></li></ol></div>
 </section>
 
 <section class="tour" id="tour">
@@ -113,6 +130,7 @@ footer span{margin-right:auto}
  <h2>And the rest of the studio</h2>
  <ul>
   <li><h3>A drummer who waits for you</h3><p>Real performances in three grooves that play along at your tempo.</p></li>
+  <li><h3>Wrong note? Go again</h3><p>Tap From the top. It erases that go and starts recording again straight away.</p></li>
   <li><h3>Loop until you nail it</h3><p>Loop a line and record. Each time round is kept as a new take.</p></li>
   <li><h3>Keys in your pocket</h3><p>Play piano, bass and organ on the screen, straight onto a track.</p></li>
   <li><h3>Rhymes when you’re stuck</h3><p>Tap a word in your lyrics and see what rhymes with it.</p></li>
@@ -121,15 +139,12 @@ footer span{margin-right:auto}
  </ul>
 </section>
 
-<section class="home">
- <div><h2>Keep it on your Home Screen</h2><p>On an iPhone, do this before you record your first song. It opens like any other app, and your songs are safer there than in a browser tab.</p></div>
- <ol><li>Open Songreel in Safari</li><li>Tap the Share button</li><li>Choose Add to Home Screen</li><li>Open it from there and press record</li></ol>
-</section>
+
 
 <section class="ask" id="questions">
  <h2>Good questions</h2>
  <dl>
-  <div><dt>What does it cost?</dt><dd>Nothing right now. Everything is free to use while we test it with musicians.</dd></div>
+  <div><dt>What does it cost?</dt><dd>Nothing right now. Everything is unlocked, Pro included, while we test it with musicians.</dd></div>
   <div><dt>Where do my songs go?</dt><dd>They stay on your phone. We never get a copy, so back them up now and then from Settings.</dd></div>
   <div><dt>Do I need special gear?</dt><dd>No. Your phone’s microphone is enough. Wear headphones when you add a part, so the other tracks don’t leak in.</dd></div>
   <div><dt>Will it work on my phone?</dt><dd>It’s made for iPhone first. It also opens in the browser on Android phones and computers, where we’ve tested it less.</dd></div>
@@ -138,9 +153,14 @@ footer span{margin-right:auto}
  </dl>
 </section>
 
-<section class="go"><svg xmlns="http://www.w3.org/2000/svg" viewBox="90 45 330 425" aria-hidden="true"><defs><linearGradient id="iconc" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#1d4a52"/><stop offset="1" stop-color="#0c2329"/></linearGradient></defs><g transform="translate(25.6 25.6) scale(.9)"><path d="M365.4 118.8A118 118 0 1 0 256 281A68 68 0 1 1 193.0 374.5" fill="none" stroke="#fbf1da" stroke-width="25.6"/><path d="M342.2 128.2A93 93 0 1 0 256 256A93 93 0 1 1 169.8 383.8" fill="none" stroke="#f6c05a" stroke-width="25.6"/><path d="M319.0 137.5A68 68 0 1 0 256 231A118 118 0 1 1 146.6 393.2" fill="none" stroke="#ee7a2c" stroke-width="25.6"/><circle cx="256" cy="163" r="48" fill="#fbf1da"/><path d="M232.4 132.7A38.4 38.4 0 0 1 279.6 132.7L265.8 143.8A21.6 21.6 0 0 0 246.2 143.8Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><path d="M294.0 157.7A38.4 38.4 0 0 1 270.4 198.6L267.8 181.1A21.6 21.6 0 0 0 277.6 164.1Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><path d="M241.6 198.6A38.4 38.4 0 0 1 218.0 157.7L234.4 164.1A21.6 21.6 0 0 0 244.2 181.1Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><circle cx="256" cy="163" r="12" fill="#d8391f"/><circle cx="256" cy="163" r="4" fill="#fbf1da"/><circle cx="256" cy="349" r="48" fill="#fbf1da"/><path d="M270.4 313.4A38.4 38.4 0 0 1 294.0 354.3L277.6 347.9A21.6 21.6 0 0 0 267.8 330.9Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><path d="M279.6 379.3A38.4 38.4 0 0 1 232.4 379.3L246.2 368.2A21.6 21.6 0 0 0 265.8 368.2Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><path d="M218.0 354.3A38.4 38.4 0 0 1 241.6 313.4L244.2 330.9A21.6 21.6 0 0 0 234.4 347.9Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><circle cx="256" cy="349" r="12" fill="#d8391f"/><circle cx="256" cy="349" r="4" fill="#fbf1da"/></g></svg><h2>Got a song in your head?</h2><p>Get it down before it’s gone.</p><a class="btn" href="https://adamdobres-jpg.github.io/riffbook/">Try it free</a></section>
-<footer><span>Songreel. The song in the video is a demo.</span><a href="https://adamdobres-jpg.github.io/riffbook/support.html">Help</a><a href="https://adamdobres-jpg.github.io/riffbook/privacy.html">Privacy</a></footer>
+<section class="go"><svg xmlns="http://www.w3.org/2000/svg" viewBox="90 45 330 425" aria-hidden="true"><defs><linearGradient id="iconc" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#1d4a52"/><stop offset="1" stop-color="#0c2329"/></linearGradient></defs><g transform="translate(25.6 25.6) scale(.9)"><path d="M365.4 118.8A118 118 0 1 0 256 281A68 68 0 1 1 193.0 374.5" fill="none" stroke="#fbf1da" stroke-width="25.6"/><path d="M342.2 128.2A93 93 0 1 0 256 256A93 93 0 1 1 169.8 383.8" fill="none" stroke="#f6c05a" stroke-width="25.6"/><path d="M319.0 137.5A68 68 0 1 0 256 231A118 118 0 1 1 146.6 393.2" fill="none" stroke="#ee7a2c" stroke-width="25.6"/><circle cx="256" cy="163" r="48" fill="#fbf1da"/><path d="M232.4 132.7A38.4 38.4 0 0 1 279.6 132.7L265.8 143.8A21.6 21.6 0 0 0 246.2 143.8Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><path d="M294.0 157.7A38.4 38.4 0 0 1 270.4 198.6L267.8 181.1A21.6 21.6 0 0 0 277.6 164.1Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><path d="M241.6 198.6A38.4 38.4 0 0 1 218.0 157.7L234.4 164.1A21.6 21.6 0 0 0 244.2 181.1Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><circle cx="256" cy="163" r="12" fill="#d8391f"/><circle cx="256" cy="163" r="4" fill="#fbf1da"/><circle cx="256" cy="349" r="48" fill="#fbf1da"/><path d="M270.4 313.4A38.4 38.4 0 0 1 294.0 354.3L277.6 347.9A21.6 21.6 0 0 0 267.8 330.9Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><path d="M279.6 379.3A38.4 38.4 0 0 1 232.4 379.3L246.2 368.2A21.6 21.6 0 0 0 265.8 368.2Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><path d="M218.0 354.3A38.4 38.4 0 0 1 241.6 313.4L244.2 330.9A21.6 21.6 0 0 0 234.4 347.9Z" fill="#0f2b31" stroke="#0f2b31" stroke-width="3.4" stroke-linejoin="round"/><circle cx="256" cy="349" r="12" fill="#d8391f"/><circle cx="256" cy="349" r="4" fill="#fbf1da"/></g></svg><h2>Got a song in your head?</h2><p>Get it down before it’s gone.</p><a class="btn" href="../">Try it free</a></section>
+<footer><span>Songreel. The song in the video is a demo.</span><a href="../support.html">Help</a><a href="../privacy.html">Privacy</a></footer>
 <script>
+{
+ const phones=document.querySelectorAll('.pick button'),choose=id=>{for(const b of phones){b.setAttribute('aria-pressed',b.dataset.for===id);document.getElementById(b.dataset.for).hidden=b.dataset.for!==id}};
+ for(const b of phones)b.addEventListener('click',()=>choose(b.dataset.for));
+ if(/Android/.test(navigator.userAgent))choose('android');
+}
 {
  const film=document.getElementById('film'),sound=document.getElementById('sound'),calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const show=()=>{sound.textContent=film.paused||film.muted?'Play with sound':'Mute'};
