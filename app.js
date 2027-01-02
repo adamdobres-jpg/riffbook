@@ -1685,7 +1685,7 @@ class Player {
     this.audio.preservesPitch = this.audio.webkitPreservesPitch = true;
     this.length = fullLength(take);
     this.load();
-    for (const type of ['play', 'pause', 'seeked', 'ended']) this.audio.addEventListener(type, () => { if (type === 'play') this.live?.context.resume(); else if (type !== 'seeked' && this.audio.paused) this.hush(); this.tick(); draw(); });
+    for (const type of ['play', 'pause', 'seeked', 'ended']) this.audio.addEventListener(type, () => { if (type === 'play') this.live?.context.resume(); else if (type !== 'seeked' && this.audio.paused) this.hush(); this.tick(); draw(); if (type === 'ended' && this.loop && this.loop[1] > this.length - 0.3) { this.seek(this.loop[0]); this.audio.play().catch(() => {}); } });
   }
   // Mixes the take again, after a layer changes, and carries on from the same place.
   // Asking again while it is busy makes it start over once, when it is done.
@@ -1875,7 +1875,7 @@ function tapeDeck(take, slim) {
   let scrub = null;
   const total = take ? fullLength(take) : 0, off = !take;
   const canvas = h('canvas', { role: 'slider', tabIndex: 0, 'aria-label': 'Playhead', 'aria-valuemin': 0, 'aria-valuemax': Math.round(total) });
-  const now = h('span'), hint = h('p.soft'), spools = reels();
+  const words = h('span.grow.loopwords'), now = h('span'), hint = h('p.soft'), spools = reels();
   const play = key('play', 'Play', { disabled: off, onclick: () => player.toggle() });
   const stop = key('stop', 'Stop', { disabled: off, onclick: () => player.audio.pause() });
   // Tap for five seconds back, or hold it down to wind the tape.
@@ -1900,11 +1900,15 @@ function tapeDeck(take, slim) {
   const loopButton = key('loop', 'Loop', { disabled: off, onclick: () => {
     if (player.loop) player.setLoop(null);
     else if (loopStart === null) loopStart = player.time;
-    else { player.setLoop([Math.min(loopStart, player.time), Math.max(loopStart, player.time)]); loopStart = null; }
+    // Twice in the same place loops the whole song.
+    else { const ends = [loopStart, player.time].sort((a, b) => a - b); player.setLoop(ends[1] - ends[0] < 0.5 ? [0, player.length] : ends); loopStart = null; }
     draw();
   } });
   const rec = key('record', 'Record', { class: 'rec', onclick: () => recordHere(take) });
   const lanes = slim ? null : trackLanes(take, total, t => { scrub = t; draw(); }, () => { if (scrub !== null) player?.seek(scrub); scrub = null; draw(); });
+  const usual = slim && take ? versions(take) || `Recording on track ${state.track}` : '';
+  let said = null;
+  const say = text => { if (text !== said) words.replaceChildren((said = text) || usual); };
   function draw() {
     if (!rec.isConnected || active) return;
     if (!take || !player) { spools.show(0, 0); return; }
@@ -1919,10 +1923,12 @@ function tapeDeck(take, slim) {
     now.textContent = precise(time);
     hint.textContent = loopStart === null ? '' : `Loop starts at ${precise(loopStart)}. Press “Loop to” where it should end.`;
     hint.hidden = !hint.textContent;
+    if (slim) say(loopStart !== null ? 'Tap at the end' : player.loop ? `Loop ${player.loop.map(t => precise(t).replace(/\.\d$/, '')).join('–')}` : '');
     if (lanes) return lanes.show(time / total, player.loop?.map(t => t / total));
     if (!canvas.isConnected) return;
     const [c, w, hgt, css] = fit(canvas), x = t => t / total * w, parts = spans(take);
     if (player.loop) { c.fillStyle = css.getPropertyValue('color'); c.globalAlpha = 0.12; c.fillRect(x(player.loop[0]), 0, x(player.loop[1]) - x(player.loop[0]), hgt); }
+    if (loopStart !== null) { c.fillStyle = '#d9660f'; c.fillRect(Math.min(x(loopStart), w - 3), 0, 3, hgt); }
     const bars = resample(take.peaks, Math.max(1, Math.floor(x(take.duration) / 4))), top = Math.max(0.05, ...bars);
     bars.forEach((peak, i) => {
       const t = (i + 0.5) / bars.length * take.duration, part = parts.find(s => t >= s.start && t < s.end), size = Math.max(3, Math.sqrt(peak / top) * hgt * 0.92);
@@ -1942,7 +1948,7 @@ function tapeDeck(take, slim) {
   canvas.addEventListener('pointercancel', () => { scrub = null; draw(); });
   canvas.addEventListener('keydown', e => { const by = { ArrowRight: 5, ArrowLeft: -5 }[e.key]; if (by) player.seek(player.time + by); });
   drawDeck = draw;
-  if (slim) return { slim: h('div.slim', {}, play, take ? h('div.grow', {}, canvas, h('div.row.soft.nums', {}, h('span.grow', {}, versions(take) || `Recording on track ${state.track}`), now)) : h('span.grow.soft', {}, 'No take on the machine'), rec) };
+  if (slim) return { slim: h('div.slim', {}, play, take && loopButton, take ? h('div.grow', {}, canvas, h('div.row.soft.nums', {}, words, now)) : h('span.grow.soft', {}, 'No take on the machine'), rec) };
   return { face: spools, keys: h('div.deck', {}, rec, rewind, play, stop, loopButton),
     wave: h('div.multi', {}, h('div.row.soft.nums', {}, h('span.clock', {}, take ? now : '0:00.0', h('span.total', {}, ` / ${precise(total)}`)), take && versions(take), take && speedButton(), lanes.sizes), lanes.el, hint) };
 }
