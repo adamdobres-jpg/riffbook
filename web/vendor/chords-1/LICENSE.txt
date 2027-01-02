@@ -1,0 +1,2 @@
+ort.js is ort.wasm.bundle.min.mjs from onnxruntime-web 1.31.1 (MIT, Microsoft Corporation). It uses ../whisper-1/ort-wasm-simd-threaded.wasm.
+cqt-plan.bin is from huggingface.co/musetric/chordmini-onnx (MIT), baked from librosa 0.11.0 (ISC). The recognizer it belongs to, chordnet.onnx, is ChordMini's ChordNet (MIT), fetched from there the first time.
