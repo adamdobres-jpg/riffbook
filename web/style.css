@@ -717,3 +717,5 @@ progress { width: 100%; height: 8px; margin: 12px 0; accent-color: var(--accent)
 .kinds button { white-space: nowrap; } .keytools button { flex-shrink: 0; } .keytools .reading { min-width: 0; }
 @media (max-width: 400px) { .kinds button { padding: 0 6px; } .keytools { gap: 5px; } .keytools .octave { min-width: 38px; } .keytools .tube { width: 39px; } }
 @media (max-width: 372px) { .kinds button, .onto { font-size: 13.5px; padding: 0 3px; } .kinds { gap: 4px; } .keytools button { padding: 0 2px !important; font-size: 13px; } .keytools .octave { min-width: 30px; } .keytools .tube { width: 36px; } .keytools .tube .reading { font-size: 11px; letter-spacing: -.02em; } .keys .row { gap: 4px; } .keys .tune { margin-left: 0; } }
+.credits .line { display: block; padding: 10px 0; } .credits p { margin: 2px 0 0; } .credits a { color: inherit; text-underline-offset: 2px; }
+.credits .terms { white-space: nowrap; } .credits + p { margin-top: 14px; }
