@@ -802,3 +802,4 @@ progress { width: 100%; height: 8px; margin: 12px 0; accent-color: var(--accent)
 
 .turntip { display: flex; align-items: center; justify-content: center; gap: 10px; } .turntip .icon svg { margin: 0; }
 .toast:has(.turntip) { padding: 10px 12px; font-size: 16.5px; }
+@media (max-width: 400px) { .slim { gap: 7px; } .slim .key { width: 42px; } } @media (max-width: 350px) { .slim { gap: 5px; padding-inline: 10px; } .slim .key { width: 38px; } }

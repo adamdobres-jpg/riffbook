@@ -12,6 +12,7 @@ const ICONS = {
   play: () => draw('path', { d: 'M6 4l14 8-14 8z' }),
   pause: () => draw('path', { d: 'M6 4h4.5v16H6zM13.5 4H18v16h-4.5z' }),
   rewind: () => draw('path', { d: 'M12 4v16L2 12zM22 4v16l-10-8z' }),
+  start: () => draw('path', { d: 'M5 4h3v16H5zM20 4v16L9 12z' }),
   loop: () => draw('path', { d: 'M4 13V11a4 4 0 0 1 4-4h8M13 3l4 4-4 4M20 11v2a4 4 0 0 1-4 4H8M11 21l-4-4 4-4', class: 'line' }),
 };
 
