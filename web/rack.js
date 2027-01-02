@@ -246,7 +246,8 @@ export function graphicEQ({ h, fit, prefs, save, hear, turning = () => {} }, tak
 
 // The upright fader of a channel. Even steps of it sound even, and it is at 0 dB four fifths of the way up.
 const TOP = 1.5, gainAt = place => TOP * place * place, placeOf = gain => Math.sqrt(gain / TOP), decibels = gain => gain < 0.002 ? '−∞' : `${gain > 1.005 ? '+' : gain < 0.995 ? '−' : ''}${Math.abs(20 * Math.log10(gain)).toFixed(1)}`;
-export function fader(label, gain, change, turn) {
+// locked() says whether it is to stay where it is, and refused() is called when somebody tries to move it all the same.
+export function fader(label, gain, change, turn, { locked = () => false, refused } = {}) {
   const make = (tag, name) => { const el = document.createElement(tag); el.className = name; return el; };
   const el = make('div', 'slot-fader'), cap = make('i', 'cap'), text = make('span', 'decibels nums');
   let place = placeOf(gain), drag = null, wait, tapped = 0;
@@ -259,7 +260,7 @@ export function fader(label, gain, change, turn) {
   const settle = () => { clearTimeout(wait); wait = setTimeout(() => change(+gainAt(place).toFixed(4)), 60); };
   // It moves by as much as the finger does, so touching it never makes it jump. Two taps put it back to 0 dB.
   // Only its cap can be taken hold of. A finger on the slot beside it is on its way somewhere else.
-  cap.addEventListener('pointerdown', e => { cap.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, from: place, moved: false }; });
+  cap.addEventListener('pointerdown', e => { if (locked()) return refused?.(); cap.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, from: place, moved: false }; });
   cap.addEventListener('pointermove', e => {
     if (!drag) return;
     const by = drag.y - e.clientY, across = Math.abs(e.clientX - drag.x);
@@ -275,7 +276,7 @@ export function fader(label, gain, change, turn) {
   };
   cap.addEventListener('pointerup', drop);
   cap.addEventListener('pointercancel', drop);
-  el.addEventListener('keydown', e => { const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (by) { e.preventDefault(); set(place + by * 0.02); settle(); } });
+  el.addEventListener('keydown', e => { const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (by) { e.preventDefault(); if (locked()) return refused?.(); set(place + by * 0.02); settle(); } });
   show();
   return { el, text };
 }

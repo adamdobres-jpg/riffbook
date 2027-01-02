@@ -603,6 +603,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 function render() {
   const song = findSong(state.song), take = findTake(state.take);
+  // On a phone held sideways, the mixer has the whole screen to itself.
+  app.classList.toggle('mixdesk', !!song && !!take && state.tab === 'mix' && !state.channel);
   if (player?.take !== take) { player?.close(); player = take ? new Player(take, () => { drawDeck(); drawMeters(); drawFollow(); }) : null; }
   if (keys && !active && (!song || state.tab !== 'keys')) closeKeys();
   keys?.refresh();
@@ -2579,16 +2581,20 @@ function showUndo() {
 }
 
 // The desk: every channel standing side by side, and the master at the end.
+const PADLOCK = 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3';
 function mixer(take) {
   const meters = [], status = h('p.mixing', { role: 'status' });
   let slow;
   player.busy = on => { clearTimeout(slow); if (on) slow = setTimeout(() => { status.textContent = 'Mixing…'; }, 250); else status.textContent = ''; };
+  // The lock keeps every fader where it is, so that a finger on its way along the channels moves none of them.
+  const lock = h('button.send.lock', { 'aria-label': 'Lock the faders', onclick: () => { prefs.locked = !prefs.locked; savePrefs(); showLock(); } }, icon(PADLOCK), h('span', {}, 'Lock'));
+  const refused = () => { lock.classList.remove('nudged'); void lock.offsetWidth; lock.classList.add('nudged'); };
   const column = (label, value, change, level, turn) => {
-    const needle = meter(), { el, text } = fader(label, value, change, turn);
+    const needle = meter(), { el, text } = fader(label, value, change, turn, { locked: () => prefs.locked, refused });
     meters.push([needle, level]);
     return [h('div.throw', {}, el, needle), text];
   };
-  const effect = (channel, kind, short, long) => { const on = channel.fx?.[kind]?.on; return h(`button.send${on ? '.lit' : ''}`, { 'aria-label': `${long} on ${channelName(take, channel)}, ${on ? 'on' : 'off'}`, onclick: () => openChannel(channel, kind) }, h('i'), short); };
+  const effect = (channel, kind, short, long) => { const on = channel.fx?.[kind]?.on; return h(`button.send${on ? '.lit' : ''}`, { 'aria-label': `${long} on ${channelName(take, channel)}, ${on ? 'on' : 'off'}`, onclick: () => openChannel(channel, kind) }, h('i'), h('span.short', {}, short), h('span.letter', {}, short[0])); };
   const openChannel = (channel, kind) => { state.channel = channel; state.rack = `${channel.id} ${kind}`; render(); scrollTo(0, 0); };
   const strip = channel => {
     const name = channelName(take, channel), all = channelTakes(channel), soloed = player.solo;
@@ -2604,9 +2610,13 @@ function mixer(take) {
       h('button.tapename', { 'aria-label': `${name}. Name, timing and more`, onclick: () => openChannel(channel, 'more') }, name));
   };
   drawMeters = () => { for (const [el, level] of meters) el.show(level()); };
-  return h('div', {}, h('div.console', {},
+  const fading = () => take.fade ? `Fade ${take.fade}s` : 'Fade', fade = h(`button.send.fades${take.fade ? '.lit' : ''}`, { 'aria-label': 'Fade-out at the end', 'aria-haspopup': 'menu', onclick: () => dropDown(fade, [0, 1, 2, 3, 4, 5].map(s => [s, s ? `${s} second${s > 1 ? 's' : ''}` : 'No fade-out', '']), take.fade || 0, s => { if ((take.fade || 0) === s) return; take.fade = s; mixChanged(take); render(); }) }, fading());
+  const desk = h('div.console', {},
     h('div.lanes', {}, [...tracksOf(take).values()].map(strip)),
-    h('div.channel.master', { role: 'group', 'aria-label': 'Master' }, h(`button.send${equalized(take.finish) ? '.lit' : ''}`, { 'aria-label': `Graphic EQ on the whole song, ${equalized(take.finish) ? 'on' : 'off'}`, onclick: () => { state.channel = 'graphic'; render(); scrollTo(0, 0); } }, h('i'), 'EQ'), h(`button.send.finishing${polished(take.finish) ? '.lit' : prefs.plus ? '' : '.locked'}`, { 'aria-label': prefs.plus || polished(take.finish) ? `Finish the song, ${polished(take.finish) ? 'on' : 'off'}` : 'Finish the song, in Pro', onclick: () => { if (!prefs.plus && !polished(take.finish)) return proSheet('Smart mastering', () => { state.channel = 'master'; render(); scrollTo(0, 0); }); state.channel = 'master'; render(); scrollTo(0, 0); } }, prefs.plus || polished(take.finish) ? h('i') : proTag(), 'Finish'), column('Master volume', take.master ?? 1, v => { take.master = v; mixChanged(take); }, () => player.level, master => player.turn({ master })), h('span.plate', {}, 'Master'))), fadeRow(take), status);
+    h('div.channel.master', { role: 'group', 'aria-label': 'Master' }, h(`button.send${equalized(take.finish) ? '.lit' : ''}`, { 'aria-label': `Graphic EQ on the whole song, ${equalized(take.finish) ? 'on' : 'off'}`, onclick: () => { state.channel = 'graphic'; render(); scrollTo(0, 0); } }, h('i'), 'EQ'), h(`button.send.finishing${polished(take.finish) ? '.lit' : prefs.plus ? '' : '.locked'}`, { 'aria-label': prefs.plus || polished(take.finish) ? `Finish the song, ${polished(take.finish) ? 'on' : 'off'}` : 'Finish the song, in Pro', onclick: () => { if (!prefs.plus && !polished(take.finish)) return proSheet('Smart mastering', () => { state.channel = 'master'; render(); scrollTo(0, 0); }); state.channel = 'master'; render(); scrollTo(0, 0); } }, prefs.plus || polished(take.finish) ? h('i') : proTag(), 'Finish'), fade, lock, column('Master volume', take.master ?? 1, v => { take.master = v; mixChanged(take); }, () => player.level, master => player.turn({ master })), h('span.plate', {}, 'Master')));
+  const showLock = () => { desk.classList.toggle('held', !!prefs.locked); lock.classList.toggle('lit', !!prefs.locked); lock.setAttribute('aria-pressed', String(!!prefs.locked)); for (const el of desk.querySelectorAll('.slot-fader')) el.setAttribute('aria-disabled', String(!!prefs.locked)); };
+  showLock();
+  return h('div', {}, desk, fadeRow(take), status);
 }
 // How the song ends: as it was played, or faded out over its last seconds.
 function fadeRow(take) {
