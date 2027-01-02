@@ -28,3 +28,12 @@ def amber(l):
 for f in('cream','black','silver'):
     a,b=[solid(warm(Image.open(f'parts/{n}-{f}.png'),f!='cream')) for n in('tuner','tunerlit')]; save(a,'tuner-'+f)
     l=Image.new('RGB',(744,372)); l.paste(b.crop((0,528,372,900)),(0,0)); l.paste(b.crop((708,528,1080,900)),(372,0)); l=amber(l); save(l,'lamps-'+f)
+def cool(i): a=np.asarray(i).astype(float); a[...,:3]=np.clip(a[...,:3].mean(-1,keepdims=True)*np.array([1.03,1.06,1.10]),0,255); return Image.fromarray(a.astype('uint8'))
+# The mixer's faders, pan knob and lit squares.
+def punch(i,k=1.35):
+    a=np.asarray(i.convert('RGBA')).astype(float); m=np.median(a[...,:3][a[...,3]>200]); a[...,:3]=np.clip((a[...,:3]-m)*k+m*1.06,0,255); return Image.fromarray(a.astype('uint8'))
+for n,o in(('fader','fader'),('faderred','fader-master')): i=punch(Image.open(f'parts/{n}.png'),1.5 if n=='fader' else 1.2); i=cool(i) if n=='fader' else i; i=i.crop(i.getchannel('A').getbbox()); save(i.resize((120,round(120*i.height/i.width)),Image.LANCZOS),o,90)
+i=punch(Image.open('parts/pan.png'),1.25); save(i.crop(i.getchannel('A').getbbox()).resize((160,160),Image.LANCZOS),'pan',90)
+i=warm(Image.open('parts/flip.png')).resize((136,136),Image.LANCZOS); save(i,'flip',90); a=np.asarray(i).astype(float); yy,xx=np.mgrid[0:136,0:136]; r=np.clip(np.hypot(xx-68,yy-68)/88,0,1)[...,None]; l=a[...,:3].mean(-1,keepdims=True)/225
+for n,hot,rim in(('mute',(255,122,92),(206,26,16)),('solo',(255,240,170),(246,164,22))): b=a.copy(); b[...,:3]=np.clip((np.array(hot)*(1-r**1.3)+np.array(rim)*r**1.3)*l**1.2,0,255); save(Image.fromarray(b.astype('uint8')),'flip-'+n,90)
+i=np.asarray(Image.open(O+'key-dark.webp').convert('RGBA')).astype(float); i[...,:3]=np.clip((i[...,:3]/255)**1.5*255*np.array([1.03,1,.96]),0,255); save(Image.fromarray(i.astype('uint8')),'send',90)

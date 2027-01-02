@@ -155,6 +155,30 @@ elif P=='label': shape([rrect(.72-.05,.36-.05,.025)],0,.10,STEEL,.025,X(180),Y(1
 elif P=='plate': shape([rrect(4.2,1.9,.02)],-.06,0,CREAM,.008,0,Y(247)); VIEW=(0,Y(247),3.6); RATIO=165/360
 elif P=='key': shape([rrect(.69-.07,.51-.07,.035)],-.1,.15,KEY,.035,X(180),Y(198),res=10); VIEW=(0,Y(198),.69); RATIO=51/69
 elif P=='wood': shape([rrect(.13,3.44,.03)],-.2,.10,WOOD,.022,0,Y(165),res=6); VIEW=(0,Y(165),3.44); RATIO=.13/3.44*1
+elif P=='fader':
+    # A fader's cap, 30 x 46: lips at both ends, a scoop for the finger, fine grips across it and the line to read it by.
+    w,h=.30,.46; nx,ny=60,230; body=mat('anod',(.46,.010,.006),.75,.27,coat=.35,nodes=grain('brush',170,.15,.22,.32)) if A.get('tone')=='red' else mat('capalu',(.86,.86,.85),1,.27,nodes=grain('brush',170,.25,.2,.33))
+    def top(x,y):
+        u=abs(y)/(h/2); z=.07+.11*min(1,u/.80)**2
+        if u>.80: z=.18-.07*((u-.80)/.20)**2
+        if .16<u<.64: z-=.007*(.5-.5*math.cos(TAU*(u-.16)/.096))**2
+        e=min(w/2-abs(x),h/2-abs(y)); return z-.022*max(0,1-e/.022)**2
+    xs=[(-1+2*i/nx)*w/2 for i in range(nx+1)]; ys=[(-1+2*j/ny)*h/2 for j in range(ny+1)]
+    V=[(x,y,top(x,y)) for y in ys for x in xs]; k=nx+1; Fc=[(j*k+i,j*k+i+1,(j+1)*k+i+1,(j+1)*k+i) for j in range(ny) for i in range(nx)]
+    ring=[i for i in range(k)]+[j*k+nx for j in range(1,ny+1)]+[ny*k+i for i in range(nx-1,-1,-1)]+[j*k for j in range(ny-1,0,-1)]; b0=len(V); V+=[(V[i][0]*1.03,V[i][1]*1.02,-.06) for i in ring]; n=len(ring); V+=[V[i] for i in ring]; Fc+=[(b0+n+i,b0+i,b0+(i+1)%n,b0+n+(i+1)%n) for i in range(n)]
+    me=bpy.data.meshes.new('f'); me.from_pydata(V,[],Fc); smooth(me); me.update(); put(bpy.data.objects.new('f',me),body,0,0,Y(150))
+    shape([rrect(w*.97,.018,.002)],.05,.0745,WHITE if A.get('tone')=='red' else INK,.001,0,Y(150))
+    VIEW=(0,Y(150),.48); RATIO=1.5
+elif P=='pan':
+    # A fluted knob with a turned aluminium top. Its line is laid on by the app, so the light stays still while it turns.
+    n=240; k=18; fl=lambda a,r:r*(1-.05*max(0,math.cos(k*a))**3)
+    prof=[(.0,.118,0),(.118,.118,0),(.128,.114,.4),(.136,.10,1),(.150,.0,1),(.151,-.03,1)]
+    V=[((fl(TAU*i/n,r) if f==1 else r)*math.cos(TAU*i/n),(fl(TAU*i/n,r) if f==1 else r)*math.sin(TAU*i/n),z) for r,z,f in prof for i in range(n)]; Fc=[(j*n+i,j*n+(i+1)%n,(j+1)*n+(i+1)%n,(j+1)*n+i) for j in range(len(prof)-1) for i in range(n)]
+    me=bpy.data.meshes.new('k'); me.from_pydata(V,[],Fc); smooth(me); me.update(); put(bpy.data.objects.new('k',me),mat('kb',(.020,.019,.018),0,.34,coat=.4),0,0,Y(150))
+    lathe([(0,.124),(.096,.124),(.103,.1215),(.106,.116)],ALU2 if A.get('dark') else ALU,0,Y(150))
+    VIEW=(0,Y(150),.32); RATIO=1
+elif P=='flip':
+    shape([rrect(.34-.05,.34-.05,.03)],-.1,.10,mat('fl',(.95,.86,.68),0,.3,coat=.4),.025,0,Y(150),res=10); VIEW=(0,Y(150),.34); RATIO=1
 elif P=='small':
     for i in range(3):
         x=(i-1)*.25

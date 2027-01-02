@@ -10,3 +10,5 @@ Work in a copy of this folder, with a Python 3.13 environment in `v/` that has `
 4. `grade.py` warms the machine's parts and saves them to `web/art/`. The small pictures are cropped and saved the same way.
 
 The tuner: `tunertex.py` draws its card, `runtuner.sh` renders it, and `grade.py` makes the pictures for the app.
+
+The mixer: `parts.py part=fader` (and `tone=red` for the master), `part=pan` (each at `w=320 spp=64`) and `part=flip` (`w=204 spp=48`), then `grade.py`.
