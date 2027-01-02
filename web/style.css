@@ -103,9 +103,9 @@ dialog p { margin-bottom: 12px; }
 .desk .danger { color: #ff9b94; }
 .track { padding: 14px 14px 10px; }
 .track + .track { border-top: 1px solid #0a0b0b; box-shadow: inset 0 1px 0 #fff2; }
-.tapename { background: linear-gradient(#f3e9c9, #e6d9b1); color: #24324f; font: 400 20px/1.2 Kalam, cursive; padding: 9px 14px; border: 0; border-radius: 1px; box-shadow: 0 1px 3px #0008; transform: rotate(-.5deg);
-  clip-path: polygon(0 0, 100% 0, 99% 12%, 100% 26%, 99.2% 42%, 100% 60%, 99% 78%, 100% 100%, 0 100%, 1% 84%, 0 66%, .8% 48%, 0 30%, 1% 14%); }
-input[type=text].tapename { background: linear-gradient(#f3e9c9, #e6d9b1); border: 0; border-radius: 1px; padding: 9px 14px; width: 0; }
+/* Names, engraved on brushed metal */
+.tapename, input[type=text].tapename { padding: 3px 8px; border: 6px solid #0000; border-image: url(art/label.webp) 26 fill / 7px; border-radius: 6px; background: none; color: #231c15; font: 600 19px/1.2 Jost, Futura, sans-serif; letter-spacing: .01em; text-shadow: 0 1px 0 #ffffff73; box-shadow: 0 2px 4px #000a; }
+input[type=text].tapename { width: 0; }
 .mute { flex: none; width: 58px; min-height: 42px; border-radius: 5px; font-size: 14px; font-weight: 600; color: #26241f; background: linear-gradient(#f6efdd, #cfc5aa); box-shadow: inset 0 1px 0 #fff, 0 3px 0 #0e0f0f; }
 .mute[aria-pressed=true] { background: linear-gradient(#e2473a, #f4675a); color: #fff; transform: translateY(2px); box-shadow: 0 1px 0 #0e0f0f, 0 0 12px #f4513fa0; }
 /* The mixer */
@@ -127,7 +127,7 @@ input[type=text].tapename { background: linear-gradient(#f3e9c9, #e6d9b1); borde
 .level { flex: none; width: 8px; border-radius: 3px; overflow: hidden; background: #0c0907; box-shadow: inset 0 0 3px #000; }
 .level i { display: block; height: 100%; background: linear-gradient(#ff4a36 8%, #ffc12e 20%, #7fd65f 42%, #3f9d4a); transition: clip-path .09s linear; }
 .decibels { flex: none; text-align: center; font-size: 12.5px; line-height: 1.2; color: #d8cbb4; }
-.channel .tapename { flex: none; width: 100%; min-height: 36px; padding: 5px 4px; font-size: 15.5px; line-height: 1.1; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.channel .tapename { flex: none; width: 100%; min-height: 36px; padding: 0; border-width: 5px; font-size: 14.5px; line-height: 1.1; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .channel.master { flex: none; width: 66px; border: 0; border-left: 2px solid #0a0b0b; background: #0000002e; }
 .channel.master .plate { flex: none; min-height: 36px; display: grid; place-items: center; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #ffc56a; }
 .dropdown .choosetake { position: relative; margin: 0; padding: 0; border-radius: 14px; overflow: hidden auto; max-height: min(330px, 60vh); box-shadow: none; }

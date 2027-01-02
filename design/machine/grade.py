@@ -17,3 +17,15 @@ save(warm(Image.open('parts/pack.png')),'pack'); save(warm(Image.open('parts/key
 r=warm(Image.open('parts/rotor.png')).crop((210-54,222-54,210+54,222+54)); a=np.asarray(r).copy(); yy,xx=np.mgrid[0:108,0:108]; a[np.hypot(xx-53.5,yy-53.5)<12.4,3]=0; save(Image.fromarray(a),'rotor',92)
 save(solid(warm(Image.open('parts/wood.png'))),'wood',80); s=warm(Image.open('parts/small.png'))
 for i,n in enumerate(('knob','lens')): c=s.crop((i*90,0,i*90+90,90)); b=c.getchannel('A').getbbox(); save(c.crop(b),n,92)
+# A lit jewel is brighter than a picture can hold, and comes out pale. This gives it back the colour of its glass, hottest in the middle.
+def amber(l):
+    import numpy as np
+    a=np.asarray(l).astype(float); h,w,_=a.shape; yy,xx=np.mgrid[0:h,0:w]; r=np.hypot(xx%h-h/2,yy-h/2); lum=a.mean(2)/255
+    lo,hi=np.percentile(lum[r<56],(3,97)); t=np.clip((lum-lo)/(hi-lo),0,1)*.5+.5*np.clip(1-(r/62)**1.6,0,1)
+    g=np.stack([np.interp(t,(0,.35,.7,1),c) for c in((176,240,255,255),(52,112,172,232),(4,14,48,150))],2); m=np.clip((67-r)/5,0,1)[...,None]
+    return Image.fromarray(np.clip(g*m+a*(1-m),0,255).astype('uint8'))
+# The tuner, and beside it the same with its lamps lit: only the two corners the light reaches.
+for f in('cream','black','silver'):
+    a,b=[solid(warm(Image.open(f'parts/{n}-{f}.png'),f!='cream')) for n in('tuner','tunerlit')]; save(a,'tuner-'+f)
+    l=Image.new('RGB',(744,372)); l.paste(b.crop((0,528,372,900)),(0,0)); l.paste(b.crop((708,528,1080,900)),(372,0)); l=amber(l); save(l,'lamps-'+f)
+save(warm(Image.open('parts/label.png')),'label',90)

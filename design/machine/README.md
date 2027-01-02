@@ -8,3 +8,5 @@ Work in a copy of this folder, with a Python 3.13 environment in `v/` that has `
 2. `runparts.sh` renders the machine's parts in each finish.
 3. `icons.py part=drum` (then `stick`, `metronome` and `weight`) renders the small pictures.
 4. `grade.py` warms the machine's parts and saves them to `web/art/`. The small pictures are cropped and saved the same way.
+
+The tuner: `tunertex.py` draws its card, `runtuner.sh` renders it, and `grade.py` makes the pictures for the app.

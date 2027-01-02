@@ -51,39 +51,20 @@ export const goldRecord = () => draw('svg', { viewBox: '0 0 24 24', class: 'gold
 // ---- The machine's face ----
 
 export const FINISHES = {
-  cream: { label: 'Cream, 1960s', face: ['#f4ead2', '#e4d6b6', '#cbbb96'], grain: '#7a5c2a', ink: '#5a4527' },
-  black: { label: 'Studio black', face: ['#3a3c3e', '#26282a', '#151617'], grain: '#ffffff', ink: '#c9c3b4' },
-  silver: { label: 'Brushed silver, 1970s', face: ['#e9ebea', '#c3c7c8', '#989d9f'], grain: '#20282a', ink: '#33393b' },
+  cream: { label: 'Cream, 1960s', face: ['#f4ead2', '#e4d6b6', '#cbbb96'], ink: '#5a4527' },
+  black: { label: 'Studio black', face: ['#3a3c3e', '#26282a', '#151617'], ink: '#e6dfcf' },
+  silver: { label: 'Brushed silver, 1970s', face: ['#e9ebea', '#c3c7c8', '#989d9f'], ink: '#33393b' },
 };
 const W = 360, H = 162, REELS = [{ x: 70, y: 74 }, { x: 290, y: 74 }], R = 60, METER = { x: 139, y: 14, w: 82, h: 58 };
 const TAU = Math.PI * 2;
 
 export function rounded(c, x, y, w, h, r) { c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h); }
 export function shades(gradient, stops) { stops.forEach((s, i) => gradient.addColorStop(i / (stops.length - 1), s)); return gradient; }
-// Light catching turned metal: bright and dark wedges round a centre.
-function sheen(c, x, y, stops) { return shades(c.createConicGradient ? c.createConicGradient(-0.7, x, y) : c.createLinearGradient(x - R, y - R, x + R, y + R), stops); }
 
-function screw(c, x, y, turn) {
-  c.fillStyle = shades(c.createRadialGradient(x - 1, y - 1.2, 0.3, x, y, 4.2), ['#ffffff', '#b9bcbd', '#5d6162']);
-  c.beginPath(); c.arc(x, y, 3.8, 0, TAU); c.fill();
-  c.strokeStyle = '#0009'; c.lineWidth = 0.6; c.stroke();
-  c.save(); c.translate(x, y); c.rotate(turn); c.lineWidth = 1.1; c.strokeStyle = '#2a2c2d'; c.beginPath(); c.moveTo(-2.7, 0); c.lineTo(2.7, 0); c.stroke(); c.restore();
-}
-export function plate(c, f, W, H) {
-  c.fillStyle = shades(c.createLinearGradient(0, 0, W * 0.25, H), f.face);
-  c.fillRect(0, 0, W, H);
-  // Brushing: fine lines, the same every time.
-  let seed = 7;
-  const chance = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  c.strokeStyle = f.grain; c.lineWidth = 0.35;
-  for (let i = 0; i < 260; i++) { const y = chance() * H, x = chance() * W - 60; c.globalAlpha = chance() * 0.13; c.beginPath(); c.moveTo(x, y); c.lineTo(x + 60 + chance() * 200, y); c.stroke(); }
-  c.globalAlpha = 1;
-  [[9, 9, 0.5], [W - 9, 9, 1.9], [9, H - 9, 2.6], [W - 9, H - 9, 0.2]].forEach(s => screw(c, ...s));
-}
 // The machine is photographed in parts, and what moves is put together here: the tape, the windows through the reels, the needle and the counter.
 // The light on turned metal stays put as it spins, so only the holes in each reel turn, which keeps it smooth and the pictures few.
 const pictures = new Map();
-const picture = name => pictures.get(name) || pictures.set(name, new Promise((resolve, reject) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = () => { pictures.delete(name); reject(new Error(`No picture: ${name}`)); }; img.src = art(name); })).get(name);
+export const picture = name => pictures.get(name) || pictures.set(name, new Promise((resolve, reject) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = () => { pictures.delete(name); reject(new Error(`No picture: ${name}`)); }; img.src = art(name); })).get(name);
 const partsOf = finish => Promise.all([`face-${finish}`, `reels-${finish}`, 'pack', 'rotor'].map(picture)).then(([face, reels, pack, rotor]) => ({ face, reels, pack, rotor }));
 
 // The part of a picture round a point, drawn where it belongs.

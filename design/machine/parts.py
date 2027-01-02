@@ -124,6 +124,34 @@ elif P in('disc','rotor','pack'):
             e=bpy.data.objects.new('reel',None); C.objects.link(e); e.location=(x,y,0)
             for k in range(3):
                 t=k*TAU/3; o=shape([rrect(.046,.02,.0098)],.224,.236,CHROME,.003,.092*math.cos(t),.092*math.sin(t),e); o.rotation_euler=(0,0,t); t+=TAU/6; lathe([(0,.222),(.011,.221),(.0145,.217),(.015,.21)],STEEL,.142*math.cos(t),.142*math.sin(t),0,e,32); o=shape([rrect(.05,.012,.005)],.2,.262,CHROME,.002,.04*math.cos(k*TAU/3),.04*math.sin(k*TAU/3),e); o.rotation_euler=(0,0,k*TAU/3)
+elif P=='tuner':
+    LIT='lit' in A; PRINT=mat('print',(.72,.69,.62),0,.5) if F=='black' else INK; cx,cy=X(180),Y(99)
+    shape([rrect(3.6,3.0,.03),[(cx+a,cy+b) for a,b in rrect(3.3,1.68,.14)]]+[[(X(x)+a,Y(238)+b) for a,b in circ(.2)] for x in(62,298)],-.06,0,CREAM,.008,0,0) if 0 else shape([[(a,Y(150)+b) for a,b in rrect(3.6,3.0,.03)],[(cx+a,cy+b) for a,b in rrect(3.3,1.68,.14)]],-.06,0,CREAM,.008)
+    shape([rrect(3.40,1.78,.18),rrect(3.16,1.54,.09)],-.02,.085,BLACK,.026,cx,cy,res=10); shape([rrect(3.19,1.57,.10),rrect(3.155,1.535,.085)],0,.05,CHROME,.005,cx,cy)
+    quad(3.2,1.58,here+'tunercard.png',cx,cy,-.05,float(A.get('glow',1.9)))
+    for x in(62,298):
+        x=X(x); y=Y(238); lathe([(.215,.0),(.222,.05),(.235,.075),(.255,.08),(.272,.07),(.282,.045),(.285,0),(.285,-.01)],CHROME,x,y); lathe([(.0,-.02),(.22,-.02)],DARK,x,y)
+        m=mat('jewel',(.5,.10,.005) if LIT else (.20,.045,.006),0,.08,coat=1)
+        if LIT:
+            b=next(q for q in m.node_tree.nodes if q.type=='BSDF_PRINCIPLED'); t=m.node_tree; lw=N(t,'ShaderNodeLayerWeight'); lw.inputs[0].default_value=.35; rp=N(t,'ShaderNodeValToRGB'); rp.color_ramp.elements[0].color=(1,.30,.015,1); rp.color_ramp.elements[1].color=(.55,.045,.0,1); t.links.new(lw.outputs['Facing'],rp.inputs[0]); t.links.new(rp.outputs[0],b.inputs['Emission Color']); b.inputs['Emission Strength'].default_value=1.15
+            l=bpy.data.lights.new('p','POINT'); l.energy=11; l.color=(1,.33,.04); l.shadow_soft_size=.12; o=bpy.data.objects.new('p',l); C.objects.link(o); o.location=(x,y,.5)
+        # A cut glass jewel, as on an old amplifier.
+        k=12; rings=[(0,.155,0),(.085,.145,0),(.150,.11,.5),(.198,.055,0),(.218,.0,.5)]; V=[(0,0,.155)]; Fc=[]
+        for r,z,o in rings[1:]: V+=[(r*math.cos(TAU*(i+o)/k),r*math.sin(TAU*(i+o)/k),z) for i in range(k)]
+        at=lambda j,i:1+j*k+i%k
+        for i in range(k): Fc.append((0,at(0,i),at(0,i+1)))
+        for j in range(3):
+            for i in range(k):
+                if rings[j+2][2]: Fc+=[(at(j,i),at(j+1,i),at(j,i+1)),(at(j,i+1),at(j+1,i),at(j+1,i+1))]
+                else: Fc+=[(at(j,i),at(j+1,i),at(j+1,i+1)),(at(j,i),at(j+1,i+1),at(j,i+1))]
+        me=bpy.data.meshes.new('j'); me.from_pydata(V,[],Fc); me.update(); put(bpy.data.objects.new('j',me),m,0,x,y)
+    g=bpy.data.materials.new('glass'); g.use_nodes=True; t=g.node_tree; t.nodes.clear(); out=N(t,'ShaderNodeOutputMaterial'); mix=N(t,'ShaderNodeMixShader'); mix.inputs[0].default_value=.06; tr=N(t,'ShaderNodeBsdfTransparent'); gl=N(t,'ShaderNodeBsdfGlossy'); gl.inputs['Roughness'].default_value=.02; t.links.new(tr.outputs[0],mix.inputs[1]); t.links.new(gl.outputs[0],mix.inputs[2]); t.links.new(mix.outputs[0],out.inputs[0])
+    n=32; V=[(3.2*(i/n-.5),1.58*(j/n-.5),.12*(1-(2*i/n-1)**2)*(1-(2*j/n-1)**2)) for j in range(n+1) for i in range(n+1)]; Fc=[(j*(n+1)+i,j*(n+1)+i+1,(j+1)*(n+1)+i+1,(j+1)*(n+1)+i) for j in range(n) for i in range(n)]
+    me=bpy.data.meshes.new('g'); me.from_pydata(V,[],Fc); smooth(me); put(bpy.data.objects.new('g',me),g,.01,cx,cy)
+    for (x,y),r in zip(((8,8),(352,8),(8,292),(352,292)),(.5,1.9,2.6,.2)):
+        lathe([(0,.020),(.022,.019),(.034,.013),(.040,.003),(.041,-.01)],CHROME,X(x),Y(y)); o=shape([rrect(.062,.009,.002)],.012,.0206,DARK,.0005,X(x),Y(y)); o.rotation_euler=(0,0,r)
+    VIEW=(0,Y(150),3.6); RATIO=300/360
+elif P=='label': shape([rrect(.72-.05,.36-.05,.025)],0,.10,STEEL,.025,X(180),Y(198),res=10); VIEW=(0,Y(198),.72); RATIO=.5
 elif P=='plate': shape([rrect(4.2,1.9,.02)],-.06,0,CREAM,.008,0,Y(247)); VIEW=(0,Y(247),3.6); RATIO=165/360
 elif P=='key': shape([rrect(.69-.07,.51-.07,.035)],-.1,.15,KEY,.035,X(180),Y(198),res=10); VIEW=(0,Y(198),.69); RATIO=51/69
 elif P=='wood': shape([rrect(.13,3.44,.03)],-.2,.10,WOOD,.022,0,Y(165),res=6); VIEW=(0,Y(165),3.44); RATIO=.13/3.44*1

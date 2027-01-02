@@ -1,6 +1,6 @@
 // A needle tuner. It hears one string at a time and says how far it is from the nearest note.
 import { noteName, readNote } from './music.js';
-import { FINISHES, plate, rounded, shades } from './tape.js';
+import { FINISHES, picture, rounded, shades } from './tape.js';
 
 export const A4_RANGE = [415, 528];
 const TAU = Math.PI * 2, LONG = 8192, HARMONICS = 4, LOWEST = 27, HIGHEST = 1400;
@@ -136,53 +136,34 @@ export const SIGNS = { '#': '♯', b: '♭' };
 // Close enough to stop turning the peg.
 export const IN_TUNE = 3;
 const W = 360, H = 300, X = 180, PIVOT = 222, REACH = 158, WIDE = 0.72;
-const DIAL = { x: 20, y: 20, w: 320, h: 158 }, LAMPS = [62, 298], LAMP = 238;
+const DIAL = { x: 20, y: 20, w: 320, h: 158 };
 
-function still(c, f) {
-  plate(c, f, W, H);
-  // A black surround for the dial, sunk into the metal.
-  c.shadowColor = '#fff8'; c.shadowOffsetY = 1.5;
-  c.fillStyle = '#17100c'; rounded(c, DIAL.x - 7, DIAL.y - 7, DIAL.w + 14, DIAL.h + 14, 15); c.fill();
-  c.shadowColor = 'transparent'; c.shadowOffsetY = 0;
-  for (const x of LAMPS) {
-    c.fillStyle = shades(c.createLinearGradient(x, LAMP - 28, x, LAMP + 28), ['#ffffff', '#8d9395', '#4f5557']);
-    c.beginPath(); c.arc(x, LAMP, 27, 0, TAU); c.fill();
-    c.fillStyle = '#1a0d06'; c.beginPath(); c.arc(x, LAMP, 22.5, 0, TAU); c.fill();
+// The lit lamps are a picture of their own, with the light they throw on the metal. It is laid over, softly at its edges, as much as each is lit.
+const CORNER = 124, soft = new Map();
+function litLamp(lamps, right) {
+  const name = `${lamps.src}${right}`;
+  if (!soft.has(name)) {
+    const el = document.createElement('canvas'), k = lamps.height / CORNER, c = el.getContext('2d'); el.width = el.height = lamps.height;
+    c.drawImage(lamps, right ? lamps.height : 0, 0, lamps.height, lamps.height, 0, 0, lamps.height, lamps.height);
+    c.globalCompositeOperation = 'destination-in'; c.fillStyle = shades(c.createRadialGradient(62 * k, 62 * k, 32 * k, 62 * k, 62 * k, 61 * k), ['#000', '#0009', '#0000']); c.fillRect(0, 0, lamps.height, lamps.height);
+    soft.set(name, el);
   }
-  c.fillStyle = f.ink; c.textAlign = 'center'; c.font = '700 10.5px Jost, Futura, sans-serif';
-  c.fillText('FLAT', LAMPS[0], 284); c.fillText('SHARP', LAMPS[1], 284);
-}
-// A domed amber lamp. lit: 0 to 1.
-function lamp(c, x, lit) {
-  // Light spilling over the metal.
-  c.globalAlpha = lit;
-  c.fillStyle = shades(c.createRadialGradient(x, LAMP, 16, x, LAMP, 62), ['rgba(255,140,40,.7)', 'rgba(255,140,40,.26)', 'rgba(255,140,40,0)']);
-  c.beginPath(); c.arc(x, LAMP, 62, 0, TAU); c.fill();
-  c.globalAlpha = 1;
-  c.fillStyle = shades(c.createRadialGradient(x - 5, LAMP - 7, 1, x, LAMP, 22), ['#8a5a34', '#5b3016', '#2a1408']);
-  c.beginPath(); c.arc(x, LAMP, 21, 0, TAU); c.fill();
-  if (lit > 0.01) {
-    c.globalAlpha = lit;
-    c.fillStyle = shades(c.createRadialGradient(x, LAMP, 2, x, LAMP, 22), ['#ffe9b8', '#ffb650', '#ec7a1c']);
-    c.beginPath(); c.arc(x, LAMP, 21, 0, TAU); c.fill();
-    c.globalAlpha = 1;
-  }
-  c.fillStyle = '#fff5'; c.beginPath(); c.ellipse(x - 6, LAMP - 10, 7, 4, -0.5, 0, TAU); c.fill();
+  return soft.get(name);
 }
 
 // The dial swings left when the string is flat and right when it is sharp, and the lamp on that side glows. In tune, both do.
 export function tunerFace(finish) {
-  const el = document.createElement('canvas'), under = document.createElement('canvas'), f = FINISHES[finish] || FINISHES.cream;
+  const el = document.createElement('canvas'), f = FINISHES[finish] || FINISHES.cream;
   el.className = 'needle';
   el.setAttribute('aria-hidden', 'true');
-  let at = -58, glow = 0, left = 0, right = 0, seen = 0, shown = null, fade = 0;
+  let pictures = null, waiting = null, at = -58, glow = 0, left = 0, right = 0, seen = 0, shown = null, fade = 0;
   el.show = ({ note, cents }) => {
-    if (!el.clientWidth) return;
+    waiting = { note, cents };
+    if (!pictures || !el.clientWidth) return;
     const scale = el.clientWidth / W * Math.min(3, devicePixelRatio || 1), c = el.getContext('2d'), time = performance.now(), gap = Math.min(0.1, (time - seen) / 1000);
     seen = time;
     if (el.width !== Math.round(W * scale)) {
-      for (const canvas of [el, under]) { canvas.width = Math.round(W * scale); canvas.height = Math.round(H * scale); }
-      const s = under.getContext('2d'); s.scale(scale, scale); still(s, f);
+      el.width = Math.round(W * scale); el.height = Math.round(H * scale);
     }
     const ease = (from, to, time) => from + (to - from) * (1 - Math.exp(-gap / time)), off = Math.abs(cents), good = !!note && off < IN_TUNE, strong = Math.min(1, 0.45 + off / 30);
     at = ease(at, note ? Math.max(-54, Math.min(54, cents)) : -58, note ? 0.09 : 0.35);
@@ -190,35 +171,22 @@ export function tunerFace(finish) {
     left = ease(left, !note ? 0 : good ? 1 : cents < 0 ? strong : 0, 0.18); right = ease(right, !note ? 0 : good ? 1 : cents > 0 ? strong : 0, 0.18);
     fade = ease(fade, note ? 1 : 0, 0.15);
     if (note) shown = note;
-    c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(under, 0, 0); c.setTransform(scale, 0, 0, scale, 0, 0);
+    c.setTransform(1, 0, 0, 1, 0, 0); c.imageSmoothingQuality = 'high'; c.drawImage(pictures[0], 0, 0, el.width, el.height); c.setTransform(scale, 0, 0, scale, 0, 0);
 
-    c.save(); rounded(c, DIAL.x, DIAL.y, DIAL.w, DIAL.h, 9); c.clip();
-    c.fillStyle = '#8f7a55'; c.fillRect(DIAL.x, DIAL.y, DIAL.w, DIAL.h);
-    c.globalAlpha = glow;
-    c.fillStyle = shades(c.createRadialGradient(X, DIAL.y + DIAL.h + 10, 20, X, DIAL.y + DIAL.h - 20, 220), ['#fff3cf', '#fbe0a4', '#e9b968', '#b87a36']);
-    c.fillRect(DIAL.x, DIAL.y, DIAL.w, DIAL.h); c.globalAlpha = 1;
+    c.save(); rounded(c, DIAL.x + 4.5, DIAL.y + 4.5, DIAL.w - 9, DIAL.h - 9, 5); c.clip();
+    // The bulb behind the dial warms up when it hears something.
+    c.fillStyle = `rgba(42, 22, 6, ${(0.52 * (1 - glow)).toFixed(3)})`; c.fillRect(DIAL.x, DIAL.y, DIAL.w, DIAL.h);
     const put = (v, r) => { const a = v / 50 * WIDE - Math.PI / 2; return [X + Math.cos(a) * r, PIVOT + Math.sin(a) * r]; };
-    // Where the needle belongs.
-    c.strokeStyle = good ? '#e8891f' : '#c9782c88'; c.lineWidth = 11;
-    c.beginPath(); c.arc(X, PIVOT, REACH + 6, -Math.PI / 2 - 4 / 50 * WIDE, -Math.PI / 2 + 4 / 50 * WIDE); c.stroke();
-    c.strokeStyle = c.fillStyle = '#33241a'; c.lineWidth = 1.6;
-    c.beginPath(); c.arc(X, PIVOT, REACH, -Math.PI / 2 - WIDE, -Math.PI / 2 + WIDE); c.stroke();
-    c.textAlign = 'center'; c.font = '600 12px Jost, Futura, sans-serif';
-    for (let v = -50; v <= 50; v += 5) {
-      const big = v % 10 === 0; c.lineWidth = v === 0 ? 3 : big ? 1.8 : 1;
-      c.beginPath(); c.moveTo(...put(v, REACH)); c.lineTo(...put(v, REACH + (big ? 12 : 7))); c.stroke();
-      if (v && v % 20 === 0) { const [x, y] = put(v, REACH + 17); c.fillText(Math.abs(v), x, y); }
-    }
-    c.globalAlpha = 0.75; c.font = '400 20px Yellowtail, cursive'; c.fillText('Songreel', X, 128); c.globalAlpha = 1;
-    c.strokeStyle = '#a3261a'; c.lineWidth = 2.4; c.lineCap = 'round'; c.shadowColor = '#0006'; c.shadowBlur = 4; c.shadowOffsetX = 3; c.shadowOffsetY = 3;
-    c.beginPath(); c.moveTo(...put(at, 20)); c.lineTo(...put(at, REACH + 4)); c.stroke();
-    c.shadowColor = 'transparent'; c.shadowBlur = c.shadowOffsetX = c.shadowOffsetY = 0; c.lineCap = 'butt';
-    c.fillStyle = shades(c.createLinearGradient(0, DIAL.y, 0, DIAL.y + 34), ['#0007', '#0000']); c.fillRect(DIAL.x, DIAL.y, DIAL.w, 34);
-    c.fillStyle = shades(c.createLinearGradient(40, DIAL.y, 200, 200), ['#fff4', '#fff1', '#fff0']);
-    c.beginPath(); c.moveTo(DIAL.x, DIAL.y); c.lineTo(200, DIAL.y); c.lineTo(110, 200); c.lineTo(DIAL.x, 200); c.fill();
+    // Where the needle belongs, lit up once it is there.
+    const reached = Math.min(left, right);
+    if (reached > 0.02) { c.globalCompositeOperation = 'multiply'; c.globalAlpha = reached; c.strokeStyle = '#ff9a2e'; c.lineWidth = 12; c.beginPath(); c.arc(X, PIVOT, REACH + 7, -Math.PI / 2 - 3.6 / 50 * WIDE, -Math.PI / 2 + 3.6 / 50 * WIDE); c.stroke(); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; }
+    const needle = (ink, thick, over, down, from, to) => { const [a, b] = put(at, from), [x, y] = put(at, to); c.strokeStyle = ink; c.lineWidth = thick; c.beginPath(); c.moveTo(a + over, b + down); c.lineTo(x + over, y + down); c.stroke(); };
+    for (const [thick, ink] of [[5, '#3a1c0012'], [3.4, '#3a1c0020'], [2, '#3a1c0030']]) needle(ink, thick, 3, 4, 20, REACH + 5);
+    needle('#7d140d', 2.2, 0, 0, 20, REACH + 5); needle('#d8392a', 1.1, -0.3, 0, 20, REACH + 5);
     c.restore();
 
-    lamp(c, LAMPS[0], left); lamp(c, LAMPS[1], right);
+    for (const [lit, side] of [[left, 0], [right, 1]]) if (lit > 0.01) { c.globalAlpha = lit; c.drawImage(litLamp(pictures[1], side), side ? W - CORNER : 0, H - CORNER, CORNER, CORNER); }
+    c.globalAlpha = 1;
     c.fillStyle = f.ink; c.textAlign = 'center'; c.globalAlpha = fade;
     if (shown && fade > 0.02) {
       const sign = shown.name.slice(1);
@@ -226,8 +194,9 @@ export function tunerFace(finish) {
       if (sign) { c.font = '700 32px Georgia, serif'; c.fillText(SIGNS[sign] || sign, X + 32, 236); }
       c.font = '600 17px Georgia, serif'; c.fillText(shown.octave, X + (sign ? 32 : 38), 268);
     }
-    c.globalAlpha = 1 - fade; if (fade < 0.98) { c.font = '400 29px Yellowtail, cursive'; c.fillText('Play a string', X, 248); }
+    c.globalAlpha = 1 - fade; if (fade < 0.98) { c.font = '400 29px Yellowtail, cursive'; c.fillText('Play a string', X, 247); }
     c.globalAlpha = 1;
   };
+  Promise.all(['tuner', 'lamps'].map(part => picture(`${part}-${FINISHES[finish] ? finish : 'cream'}`))).then(found => { pictures = found; if (waiting) el.show(waiting); }, console.error);
   return el;
 }
