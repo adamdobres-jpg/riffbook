@@ -606,6 +606,8 @@ function render() {
   const song = findSong(state.song), take = findTake(state.take);
   // On a phone held sideways, the mixer has the whole screen to itself.
   app.classList.toggle('mixdesk', !!song && !!take && state.tab === 'mix' && !state.channel);
+  // And on the Record page the machine stands to the left of the tracks.
+  app.classList.toggle('recdesk', !!song && state.tab === 'record');
   if (player?.take !== take) { player?.close(); player = take ? new Player(take, () => { drawDeck(); drawMeters(); drawFollow(); }) : null; }
   if (keys && !active && (!song || state.tab !== 'keys')) closeKeys();
   keys?.refresh();
@@ -616,7 +618,7 @@ function render() {
   if (!deck) drawDeck = () => {};
   app.replaceChildren(...[
     h('div.top', {}, (take || song.lyrics.trim()) && h('button.topshare', { 'aria-label': 'Share', onclick: () => shareSheet(take, song) }, icon(SHARE)), h('div.named', {}, h('button.songname.serif', { 'aria-label': `${song.title}. Session details`, onclick: () => songSheet(song) }, h('span', {}, song.title), h('i', {}, '▾')), h('button.renamer', { 'aria-label': 'Rename session', onclick: () => nameSession(song) }, icon(PENCIL))), undoKeys()),
-    tab === 'record' ? [deck.strip, h('div.machine.face', {}, deck.face, clickLamp()), h('div.machine.base', {}, deck.keys, clickSwitch(song)), deck.wave, deck.scroller]
+    tab === 'record' ? [deck.strip, h('div.rig', {}, h('div.machine.face', {}, deck.face, clickLamp()), h('div.machine.base', {}, deck.keys, clickSwitch(song))), deck.wave, deck.scroller]
       : deck ? deck.slim : h('div.machine.tuners', {}, tuning.face),
     h('main.panel', {}, { record: recordPanel, mix: mixPanel, lyrics: lyricsPanel, tuner: tunerPanel, keys: () => [] }[tab](song, take)),
     h('nav.tabbar', { 'aria-label': 'Sections' }, Object.entries(TABS).map(([id, label]) => h('button', { 'aria-current': tab === id ? 'page' : false, onclick: () => { if (id === 'sessions') open(null); else if (state.tab !== id) showTab(id); } }, icon(TAB_ICONS[id]), label)))].flat().filter(Boolean));
@@ -2169,7 +2171,7 @@ function tapeDeck(take, slim) {
   if (slim) return { slim: h('div.slim', {}, take && key('start', 'To the start', { onclick: () => { player.toStart(); draw(); } }), play, take && loopButton, take ? h('div.grow', {}, canvas, h('div.row.soft.nums', {}, words, now)) : h('span.grow.soft', {}, 'No take on the machine'), rec) };
   const pinned = pinnedDeck(h('div.deck', {}, rec, rewind, play, stop, loopButton), () => take ? now.textContent || '0:00.0' : ''), scroller = trackScroller(lanes.el);
   deckStrip = pinned.strip;
-  onScroll = () => { if (!pinned.home.isConnected) return; pinned.follow(); scroller.show(); };
+  onScroll = () => { if (!pinned.home.isConnected || !pinned.strip.isConnected) return; pinned.follow(); scroller.show(); };
   return { face: spools, keys: pinned.home, strip: pinned.strip, scroller: scroller.el,
     wave: h('div.multi', {}, !take && sparks(), h('div.row.soft.nums', {}, h('span.clock', {}, take ? now : '0:00.0', h('span.total', {}, ` / ${precise(total)}`)), take && versions(take), take && speedButton(), lanes.sizes), lanes.el, hint) };
 }
@@ -2204,6 +2206,7 @@ function recordHere(take) {
 let scrolledAt = -1e9, onScroll = () => {}, deckStrip = null;
 const justScrolled = () => performance.now() - scrolledAt < 180;
 addEventListener('scroll', e => { scrolledAt = performance.now(); if (e.target === document) onScroll(); }, { passive: true, capture: true });
+addEventListener('resize', () => onScroll());
 function calmly(el) {
   let calm = true;
   el.addEventListener('pointerdown', () => { calm = !justScrolled(); }, true);
@@ -2216,7 +2219,8 @@ addEventListener('resize', () => onScroll());
 function pinnedDeck(keys, clock) {
   const home = h('div.deckhome', {}, keys), time = h('b.nums', { 'aria-hidden': 'true' }), strip = h('div.pinned', { hidden: true }, time);
   return { home, strip, follow() {
-    const away = home.getBoundingClientRect().bottom < strip.previousElementSibling.getBoundingClientRect().bottom + 4;
+    // Beside the tracks, it is never scrolled away.
+    const away = !home.closest('.rig')?.offsetWidth && home.getBoundingClientRect().bottom < strip.previousElementSibling.getBoundingClientRect().bottom + 4;
     if (away === strip.hidden) {
       if (away) { home.style.height = `${home.offsetHeight}px`; strip.prepend(keys); } else { home.append(keys); home.style.height = ''; }
       strip.hidden = !away;

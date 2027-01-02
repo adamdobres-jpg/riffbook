@@ -758,11 +758,28 @@ progress { width: 100%; height: 8px; margin: 12px 0; accent-color: var(--accent)
 .send .letter, .send.fades { display: none; }
 
 /* A phone held sideways */
+.rig { display: contents; }
 @media (orientation: landscape) and (max-height: 500px) {
   .machine.face, .machine.base { width: 100%; max-width: 420px; margin-inline: auto; }
-  /* While recording, it is smaller, so that the time, the sound and From the top are all on the screen. */
-  .recorder .machine { max-width: 300px; } .recorder .machine .key { height: 48px; font-size: 12px; } .recorder .sign { margin-top: 4px; } .recorder .live canvas { height: 44px !important; }
-  .recorder:not(.keyed) { overflow-y: auto; } .recorder:not(.keyed) .fromtop { position: fixed; z-index: 5; top: calc(env(safe-area-inset-top) + 5px); right: max(16px, calc(50vw - 304px)); width: auto; min-height: 42px; margin: 0; padding: 0 8px; gap: 6px; } .recorder:not(.keyed) .fromtop b { font-size: 16px; } .recorder:not(.keyed) .fromtop .icon svg { width: 22px; height: 22px; }
+  /* The Record page: the machine on the left, where it stays, and the tracks on the right, which scroll past it. */
+  :root { --rig: clamp(266px, 39vw, 340px); --edge-l: max(12px, env(safe-area-inset-left)); --edge-r: max(12px, env(safe-area-inset-right)); }
+  #app.recdesk { --top: calc(env(safe-area-inset-top) + 46px); --tabs: calc(max(4px, env(safe-area-inset-bottom) - 6px) + 38px); max-width: none; padding: 0 var(--edge-r) var(--tabs) var(--edge-l); display: grid; grid-template-columns: var(--rig) minmax(0, 1fr); column-gap: 20px; align-content: start; }
+  .recdesk > .top { grid-column: 1 / -1; margin-inline: calc(0px - var(--edge-l)) calc(0px - var(--edge-r)); } .recdesk > .pinned { display: none; }
+  .recdesk > .rig { display: block; grid-area: 2 / 1 / span 3; align-self: start; position: sticky; top: var(--top); max-height: calc(100dvh - var(--top) - var(--tabs)); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; padding-bottom: 3px; }
+  .recdesk > .multi, .recdesk > .panel { grid-column: 2; min-height: 0; } .recdesk > .panel { padding-bottom: 8px; } .recdesk > .glider { right: 0; }
+  .recdesk .multi.gliding .lanes24 { margin-right: 14px; }
+  .rig .machine { max-width: none; margin: 0; box-shadow: none; } .rig .machine .key, .recorder:not(.keyed) .machine .key { height: 47px; font-size: 12px; }
+  .rig .tempo { padding-block: 2px 4px; } .rig .nudge, .rig .tap { min-height: 33px; } .rig .tempo .nudge { height: 33px; } .rig .keepers { gap: 6px; padding: 0 6px 4px; } .rig .keeper { gap: 3px; min-height: 38px; padding: 0 5px 0 2px; } .rig .keeper svg { width: 26px; height: 26px; } .rig .keeper b { font-size: 12px; letter-spacing: -.02em; } .rig .ways { gap: 6px; padding-inline: 6px; }
+  @media (max-width: 760px) {
+    .rig .keeper { padding-inline: 7px 4px; } .rig .keeper svg { display: none; } .rig .tempo { justify-content: flex-start; gap: 4px; padding-inline: 5px; } .rig .tempo .nudge { width: 38px; } .rig .tempo .bpm { min-width: 68px; font-size: 15px; } .rig .tempo .tap { width: 48px; margin-left: 2px; }
+    .recdesk .total { display: none; } .recdesk .multi .takename { padding-inline: 11px; }
+  }
+  /* While recording, the machine is in the very same place, and everything else is where the tracks were. */
+  .recorder:not(.keyed) { --top: calc(env(safe-area-inset-top) + 46px); --in: calc(var(--edge-l) + var(--rig) + 20px); max-width: none; overflow-y: auto; padding-inline: var(--in) var(--edge-r); }
+  .recorder:not(.keyed) .top { margin-inline: calc(0px - var(--in)) calc(0px - var(--edge-r)); }
+  .recorder:not(.keyed) .machine { position: fixed; z-index: 1; left: var(--edge-l); width: var(--rig); max-width: none; margin: 0; } .recorder:not(.keyed) .face { top: var(--top); } .recorder:not(.keyed) .base { top: calc(var(--top) + (var(--rig) - 22px) * .45); }
+  .recorder:not(.keyed) .sign { margin-top: 10px; }
+  .recorder:not(.keyed) .fromtop { position: fixed; z-index: 5; top: calc(env(safe-area-inset-top) + 2px); right: var(--edge-r); width: auto; min-height: 42px; margin: 0; padding: 0 8px; gap: 6px; } .recorder:not(.keyed) .fromtop b { font-size: 16px; } .recorder:not(.keyed) .fromtop .icon svg { width: 22px; height: 22px; }
   .tomixer { left: auto; right: calc(env(safe-area-inset-right) + 16px); min-height: 44px; padding: 0 12px; font-size: 16px; }
   /* The mixer fills the screen, edge to edge, and everything on it is in reach at once. The title and the transport share one row. */
   #app.mixdesk { --tabs: calc(max(4px, env(safe-area-inset-bottom) - 6px) + 38px); max-width: none; height: 100dvh; padding: 0 0 var(--tabs); display: grid; grid-template: auto minmax(0, 1fr) / auto auto minmax(0, 1fr) auto; overflow: hidden; }
@@ -773,7 +790,7 @@ progress { width: 100%; height: 8px; margin: 12px 0; accent-color: var(--accent)
   .mixdesk .undo { position: static; order: 1; align-self: center; margin-right: calc(env(safe-area-inset-right) + 4px); }
   .mixdesk .panel { order: 2; grid-column: 1 / -1; min-height: 0; padding: 0; } .mixdesk .panel > div { height: 100%; position: relative; }
   .mixdesk .fadeout { display: none; } .mixdesk .mixing { position: absolute; left: 50%; top: 4px; translate: -50%; margin: 0; padding: 0 12px; border-radius: 10px; background: #120d0ae0; pointer-events: none; } .mixdesk .mixing:empty { display: none; }
-  .mixdesk .tabbar { padding: 1px 6px max(3px, env(safe-area-inset-bottom) - 6px); } .mixdesk .tabbar button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; } .mixdesk .tabbar .icon svg { width: 19px; height: 19px; margin: 0; }
+  :is(.mixdesk, .recdesk) .tabbar { padding: 1px 6px max(3px, env(safe-area-inset-bottom) - 6px); } :is(.mixdesk, .recdesk) .tabbar button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; } :is(.mixdesk, .recdesk) .tabbar .icon svg { width: 19px; height: 19px; margin: 0; }
   /* The wooden cheeks are as wide as the phone's rounded ends, so that no channel is under the camera. */
   .mixdesk .console { --left: max(8px, env(safe-area-inset-left)); --right: max(8px, env(safe-area-inset-right)); margin: 0; height: 100%; border-width: 1px 0; border-radius: 0; box-shadow: none; padding: 0 var(--right) 0 var(--left); background: url(art/wood.webp) left top / var(--left) 200% no-repeat, url(art/wood.webp) right top / var(--right) 200% no-repeat, url(art/plate-black.webp) center / cover; }
   /* A channel: its pan and take, then a tall fader with the switches beside it, then its name. */
