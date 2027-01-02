@@ -1036,7 +1036,7 @@ async function hearFeel(song, feel, changed) {
     toast('The drums need the internet the first time. Try again when you’re online.');
   }
 }
-const hasDrums = take => layersOf(take).some(l => l.drums || l.name === 'Drums');
+const hasDrums = take => [take, ...layersOf(take)].some(l => l.drums || l.name === 'Drums');
 // The drums that were played along to, kept as a track of their own beneath the take.
 async function addDrums(take, { feel, bpm }) {
   const rate = take.sampleRate, samples = await drumTrack(feel, bpm, fullLength(take), rate), id = crypto.randomUUID();
@@ -1958,8 +1958,8 @@ function takeMenu(take) {
     choice([shareArt(), 'Share'], () => shareSheet(take)),
     choice('Details', () => takeSheet(take)), choice('Delete', () => deleteTake(take), '.danger')]);
 }
-async function deleteTake(take) {
-  if (!await ask(`Delete “${take.title}”?`, { text: 'This can’t be undone.', actions: [['Delete recording', true, 'danger']] })) return;
+async function deleteTake(take, name = take.title) {
+  if (!await ask(`Delete “${name}”?`, { text: 'This can’t be undone.', actions: [['Delete recording', true, 'danger']] })) return;
   try { await removeTake(take); open(state.song, state.take); } catch (error) { failed(error); }
 }
 function takeSheet(take) {
@@ -1995,7 +1995,7 @@ const mixChanged = take => { saveTake(take); remember(take, 'the mix', 'mix'); p
 // ---- Undo ----
 // Each step holds what a take was like before. The sound itself is never thrown away by a change, only put in `trash`, which is
 // emptied the next time the app opens.
-const CHANGES = ['layers', 'others', 'sound', 'number', 'offset', 'duration', 'sampleRate', 'peaks', 'muted', 'volume', 'pan', 'fx', 'master', 'finish', 'channelName', 'raised', 'cleaned', 'late', 'made', 'called', 'by'];
+const CHANGES = ['layers', 'others', 'sound', 'number', 'offset', 'duration', 'sampleRate', 'peaks', 'muted', 'volume', 'pan', 'fx', 'master', 'finish', 'channelName', 'raised', 'cleaned', 'late', 'made', 'called', 'by', 'drums'];
 const seen = new Map();
 let undone = [], steps = [];
 const pictureOf = take => structuredClone(Object.fromEntries(CHANGES.map(k => [k, take[k]])));
@@ -2249,16 +2249,34 @@ function takesDrop(button, take, channel) {
   };
   const remove = async t => {
     dialog.close();
-    if (!await ask(`Delete “${takeName(t)}”?`, { text: 'The other takes are kept.', actions: [['Delete take', true, 'danger']] })) return;
-    channel.others = channel.others.filter(o => o.id !== t.id);
+    const name = takeName(t), { others = [] } = channel, next = others.reduce((a, b) => !a || b.number > a.number ? b : a, null), [track, below] = [...tracksOf(take)].find(([n]) => n > 1) || [];
+    // The only thing there is: the whole recording goes.
+    if (t.chosen && !next && channel === take && !below) return deleteTake(take, name);
+    const text = !t.chosen ? 'The other takes are kept.' : next ? `${takeName(next)} will play instead.` : channel !== take ? 'This track will be empty. The others are kept.' : `“${channelName(take, below)}” moves up to track 1.`;
+    if (!await ask(`Delete “${name}”?`, { text: `${text} Undo brings it back.`, actions: [['Delete take', true, 'danger']] })) return;
+    if (t.chosen && next) chooseTake(take, channel, next.id);
+    if (!t.chosen || next) channel.others = channel.others.filter(o => o.id !== t.id);
+    else if (channel !== take) { take.layers = layersOf(take).filter(l => l !== channel); if (!take.layers.length) take.muted = false; }
+    else {
+      // Track 1 is the take itself, so the next track down takes its place, with everything that was set on it.
+      const { id, name: called, others: more = [], volume, pan, fx, muted, cleaned, words, heard, drums } = below;
+      Object.assign(take, soundOf(below), { id: take.id, sound: id, others: more, volume, pan, fx, muted, cleaned, drums, channelName: /^Track \d+$/.test(called) ? '' : called }, words && { words }, heard && { heard });
+      take.layers = take.layers.filter(l => l !== below);
+      const names = findSong(take.songId)?.names;
+      if (names) { delete names[track]; saveSong(findSong(take.songId)); }
+    }
+    if (![take, ...layersOf(take)].includes(state.channel)) state.channel = null;
+    player?.solo.clear();
     binned([t.id]);
-    try { await db.put('takes', take); remember(take, `deleting ${takeName(t)}`); } catch (error) { failed(error); }
+    try { await db.put('takes', take); remember(take, `deleting ${name}`); } catch (error) { failed(error); }
+    player?.load();
     render();
+    undoBar(`Deleted ${name}.`, undo);
   };
   const draw = () => list.replaceChildren(...channelTakes(channel).map(t => h('div.row', {},
     naming?.t.id === t.id ? naming.field : h('button.grow', { 'aria-pressed': String(!!t.chosen), onclick: () => { if (!t.chosen) { chooseTake(take, channel, t.id); mixChanged(take); named = true; } dialog.close(); } }, h('i', {}, t.chosen ? '✓' : ''), h('b', {}, takeName(t), friendOf(t) && h('small', {}, ` ${friendOf(t)}`))),
     h('button.rename', { 'aria-label': `Rename ${takeName(t)}`, onclick: () => { if (naming?.t.id === t.id) naming.field.blur(); else rename(t); } }, icon(PENCIL)),
-    t.chosen ? h('span.nobin') : h('button.danger', { 'aria-label': `Delete ${takeName(t)}`, onclick: () => remove(t) }, icon(BIN)))));
+    h('button.danger', { 'aria-label': `Delete ${takeName(t)}`, onclick: () => remove(t) }, icon(BIN)))));
   draw();
   const dialog = dropFrom(button, list, () => { keep(); if (named && !active) render(); });
 }

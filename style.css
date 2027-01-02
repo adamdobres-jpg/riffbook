@@ -135,7 +135,7 @@ input[type=text].tapename { background: linear-gradient(#f3e9c9, #e6d9b1); borde
 .choosetake .row { gap: 0; margin: 0; padding: 0; } .choosetake .row + .row { border-top: 1px solid var(--line); }
 .dropdown .choosetake button { width: auto; min-height: 54px; padding: 0; border: 0; } .dropdown .choosetake .grow { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 0 0 14px; text-align: left; color: var(--ink); }
 .choosetake .grow i { flex: none; width: 18px; font: 700 17px sans-serif; color: var(--accent); } .dropdown .choosetake b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .choosetake [aria-pressed=true] b { color: var(--accent); }
-.dropdown .choosetake .rename, .dropdown .choosetake .danger, .nobin { flex: none; width: 46px; } .dropdown .choosetake .rename { color: var(--soft); } .dropdown .choosetake .danger { color: var(--danger, #b3261e); } .choosetake .icon svg { margin: 0 auto; width: 22px; height: 22px; }
+.dropdown .choosetake .rename, .dropdown .choosetake .danger { flex: none; width: 46px; } .dropdown .choosetake .rename { color: var(--soft); } .dropdown .choosetake .danger { color: var(--danger, #b3261e); } .choosetake .icon svg { margin: 0 auto; width: 22px; height: 22px; }
 .choosetake input.grow { outline: none; height: 42px; margin: 6px 0 6px 8px; padding: 0 10px !important; font-size: 17px; font-weight: 600; border: 2px solid var(--accent); border-radius: 9px; background: var(--bg); }
 .another { width: 100%; margin: 14px 0 10px; }
 /* Effects on a channel */
