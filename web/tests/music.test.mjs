@@ -92,13 +92,13 @@ test('cutting, and markers that follow the sound', () => {
   assert.equal(cut.clips.length, 3);
   assert(!e.soundChanged(cut, 12));
   assert.equal(e.cutAt(cut, 4.01), null);
-  assert.deepEqual(kinds(e.removeClip(cut, 1)), [['verse', 0], ['outro', 4]]);
+  assert.deepEqual(kinds(e.takeOut(cut, 1, 2)), [['verse', 0], ['outro', 4]]);
   const twice = e.repeatClip(cut, 1);
   assert.deepEqual(kinds(twice), [['verse', 0], ['chorus', 4], ['chorus', 8], ['outro', 12]]);
   assert.equal(new Set(twice.marks.map(m => m.id)).size, 4);
   assert.deepEqual(kinds(e.moveClip(cut, 0, 1)), [['chorus', 0], ['verse', 4], ['outro', 8]]);
   // What is left of a section keeps its name.
-  assert.deepEqual(kinds(e.removeClip(e.cutAt(song(), 5), 0)), [['chorus', 0], ['outro', 3]]);
+  assert.deepEqual(kinds(e.takeOut(e.cutAt(song(), 5), 0, 1)), [['chorus', 0], ['outro', 3]]);
   assert.deepEqual(kinds(e.trimClip(song(), 0, 'from', 5, 12)), [['chorus', 0], ['outro', 3]]);
   assert.deepEqual(e.rejoin(e.cutAt(song(), 5), 1).clips, song().clips);
   assert.deepEqual(kinds(song()), [['verse', 0], ['chorus', 4], ['outro', 8]]);
@@ -106,13 +106,13 @@ test('cutting, and markers that follow the sound', () => {
 test('an edit sounds right', () => {
   const sound = Int16Array.from({ length: 12000 }, (_, i) => i), cut = e.cutAt(e.cutAt(e.startEdit(12, []), 4), 8);
   assert.deepEqual(e.renderEdit(sound, 1000, cut), sound);
-  const out = e.renderEdit(sound, 1000, e.setFade(e.removeClip(cut, 1), 1, 1));
+  const out = e.renderEdit(sound, 1000, e.setFade(e.takeOut(cut, 1, 2), 1, 1));
   assert.equal(out.length, 8000);
   // Untouched outside the crossfade, and an even blend at the middle of it.
   assert.deepEqual([out[0], out[3499], out[4500], out[7999]], [0, 3499, 8500, 11999]);
   assert(Math.abs(out[4000] - (4000 + 8000) * Math.SQRT1_2) < 10);
   // A layer that starts late is cut at the same moments.
-  assert.deepEqual([...e.renderEdit(sound, 1000, e.setFade(e.removeClip(cut, 0), 0, 0), 5).slice(998, 1002)], [0, 0, 1, 2].map((_, i) => Math.max(0, i - 2)));
+  assert.deepEqual([...e.renderEdit(sound, 1000, e.setFade(e.takeOut(cut, 0, 1), 0, 0), 5).slice(998, 1002)], [0, 0, 1, 2].map((_, i) => Math.max(0, i - 2)));
   const faded = e.renderEdit(new Int16Array(2000).fill(1000), 1000, e.setFade(e.setFade(e.startEdit(2, []), 0, 0.5), 1, 0.5));
   assert.deepEqual([faded[0], faded[1000], faded[1999]], [0, 1000, 0]);
   assert(faded[250] > 600 && faded[250] < 800);
@@ -225,16 +225,44 @@ test('a quiet recording is brought up to a good level, and one knock does not st
   assert.equal(levelFor(Int16Array.from({ length: rate * 3 }, (_, i) => i % 3 - 1), rate, -16), 1);
 });
 
-test('cutting one track of several leaves silence, so the rest stays in time', async () => {
-  const { canHold, renderHeld, startEdit } = await import('../edit.js');
-  const rate = 1000, x = new Int16Array(4000).fill(1000), whole = startEdit(4, []), cut = { ...whole, clips: [{ ...whole.clips[0], from: 0, to: 1 }, { ...whole.clips[0], from: 2, to: 4 }] };
-  assert.equal(canHold(whole), false);
-  assert.equal(canHold(cut), true);
-  assert.equal(canHold({ ...cut, clips: [cut.clips[1], cut.clips[0]] }), false);
-  const out = renderHeld(x, rate, cut);
-  assert.equal(out.length, 4000);
+test('what is deleted can leave a gap, so the rest stays in time', () => {
+  const rate = 1000, x = new Int16Array(4000).fill(1000), whole = e.startEdit(4, [{ id: 'a', kind: 'verse', time: 3 }]), part = e.isolate(whole, 1, 2);
+  assert.deepEqual([part.first, part.last, part.edit.clips.length], [1, 2, 3]);
+  const held = e.takeOut(part.edit, 1, 2, true), out = e.renderEdit(x, rate, held);
+  assert(e.soundChanged(held, 4));
+  assert.deepEqual([out.length, e.lengthOf(held), held.marks[0].time], [4000, 4, 3]);
   assert(out.subarray(1000, 2000).every(v => v === 0));
-  assert(out.subarray(0, 990).every(v => v === 1000) && out.subarray(2010, 4000).every(v => v === 1000));
+  assert(out.subarray(0, 970).every(v => v === 1000) && out.subarray(2030).every(v => v === 1000));
+  // A long fade beside a gap never lets what was deleted be heard.
+  assert(e.renderEdit(x, rate, e.setFade(e.setFade(held, 1, 0.5), 2, 0.5)).subarray(1000, 2000).every(v => v === 0));
+  const over = e.takeOut(part.edit, 1, 2, false);
+  assert.deepEqual([e.renderEdit(x, rate, over).length, over.marks.at(-1).time], [3000, 2]);
+  assert(!e.soundChanged(e.fillGap(held, 1), 4));
+  // Two gaps side by side are one silence, even when they come from different places.
+  assert.equal(e.renderEdit(x, rate, { ...held, clips: [held.clips[0], held.clips[1], { ...held.clips[1], from: 0, to: 0.5 }, held.clips[2]] }).length, 4500);
+  // Near a cut, a selection goes to it.
+  assert.equal(e.isolate(part.edit, 1.02, 2.03).edit, part.edit);
+  assert.equal(e.isolate(whole, 1, 1.01), null);
+  assert.deepEqual([e.isolate(whole, 0, 4).first, e.isolate(whole, 0, 4).last], [0, 1]);
+});
+test('trimming one track of several never moves the rest', () => {
+  const whole = e.startEdit(4, []), spots = edit => e.placed(edit).map(c => [c.silent ? 'gap' : 'sound', +c.start.toFixed(3), +c.end.toFixed(3)]);
+  const front = e.trimInPlace(whole, 0, 'from', 1);
+  assert.deepEqual(spots(front), [['gap', 0, 1], ['sound', 1, 4]]);
+  assert.deepEqual(spots(e.trimInPlace(front, 1, 'from', 0.5)), [['gap', 0, 0.5], ['sound', 0.5, 4]]);
+  assert(!e.soundChanged(e.trimInPlace(front, 1, 'from', -3), 4));
+  const held = e.takeOut(e.isolate(whole, 1, 2).edit, 1, 2, true);
+  assert.deepEqual(spots(e.trimInPlace(held, 0, 'to', 1.5)), [['sound', 0, 1.5], ['gap', 1.5, 2], ['sound', 2, 4]]);
+  assert(!e.soundChanged(e.trimInPlace(held, 0, 'to', 9), 4));
+  assert.deepEqual(spots(e.trimInPlace(whole, 0, 'to', 3)), [['sound', 0, 3], ['gap', 3, 4]]);
+});
+test('auto crossfade listens to the cut', () => {
+  const rate = 1000, tone = Int16Array.from({ length: 6000 }, (_, i) => 8000 * Math.sin(i)), over = x => { const p = e.isolate(e.startEdit(6, []), 2, 4); return e.autoFades(x, rate, e.takeOut(p.edit, p.first, p.last, false)); };
+  const quiet = tone.slice().fill(0, 1800, 4300), struck = tone.slice().fill(0, 3000, 4000);
+  const long = e.fadeAt(over(tone), 1), hush = e.fadeAt(over(quiet), 1), hit = e.fadeAt(over(struck), 1);
+  assert(long > 0.1 && hush < 0.05 && hit < 0.05, [long, hush, hit].join());
+  // One set by hand is left alone.
+  assert.equal(e.fadeAt(e.autoFades(tone, rate, e.setFade(over(tone), 1, 1)), 1), 1);
 });
 
 test('a session survives the trip, and only what is new is added', async () => {

@@ -52,7 +52,7 @@ export function wordsFor(rows, saved) {
 export function rowAt(times, time) { let at = -1; times.forEach((t, i) => { if (t !== null && t <= time && (at < 0 || t >= times[at])) at = i; }); return at; }
 // Timings after the recording was cut up. What was cut out goes, and something repeated keeps its first time round.
 export const moveTimes = (saved, edit) => (saved || []).flatMap(s => {
-  const clip = placed(edit).find(c => s.time >= c.from - 0.001 && s.time < c.to);
+  const here = placed(edit).filter(c => s.time >= c.from - 0.001 && s.time < c.to), clip = here.find(c => !c.silent) || here[0];
   const move = t => Math.max(0, clip.start + t - clip.from);
   return clip ? [{ ...s, time: move(s.time), ...(s.words && { words: s.words.map(t => t === null || t >= clip.to ? null : move(t)) }) }] : [];
 }).sort((a, b) => a.time - b.time);
