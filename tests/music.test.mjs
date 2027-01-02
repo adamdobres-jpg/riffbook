@@ -410,6 +410,12 @@ test('rhymes, near rhymes, and words nobody listed', async () => {
   assert.deepEqual([song.length, 20, song.indexOf('light') + 5, 2, 0].map(at => wordAt(song, at)), ['light', 'in', 'light', '', '']);
 });
 
+test('the organ is driven harder without getting much louder', async () => {
+  const { tubeAt } = await import('../keys.js'), steps = [0, 0.25, 0.5, 0.75, 1].map(tubeAt);
+  assert.equal(steps[0].driven, 1); assert.equal(steps[0].level, 1);
+  steps.slice(1).forEach((s, i) => assert(s.driven > steps[i].driven && s.level < steps[i].level));
+});
+
 test('the drummer keeps time', async () => {
   const { Drummer, GROOVES, barOf, soundFor } = await import('../drums.js'), { KIT } = await import('../grooves.js');
   for (const [feel, g] of Object.entries(GROOVES)) {

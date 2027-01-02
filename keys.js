@@ -58,6 +58,10 @@ const LOW = 24, HIGH = 114;
 const GEARS = [85 / 104, 71 / 82, 67 / 73, 105 / 108, 103 / 100, 84 / 77, 74 / 64, 98 / 80, 96 / 74, 88 / 64, 67 / 46, 108 / 70];
 const wheelHertz = midi => 40 * GEARS[midi % 12] * 2 ** (Math.floor(midi / 12) - 2);
 
+// How far the valve's curve reaches, and how hard it is driven with the knob all the way down.
+const REACH = 24, DRIVEN = 2.1;
+export const tubeAt = amount => ({ driven: 10 ** (amount * 28 / 20), level: 10 ** (-12 * (1 - (1 - amount) ** 2.2) / 20), low: 38 + amount * 70 });
+
 class Organ {
   constructor(context, out) {
     Object.assign(this, { context, wheels: new Map(), a4: 440, playing: 0 });
@@ -71,11 +75,11 @@ class Organ {
     scan.delayTime.value = 0.0012;
     chain(turn(6.9), gain(0.00042), scan.delayTime);
     chain(this.in, gain(0.62), wire); chain(this.in, scan, gain(0.5), wire);
-    // The valve amplifier, which grows warmer as more is played.
-    const valve = context.createWaveShaper(), bias = 0.16;
-    valve.curve = Float32Array.from({ length: 2049 }, (_, i) => { const x = (i / 1024 - 1) * 2.1; return (Math.tanh(x + bias) - Math.tanh(bias)) * 0.8; });
+    // The valve amplifier, which grows warmer as more is played, and growls once it is driven hard. setTube sets how hard.
+    const valve = context.createWaveShaper(), bias = 0.16, drive = this.drive = gain(DRIVEN / REACH), makeUp = this.makeUp = gain(1), tight = this.tight = filter('highpass', 38);
+    valve.curve = Float32Array.from({ length: 8193 }, (_, i) => { const x = (i / 4096 - 1) * REACH; return (Math.tanh(x + bias) - Math.tanh(bias)) * 0.8; });
     valve.oversample = '4x';
-    const amp = chain(wire, filter('highpass', 38), valve, filter('highpass', 30), filter('peaking', 190, 0.8, 2), filter('lowpass', 6200, 0.6));
+    const amp = chain(wire, tight, drive, valve, makeUp, filter('highpass', 30), filter('peaking', 190, 0.8, 2), filter('lowpass', 6200, 0.6));
     // The spinning speaker: a horn for the highs, a drum for the lows. As each comes round it is nearer, so louder, brighter and a
     // touch sharp, then falls away. The horn is also heard off the back wall, half a turn behind.
     const mouth = gain(1), horn = turn(0.8), drum = turn(0.68);
@@ -96,6 +100,11 @@ class Organ {
     chain(mouth, gain(0.95), out); chain(mouth, room, gain(0.22), out);
     // Each takes its own time to get going and to slow down. The drum is the heavier.
     this.rotors = [[horn, 0.8, 6.8, 0.3, 0.55], [drum, 0.68, 5.8, 1.4, 1.1]];
+  }
+  // amount: 0, as warm as it always is, to 1. What goes in is turned up as much as what comes out is turned down, so that it changes the sound and not how loud it is.
+  setTube(amount) {
+    const { driven, level, low } = tubeAt(amount), now = this.context.currentTime;
+    for (const [param, value] of [[this.drive.gain, DRIVEN / REACH * driven], [this.makeUp.gain, level], [this.tight.frequency, low]]) { param.cancelScheduledValues(now); param.setTargetAtTime(value, now, 0.015); }
   }
   setSpin(on) { for (const [rotor, slow, fast, up, down] of this.rotors) { rotor.frequency.cancelScheduledValues(0); rotor.frequency.setTargetAtTime(on ? fast : slow, this.context.currentTime, on ? up : down); } }
   tune(a4) { this.a4 = a4; for (const [midi, wheel] of this.wheels) wheel.frequency.value = wheelHertz(midi) * a4 / 440; }
@@ -127,7 +136,7 @@ class Organ {
 
 export class Instrument {
   constructor(context) {
-    Object.assign(this, { context, kind: 'piano', held: new Map(), made: new Map(), tapes: new Map(), asked: new Map(), sustain: false, spin: false, tuned: 440 });
+    Object.assign(this, { context, kind: 'piano', held: new Map(), made: new Map(), tapes: new Map(), asked: new Map(), sustain: false, spin: false, tube: 0, tuned: 440 });
     // Clean until it is very loud, and then it rounds off instead of breaking up.
     const clip = context.createWaveShaper();
     clip.curve = Float32Array.from({ length: 4097 }, (_, i) => { const x = (i / 2048 - 1) * 2, a = Math.abs(x); return Math.sign(x) * (a < 0.6 ? a : 0.6 + 0.37 * Math.tanh((a - 0.6) / 0.37)); });
@@ -137,7 +146,7 @@ export class Instrument {
     this.in.gain.value = 0.5;
     this.in.connect(clip).connect(context.destination);
   }
-  get organ() { if (!this.hammond) { this.hammond = new Organ(this.context, this.in); this.hammond.tune(this.a4); this.hammond.setSpin(this.spin); } return this.hammond; }
+  get organ() { if (!this.hammond) { this.hammond = new Organ(this.context, this.in); this.hammond.tune(this.a4); this.hammond.setSpin(this.spin); this.hammond.setTube(this.tube); } return this.hammond; }
   get a4() { return this.tuned; }
   set a4(a4) { if (a4 !== this.tuned) { this.tuned = a4; this.hammond?.tune(a4); } }
   // Gets the recordings for these notes, and then the rest of the instrument's to have offline. Gives back whether they all came.
@@ -216,6 +225,7 @@ export class Instrument {
     note.source.stop(now + fade * 2.5);
   }
   setSustain(on) { this.sustain = on; if (!on) for (const [midi, note] of [...this.held]) if (!note.down) this.stop(midi); }
+  setTube(amount) { this.tube = amount; this.hammond?.setTube(amount); }
   setSpin(on) { this.spin = on; this.organ.setSpin(on); }
   quiet() { for (const midi of [...this.held.keys()]) this.stop(midi, 0.05); }
 }

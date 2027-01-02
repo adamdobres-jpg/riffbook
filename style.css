@@ -545,6 +545,8 @@ dialog input[aria-label='Your name'] { margin: 4px 0 10px; } .arrived + .soft { 
 :root { --tabs: calc(env(safe-area-inset-bottom) + 53px); --keys: max(210px, calc(100dvh - var(--tabs) - var(--top) - 104px)); }
 .keybar { display: flex; flex-direction: column; gap: 6px; flex: none; } .keys .octave { padding: 0 8px; } .keytools .extra { margin-left: auto; } .keytools button { white-space: nowrap; } @media (max-width: 400px) { .keytools button { padding: 0 9px; } } .pitch { white-space: nowrap; }
 body:has(.recorder) .pitch { pointer-events: none; opacity: .5; }
+.tube { flex: none; width: 40px; margin: -4px 0 -4px auto; border: 0; } .tube[hidden] { display: none; } .tube + .extra { margin-left: 0; border: 1px solid #0007; } .keytools .tube .reading { min-height: 14px; padding: 0; font-size: 11.5px; color: #ead7b4; } .keytools .tube .reading.on { color: #ffb65c; }
+.tube .knob { width: 34px; height: 34px; padding: 3px; color: #d8c19a; } .tube .knob i { width: 28px; height: 28px; } .tube .knob::after { content: ""; position: absolute; inset: -5px -6px; }
 @media (max-width: 350px) { .keytools button { padding: 0 7px !important; font-size: 13.5px; } .keys .octave { min-width: 36px; } .keys .row { gap: 5px; } }
 @media (orientation: landscape) and (max-height: 500px) { :root { --keys: calc(100dvh - var(--top) - 70px); } .keys { bottom: 0; max-width: none; padding-bottom: calc(env(safe-area-inset-bottom) + 8px); padding-inline: calc(env(safe-area-inset-left) + 8px) calc(env(safe-area-inset-right) + 8px); } .keybar { flex-direction: row; gap: 14px; } .keytools { flex: 1; } .keytop { flex: none; } .keytop .kinds { flex: none; } .keys .upper { display: none; } }
 .upper { flex: 1; min-height: 0; display: flex; } .upper .ivory span { color: #a8906a; }
