@@ -1,5 +1,5 @@
 // The effects under a channel of the mixer: three lit buttons, each opening its controls just below.
-import { BANDS, HIGHEST, LOWEST, PRESETS, START, hertz, response } from './effects.js';
+import { BANDS, FLAT, GRAPHICS, HIGHEST, LOWEST, OCTAVES, PRESETS, START, graphic, hertz, response } from './effects.js';
 
 const KINDS = { eq: ['EQ', 'Equalizer'], comp: ['Comp', 'Compressor'], reverb: ['Reverb', 'Reverb'] };
 const COLORS = ['#ff8a5c', '#ffc94f', '#7fd6a8', '#8fbcff'], RANGE = 15;
@@ -96,6 +96,63 @@ export function rack({ h, fit, dial }, track, state, changed, more) {
   }
   el.redraw = draw;
   draw();
+  return el;
+}
+
+// The graphic equalizer on the whole mix. Ten sliders stand under the curve they make together. Two taps on one put it back to the middle.
+const MOST = 12;
+export function graphicEQ({ h, fit }, take, changed) {
+  const get = () => take.finish?.graphic || { on: false, gains: FLAT }, gains = [...get().gains];
+  const power = h('button.power', { 'aria-label': 'Graphic EQ on', onclick: () => put(!get().on) }), canvas = h('canvas.curve.short', { 'aria-hidden': 'true' }), sliders = [];
+  const presets = h('div.presets', { role: 'group', 'aria-label': 'Starting points' }, Object.entries(GRAPHICS).map(([name, all]) => h('button', { onclick: () => { gains.splice(0, gains.length, ...all); put(true); } }, name)));
+  const put = on => { take.finish = { ...take.finish, graphic: { on, gains: [...gains] } }; show(); changed(); };
+  const named = f => f < 1000 ? String(Math.floor(f)) : `${f / 1000}k`;
+  function curve() {
+    if (!canvas.isConnected) return;
+    const [c, w, hgt] = fit(canvas), y = gain => hgt / 2 - gain / (MOST + 4) * hgt / 2;
+    for (const g of [-MOST, 0, MOST]) { c.fillStyle = g ? '#ffffff14' : '#ffffff45'; c.fillRect(0, y(g), w, 1); }
+    // Each slider stands right under its own place on the curve.
+    const made = response(graphic(gains), Array.from({ length: Math.ceil(w / 2) + 1 }, (_, i) => OCTAVES[0] * 2 ** (i * 2 / w * OCTAVES.length - 0.5)));
+    c.beginPath();
+    made.forEach((g, i) => c.lineTo(i * 2, y(g)));
+    c.strokeStyle = get().on ? '#ffb65c' : '#8d7f6a'; c.lineWidth = 2.5; c.lineJoin = 'round'; c.stroke();
+    c.lineTo(w, y(0)); c.lineTo(0, y(0)); c.fillStyle = get().on ? '#ffb65c2e' : '#ffffff10'; c.fill();
+  }
+  function show() {
+    const { on } = get();
+    power.textContent = on ? 'On' : 'Off'; power.setAttribute('aria-pressed', String(on));
+    [...presets.children].forEach((b, i) => b.classList.toggle('on', on && Object.values(GRAPHICS)[i].every((g, n) => g === gains[n])));
+    for (const s of sliders) s();
+    curve();
+  }
+  const slider = (f, i) => {
+    const cap = h('i.cap'), text = h('b.nums'), rail = h('div.rail', { role: 'slider', tabIndex: 0, 'aria-label': f < 1000 ? `${Math.floor(f)} hertz` : `${f / 1000} kilohertz`, 'aria-orientation': 'vertical', 'aria-valuemin': -MOST, 'aria-valuemax': MOST }, cap);
+    let drag = null, tapped = 0, wait;
+    sliders.push(() => {
+      const g = gains[i];
+      rail.style.setProperty('--at', (g + MOST) / (2 * MOST));
+      text.textContent = g ? `${g > 0 ? '+' : '−'}${Math.abs(g)}` : '0'; text.classList.toggle('moved', !!g);
+      rail.setAttribute('aria-valuenow', g); rail.setAttribute('aria-valuetext', `${g} dB`);
+    });
+    const set = g => { g = Math.round(Math.min(MOST, Math.max(-MOST, g)) * 2) / 2; if (Math.abs(g) < 0.75 && drag) g = 0; if (g !== gains[i]) { gains[i] = g; show(); } };
+    const settle = () => { clearTimeout(wait); wait = setTimeout(() => put(true), 60); };
+    rail.addEventListener('pointerdown', e => { rail.setPointerCapture(e.pointerId); drag = { y: e.clientY, from: gains[i], moved: false }; });
+    rail.addEventListener('pointermove', e => { if (!drag) return; const by = drag.y - e.clientY; if (Math.abs(by) > 3) drag.moved = true; if (drag.moved) set(drag.from + by / (rail.clientHeight - cap.offsetHeight) * 2 * MOST); });
+    const drop = e => {
+      if (!drag) return;
+      const { moved } = drag;
+      drag = null;
+      if (moved) settle(); else if (e.timeStamp - tapped < 350) { set(0); settle(); } else tapped = e.timeStamp;
+    };
+    rail.addEventListener('pointerup', drop);
+    rail.addEventListener('pointercancel', drop);
+    rail.addEventListener('keydown', e => { const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (by) { e.preventDefault(); set(gains[i] + by * 0.5); settle(); } });
+    return h('div.octave10', {}, text, rail, h('small', { 'aria-hidden': 'true' }, named(f)));
+  };
+  const el = h('div.unit', { role: 'group', 'aria-label': 'Graphic EQ' }, h('div.row', {}, h('b.grow', {}, 'Whole song'), power), presets, canvas, h('div.octaves', {}, OCTAVES.map(slider)),
+    h('p.soft', {}, 'Slide up for more, down for less. Two taps put a slider back. Lows are on the left and highs on the right.'));
+  new ResizeObserver(curve).observe(canvas);
+  show();
   return el;
 }
 

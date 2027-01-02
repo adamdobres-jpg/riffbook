@@ -499,3 +499,17 @@ test('folk is brushes on the snare, with no cymbals', async () => {
   const slaps = hits.filter(h => h.piece === 'brush' && h.loud > 75);
   assert(slaps.length >= 15 && slaps.every(h => Math.abs(h.beat % 2 - 1) < 0.1));
 });
+
+test('the graphic equalizer does what its sliders say', async () => {
+  const { FLAT, GRAPHICS, OCTAVES, graphic, response } = await import('../effects.js'), { finish, finishing, polished } = await import('../master.js');
+  for (const all of Object.values(GRAPHICS)) assert.equal(all.length, 10);
+  OCTAVES.forEach((f, i) => { const got = response(graphic(FLAT.with(i, 6)), OCTAVES); assert(Math.abs(got[i] - 6) < 0.3, `${f} ${got[i]}`); if (i < 8) got.forEach((g, n) => Math.abs(n - i) > 2 && assert(Math.abs(g) < 0.6)); });
+  const rate = 44100, tone = f => Int16Array.from({ length: rate }, (_, i) => 3000 * Math.sin(2 * Math.PI * f * i / rate)), size = x => Math.sqrt(x.slice(rate / 2).reduce((a, v) => a + v * v, 0));
+  const change = (f, gains, count = 1) => { const x = tone(f); return 20 * Math.log10(size(finish(x, rate, { graphic: { on: true, gains } }, count).sound) / size(x)); };
+  assert(Math.abs(change(1000, FLAT.with(5, 6)) - 6) < 0.2 && Math.abs(change(125, FLAT.with(2, -9)) + 9) < 0.3);
+  assert(Math.abs(change(4000, FLAT.with(2, 9))) < 0.1);
+  // Turned all the way up it still doesn't break up.
+  const loud = Int16Array.from(tone(1000), v => v * 9);
+  assert(Math.max(...finish(loud, rate, { graphic: { on: true, gains: FLAT.with(5, 12) } }).sound) < 32767);
+  assert(!finishing({ graphic: { on: true, gains: FLAT } }) && !finishing({ graphic: { on: false, gains: FLAT.with(1, 3) } }) && finishing({ graphic: { on: true, gains: FLAT.with(1, 3) } }) && !polished({ graphic: { on: true, gains: FLAT.with(1, 3) } }));
+});

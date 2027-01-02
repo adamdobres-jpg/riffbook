@@ -33,7 +33,11 @@ function filter(type, { pitch, gain, q }, rate) {
   }
   return [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0];
 }
-const filters = (eq, rate) => eq.bands.map((band, i) => band.gain && filter(BANDS[i].type, band, rate)).filter(Boolean);
+const filters = (eq, rate) => eq.bands.map((band, i) => band.gain && filter(band.type || BANDS[i].type, band, rate)).filter(Boolean);
+// The graphic equalizer on the whole mix: one slider to an octave, each just wide enough to meet the next. gains: in decibels, lowest first.
+export const OCTAVES = [31.5, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000], FLAT = OCTAVES.map(() => 0);
+export const graphic = gains => ({ bands: OCTAVES.map((f, i) => ({ type: 'peak', pitch: Math.log2(f), gain: gains[i] || 0, q: 1.4 })) });
+export const GRAPHICS = { Flat: FLAT, Warm: [1, 2, 2.5, 2, 0.5, 0, -0.5, -1.5, -2, -2.5], Bright: [0, 0, -0.5, -1, -0.5, 0, 1, 2.5, 3.5, 4], 'Clear voice': [-4, -2, -1, -2, -0.5, 1, 2.5, 3, 1.5, 0.5], 'Less boom': [-3, -3.5, -4, -2.5, -0.5, 0, 0, 0, 0, 0], 'Big smile': [3, 4, 2.5, 0, -2, -2.5, -1, 1.5, 3.5, 4] };
 // How much louder or quieter, in decibels, the equalizer makes each frequency.
 export function response(eq, frequencies, rate = 48000) {
   const all = filters(eq, rate);

@@ -13,8 +13,8 @@ import { chordName, KINDS, plainKind, sameNotes, voicing } from './harmony.js';
 import { changeChord, linesOf, matchHeard, moveTimes, placeChords, rowAt, sungRows, takeApart, timesFor, wordsFor } from './follow.js';
 import { loudest, renderEdit, renderHeld } from './edit.js';
 import { applyEffects, working } from './effects.js';
-import { fader, meter, rack } from './rack.js';
-import { finish, finishing, levelFor } from './master.js';
+import { fader, graphicEQ, meter, rack } from './rack.js';
+import { equalized, finish, finishing, levelFor, polished } from './master.js';
 import { finishUnits } from './finish.js';
 import { lineUp } from './lineup.js';
 import { RATE as HEARD_RATE } from './transcribe.js';
@@ -2104,6 +2104,7 @@ const needTake = what => h('div.empty', {}, h('b', {}, 'No tape on the machine')
 const mixPanel = (song, take) => {
   if (!take) return [needTake('then balance it and stack harmonies on it')];
   if (state.channel === 'master') return [masterPage(take)];
+  if (state.channel === 'graphic') return [graphicPage(take)];
   const channel = [take, ...layersOf(take)].find(c => c === state.channel);
   return [channel ? channelPage(take, channel) : mixer(take)];
 };
@@ -2203,7 +2204,7 @@ function mixer(take) {
   drawMeters = () => { for (const [el, level] of meters) el.show(level()); };
   return h('div', {}, h('div.console', {},
     h('div.lanes', {}, [...tracksOf(take).values()].map(strip)),
-    h('div.channel.master', { role: 'group', 'aria-label': 'Master' }, h(`button.send.finishing${finishing(take.finish) ? '.lit' : prefs.plus ? '' : '.locked'}`, { 'aria-label': prefs.plus || finishing(take.finish) ? `Finish the song, ${finishing(take.finish) ? 'on' : 'off'}` : 'Finish the song, in Pro', onclick: () => { if (!prefs.plus && !finishing(take.finish)) return proSheet('Smart mastering', () => { state.channel = 'master'; render(); scrollTo(0, 0); }); state.channel = 'master'; render(); scrollTo(0, 0); } }, prefs.plus || finishing(take.finish) ? h('i') : proTag(), 'Finish'), column('Master volume', take.master ?? 1, v => { take.master = v; mixChanged(take); }, () => player.level), h('span.plate', {}, 'Master'))), status);
+    h('div.channel.master', { role: 'group', 'aria-label': 'Master' }, h(`button.send${equalized(take.finish) ? '.lit' : ''}`, { 'aria-label': `Graphic EQ on the whole song, ${equalized(take.finish) ? 'on' : 'off'}`, onclick: () => { state.channel = 'graphic'; render(); scrollTo(0, 0); } }, h('i'), 'EQ'), h(`button.send.finishing${polished(take.finish) ? '.lit' : prefs.plus ? '' : '.locked'}`, { 'aria-label': prefs.plus || polished(take.finish) ? `Finish the song, ${polished(take.finish) ? 'on' : 'off'}` : 'Finish the song, in Pro', onclick: () => { if (!prefs.plus && !polished(take.finish)) return proSheet('Smart mastering', () => { state.channel = 'master'; render(); scrollTo(0, 0); }); state.channel = 'master'; render(); scrollTo(0, 0); } }, prefs.plus || polished(take.finish) ? h('i') : proTag(), 'Finish'), column('Master volume', take.master ?? 1, v => { take.master = v; mixChanged(take); }, () => player.level), h('span.plate', {}, 'Master'))), status);
 }
 // The way back from one channel's effects. It stays above the tabs however far down the page is.
 const toMixer = () => h('button.tomixer', { onclick: () => { state.channel = null; render(); scrollTo(0, 0); } }, icon(TAB_ICONS.mix), 'Back to mixer');
@@ -2213,6 +2214,12 @@ function masterPage(take) {
   player.busy = on => { clearTimeout(player.slow); if (on) player.slow = setTimeout(() => { status.textContent = 'Working on it…'; }, 250); else status.textContent = 'Finish the song'; };
   player.mixed = units.show;
   return h('div.desk', {}, h('div.track', {}, h('div.row', {}, status), units), toMixer());
+}
+// The graphic equalizer over the master fader.
+function graphicPage(take) {
+  const status = h('b.grow.finishtitle.mixing', { role: 'status' }, 'Graphic EQ');
+  player.busy = on => { clearTimeout(player.slow); if (on) player.slow = setTimeout(() => { status.textContent = 'Working on it…'; }, 250); else status.textContent = 'Graphic EQ'; };
+  return h('div.desk', {}, h('div.track', {}, h('div.row', {}, status), graphicEQ({ h, fit }, take, () => mixChanged(take))), toMixer());
 }
 // One channel to itself, for its effects, its name and its timing.
 function channelPage(take, channel) {
