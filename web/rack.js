@@ -10,8 +10,9 @@ const COMP = [['Threshold', 'threshold', -60, 0, 1, v => `${v} dB`.replace('-', 
 const REVERB = [['Amount', 'amount', 0, 100, 1, v => `${v}%`], ['Size', 'size', 0, 100, 1, v => `${v}%`], ['Brightness', 'tone', 0, 100, 1, v => `${v}%`]];
 const ABOUT = { comp: 'Evens out loud and quiet. Lower the threshold for more.', reverb: 'Puts it in a room. A little goes a long way.' };
 
+// turning(fx) runs all the while a control moves, with the effects as they would be.
 // track: what the effects are kept on, as track.fx. changed() runs once a setting has settled. state.rack is which one is open.
-export function rack({ h, fit, dial }, track, state, changed, more) {
+export function rack({ h, fit, dial }, track, state, changed, more, turning = () => {}) {
   const el = h('div.rack');
   const fx = kind => track.fx?.[kind] || START[kind];
   const put = (kind, change) => { track.fx = { ...track.fx, [kind]: { ...structuredClone(fx(kind)), ...change } }; };
@@ -24,15 +25,16 @@ export function rack({ h, fit, dial }, track, state, changed, more) {
     el.replaceChildren(buttons(), ...(kind ? [panel(kind)] : more && isOpen('more') ? [h('div.unit', {}, more())] : []));
   }
   // Using a control switches its effect on.
-  const settle = (kind, change) => { put(kind, { ...change, on: true }); light(kind); changed(); };
+  const settle = (kind, change) => { put(kind, { ...change, on: true }); light(kind); turning(track.fx); changed(); };
+  const turn = (kind, change) => turning({ ...track.fx, [kind]: { ...fx(kind), ...change, on: true } });
   const light = kind => { const at = Object.keys(KINDS).indexOf(kind), on = fx(kind).on; el.querySelectorAll('.send')[at].classList.toggle('lit', on); if (!isOpen(kind)) return; const power = el.querySelector('.power'); power.setAttribute('aria-pressed', String(on)); power.textContent = on ? 'On' : 'Off'; el.querySelectorAll('.presets button').forEach(b => b.classList.toggle('on', on && suits(kind, b.textContent))); };
   const suits = (kind, name) => Object.entries(PRESETS[kind][name]).every(([k, v]) => JSON.stringify(fx(kind)[k]) === JSON.stringify(v));
   function panel(kind) {
     const on = fx(kind).on;
     return h('div.unit', { role: 'group', 'aria-label': KINDS[kind][1] },
-      h('div.row', {}, h('b.grow', {}, KINDS[kind][1]), h('button.power', { 'aria-pressed': String(on), 'aria-label': `${KINDS[kind][1]} on`, onclick: () => { put(kind, { on: !fx(kind).on }); light(kind); changed(); } }, on ? 'On' : 'Off')),
+      h('div.row', {}, h('b.grow', {}, KINDS[kind][1]), h('button.power', { 'aria-pressed': String(on), 'aria-label': `${KINDS[kind][1]} on`, onclick: () => { put(kind, { on: !fx(kind).on }); light(kind); turning(track.fx); changed(); } }, on ? 'On' : 'Off')),
       h('div.presets', {}, Object.keys(PRESETS[kind]).map(name => h(`button${on && suits(kind, name) ? '.on' : ''}`, { onclick: () => { settle(kind, structuredClone(PRESETS[kind][name])); draw(); } }, name))),
-      kind === 'eq' ? equalizer() : [h('div.knobs', {}, (kind === 'comp' ? COMP : REVERB).map(([label, name, min, max, step, format]) => knob(label, fx(kind)[name], { min, max, step, home: START[kind][name], format, settle: v => settle(kind, { [name]: v }) }))),
+      kind === 'eq' ? equalizer() : [h('div.knobs', {}, (kind === 'comp' ? COMP : REVERB).map(([label, name, min, max, step, format]) => knob(label, fx(kind)[name], { min, max, step, home: START[kind][name], format, turn: v => turn(kind, { [name]: v }), settle: v => settle(kind, { [name]: v }) }))),
         h('p.soft', {}, ABOUT[kind])]);
   }
   const knob = (label, value, options) => h('div.slot', {}, h('small', { 'aria-hidden': 'true' }, label), dial(label, value, { ...options, always: true }));
@@ -41,7 +43,7 @@ export function rack({ h, fit, dial }, track, state, changed, more) {
   function equalizer() {
     let band = state.band ?? 2, drag = null;
     const live = structuredClone(fx('eq').bands), canvas = h('canvas.curve', { 'aria-hidden': 'true' }), dials = h('div.knobs'), picks = h('div.bands', { role: 'group', 'aria-label': 'Band' });
-    const save = () => { settle('eq', { bands: structuredClone(live) }); };
+    const save = () => { settle('eq', { bands: structuredClone(live) }); }, moved = () => { curve(); turn('eq', { bands: live }); };
     const pitchAt = (x, w) => LOWEST - 0.3 + x / w * (HIGHEST - LOWEST + 0.6), xOf = (pitch, w) => (pitch - LOWEST + 0.3) / (HIGHEST - LOWEST + 0.6) * w, yOf = (gain, hgt) => hgt / 2 - gain / (RANGE + 3) * hgt / 2;
     function curve() {
       if (!canvas.isConnected) return;
@@ -66,9 +68,9 @@ export function rack({ h, fit, dial }, track, state, changed, more) {
       const b = live[band], home = BANDS[band];
       picks.replaceChildren(...BANDS.map(({ name }, i) => h('button', { style: `--c:${COLORS[i]}`, 'aria-pressed': String(i === band), onclick: () => choose(i) }, name)));
       dials.replaceChildren(
-        knob('Frequency', b.pitch, { min: LOWEST, max: HIGHEST, step: 1 / 12, home: home.pitch, format: named, turn: v => { b.pitch = v; curve(); }, settle: save }),
-        knob('Gain', b.gain, { min: -RANGE, max: RANGE, step: 0.5, home: 0, format: signed, turn: v => { b.gain = v; curve(); }, settle: save }),
-        ...(home.type === 'peak' ? [knob('Width', +(Math.log2(1 / b.q)).toFixed(4), { min: -3, max: 2, step: 0.25, home: 0, format: v => v === 0 ? 'Normal' : v < 0 ? `Narrow ${-v * 4}` : `Wide ${v * 4}`, turn: v => { b.q = 2 ** -v; curve(); }, settle: save })] : []));
+        knob('Frequency', b.pitch, { min: LOWEST, max: HIGHEST, step: 1 / 12, home: home.pitch, format: named, turn: v => { b.pitch = v; moved(); }, settle: save }),
+        knob('Gain', b.gain, { min: -RANGE, max: RANGE, step: 0.5, home: 0, format: signed, turn: v => { b.gain = v; moved(); }, settle: save }),
+        ...(home.type === 'peak' ? [knob('Width', +(Math.log2(1 / b.q)).toFixed(4), { min: -3, max: 2, step: 0.25, home: 0, format: v => v === 0 ? 'Normal' : v < 0 ? `Narrow ${-v * 4}` : `Wide ${v * 4}`, turn: v => { b.q = 2 ** -v; moved(); }, settle: save })] : []));
     }
     function choose(i) { band = state.band = i; controls(); curve(); }
     canvas.addEventListener('pointerdown', e => {
@@ -86,7 +88,7 @@ export function rack({ h, fit, dial }, track, state, changed, more) {
       drag.moved = true;
       b.pitch = +(Math.round(Math.min(HIGHEST, Math.max(LOWEST, drag.pitch + x / box.width * (HIGHEST - LOWEST + 0.6))) * 12) / 12).toFixed(4);
       b.gain = Math.round(Math.min(RANGE, Math.max(-RANGE, drag.gain - y / (box.height / 2) * (RANGE + 3))) * 2) / 2;
-      controls(); curve();
+      controls(); moved();
     });
     const drop = () => { if (drag?.moved) save(); drag = null; };
     canvas.addEventListener('pointerup', drop);
@@ -120,14 +122,14 @@ export function analyzer() {
 // The graphic equalizer on the whole mix. The sliders stand under the curve they make together. Two taps on one put it back to the middle.
 // prefs.bands: how many sliders. prefs.rta: whether to show what is playing behind the curve. hear() gives { samples, rate, at }, or null while nothing plays.
 const MOST = 12;
-export function graphicEQ({ h, fit, prefs, save, hear }, take, changed) {
+export function graphicEQ({ h, fit, prefs, save, hear, turning = () => {} }, take, changed) {
   const get = () => take.finish?.graphic || { on: false, gains: prefs.bands === 31 ? THIRDS.map(() => 0) : FLAT }, gains = [...get().gains], levels = THIRDS.map(() => 0), tops = THIRDS.map(() => 0);
   let starts, analyze = null, looking = false;
   const power = h('button.power', { 'aria-label': 'Graphic EQ on', onclick: () => put(!get().on) }), canvas = h('canvas.curve.short', { 'aria-hidden': 'true' }), sliders = [], octaves = h('div.octaves');
   const presets = h('div.presets', { role: 'group', 'aria-label': 'Starting points' }, Object.keys(GRAPHICS).map((name, i) => h('button', { onclick: () => { gains.splice(0, gains.length, ...starts[i]); put(true); } }, name)));
   const sizes = [10, 31].map(n => h('button', { onclick: () => { if (gains.length === n) return; prefs.bands = n; save(); gains.splice(0, gains.length, ...regraph(gains, n)); build(); if (take.finish?.graphic) put(get().on); } }, `${n} bands`));
   const rta = h('button', { 'aria-label': 'RTA. Shows the frequencies as it plays', onclick: () => { prefs.rta = !prefs.rta; save(); show(); look(); } }, 'RTA');
-  const put = on => { take.finish = { ...take.finish, graphic: { on, gains: [...gains] } }; show(); changed(); };
+  const put = on => { take.finish = { ...take.finish, graphic: { on, gains: [...gains] } }; show(); turning(take.finish.graphic); changed(); };
   const named = f => f < 1000 ? String(Math.floor(f)) : `${+(f / 1000).toFixed(1)}k`;
   function curve() {
     if (!canvas.isConnected) return;
@@ -187,7 +189,7 @@ export function graphicEQ({ h, fit, prefs, save, hear }, take, changed) {
       text.textContent = g ? `${g > 0 ? '+' : '−'}${Math.abs(g)}` : '0'; text.classList.toggle('moved', !!g);
       rail.setAttribute('aria-valuenow', g); rail.setAttribute('aria-valuetext', `${g} dB`);
     });
-    const set = g => { g = Math.round(Math.min(MOST, Math.max(-MOST, g)) * 2) / 2; if (Math.abs(g) < 0.75 && drag) g = 0; if (g !== gains[i]) { gains[i] = g; show(); } };
+    const set = g => { g = Math.round(Math.min(MOST, Math.max(-MOST, g)) * 2) / 2; if (Math.abs(g) < 0.75 && drag) g = 0; if (g !== gains[i]) { gains[i] = g; show(); turning({ on: true, gains }); } };
     const settle = () => { clearTimeout(wait); wait = setTimeout(() => put(true), 60); };
     rail.addEventListener('pointerdown', e => { rail.setPointerCapture(e.pointerId); drag = { y: e.clientY, from: gains[i], moved: false }; });
     rail.addEventListener('pointermove', e => { if (!drag) return; const by = drag.y - e.clientY; if (Math.abs(by) > 3) drag.moved = true; if (drag.moved) set(drag.from + by / (rail.clientHeight - cap.offsetHeight) * 2 * MOST); });
@@ -213,7 +215,7 @@ export function graphicEQ({ h, fit, prefs, save, hear }, take, changed) {
 
 // The upright fader of a channel. Even steps of it sound even, and it is at 0 dB four fifths of the way up.
 const TOP = 1.5, gainAt = place => TOP * place * place, placeOf = gain => Math.sqrt(gain / TOP), decibels = gain => gain < 0.002 ? '−∞' : `${gain > 1.005 ? '+' : gain < 0.995 ? '−' : ''}${Math.abs(20 * Math.log10(gain)).toFixed(1)}`;
-export function fader(label, gain, change) {
+export function fader(label, gain, change, turn) {
   const make = (tag, name) => { const el = document.createElement(tag); el.className = name; return el; };
   const el = make('div', 'slot-fader'), cap = make('i', 'cap'), text = make('span', 'decibels nums');
   let place = placeOf(gain), drag = null, wait, tapped = 0;
@@ -222,7 +224,7 @@ export function fader(label, gain, change) {
   el.style.setProperty('--unity', placeOf(1));
   el.append(cap);
   const show = () => { el.style.setProperty('--at', place); text.textContent = decibels(gainAt(place)); el.setAttribute('aria-valuenow', Math.round(place * 100)); el.setAttribute('aria-valuetext', `${text.textContent} dB`); };
-  const set = to => { place = Math.min(1, Math.max(0, to)); if (Math.abs(place - placeOf(1)) < 0.012) place = placeOf(1); show(); };
+  const set = to => { place = Math.min(1, Math.max(0, to)); if (Math.abs(place - placeOf(1)) < 0.012) place = placeOf(1); show(); turn?.(gainAt(place)); };
   const settle = () => { clearTimeout(wait); wait = setTimeout(() => change(+gainAt(place).toFixed(4)), 60); };
   // It moves by as much as the finger does, so touching it never makes it jump. Two taps put it back to 0 dB.
   el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); drag = { y: e.clientY, from: place, moved: false }; });

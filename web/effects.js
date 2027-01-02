@@ -33,6 +33,7 @@ function filter(type, { pitch, gain, q }, rate) {
   }
   return [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0];
 }
+export const bandFilter = (band, i, rate) => filter(band.type || BANDS[i].type, band, rate);
 const filters = (eq, rate) => eq.bands.map((band, i) => band.gain && filter(band.type || BANDS[i].type, band, rate)).filter(Boolean);
 // The graphic equalizer on the whole mix: one slider to an octave, or the studio's three to an octave, each just wide enough to meet the next.
 // gains: in decibels, lowest first. How many there are says which it is.
@@ -66,10 +67,10 @@ function equalize(x, eq, rate) {
   }
 }
 // Turns down what is louder than the threshold, easing in over 6 dB around it. Both sides of a stereo sound are turned down
-// together, so that nothing seems to move.
-function compress(sides, { threshold, ratio, attack, release, makeup }, rate) {
+// together, so that nothing seems to move. state carries it over from one piece of a sound to the next.
+export function compress(sides, { threshold, ratio, attack, release, makeup }, rate, state = {}) {
   const block = 16, ease = ms => 1 - Math.exp(-block / (rate * ms / 1000)), down = ease(attack), up = ease(release), lift = 10 ** (makeup / 20), knee = 6;
-  let cut = 0, last = lift;
+  let { cut = 0, last = lift } = state;
   for (let i = 0; i < sides[0].length; i += block) {
     const end = Math.min(sides[0].length, i + block);
     let top = 1e-6;
@@ -80,23 +81,29 @@ function compress(sides, { threshold, ratio, attack, release, makeup }, rate) {
     for (const x of sides) for (let j = i; j < end; j++) x[j] *= last + (next - last) * (j - i + 1) / block;
     last = next;
   }
+  state.cut = cut; state.last = last;
 }
 // Schroeder's reverb, as tuned in Jezar's Freeverb: eight echoes side by side, then four that smear them together
-// without making them louder.
-function reverberate(x, { amount, size, tone }, rate) {
-  const scale = rate / 44100, back = 0.68 + 0.29 * size / 100, damp = 0.75 - 0.7 * tone / 100;
-  const line = n => ({ echo: new Float32Array(Math.round(n * scale)), at: 0, low: 0 });
-  const combs = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617].map(line), smears = [556, 441, 341, 225].map(line);
+// without making them louder. room is where its echoes are kept, so that it can go on with the next piece of a sound.
+export function roomOf(rate) {
+  const line = n => ({ echo: new Float32Array(Math.round(n * rate / 44100)), at: 0, low: 0 });
+  return { combs: [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617].map(line), smears: [556, 441, 341, 225].map(line), before: 0, high: 0 };
+}
+export function reverberate(x, { amount, size, tone }, rate, room = roomOf(rate)) {
+  const { combs, smears } = room, back = 0.68 + 0.29 * size / 100, damp = 0.75 - 0.7 * tone / 100;
   // Evened out, so that a bigger room is longer and not louder. Low rumble is kept out of it.
   const level = amount / 100 * Math.sqrt((1 - back * back) / 8) * (1 + damp), thin = Math.exp(-2 * Math.PI * 160 / rate);
-  let before = 0, high = 0;
+  let { before, high } = room;
+  // Moving the dials while it sounds eases the loudness over, so that it doesn't crackle.
+  const from = room.level ?? level, rise = (level - from) / x.length;
   for (let i = 0; i < x.length; i++) {
     high = thin * (high + x[i] - before); before = x[i];
     let wet = 0;
     for (const c of combs) { const y = c.echo[c.at]; c.low = y + (c.low - y) * damp; c.echo[c.at] = high + c.low * back; if (++c.at === c.echo.length) c.at = 0; wet += y; }
     for (const s of smears) { const y = s.echo[s.at], v = s.echo[s.at] = wet + y * 0.5; if (++s.at === s.echo.length) s.at = 0; wet = y - v * 0.5; }
-    x[i] += wet * level;
+    x[i] += wet * (from + rise * (i + 1));
   }
+  room.before = before; room.high = high; room.level = level;
 }
 // For a whole mix: one or two sides, as numbers up to 1, changed where they are.
 export function shape(sides, rate, { eq, comp }) { for (const x of sides) equalize(x, eq, rate); if (comp) compress(sides, comp, rate); }

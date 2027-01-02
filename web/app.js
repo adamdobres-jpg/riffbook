@@ -12,7 +12,8 @@ import { isBackup, makeBackup, openBackup } from './backup.js';
 import { chordName, KINDS, plainKind, sameNotes, voicing } from './harmony.js';
 import { changeChord, linesOf, matchHeard, moveTimes, placeChords, rowAt, sungRows, takeApart, timesFor, wordsFor } from './follow.js';
 import { loudest, renderEdit, renderHeld } from './edit.js';
-import { applyEffects, working } from './effects.js';
+import { FLAT, START, applyEffects, graphic, working } from './effects.js';
+import { Live } from './live.js';
 import { fader, graphicEQ, meter, rack } from './rack.js';
 import { equalized, finish, finishing, levelFor, polished } from './master.js';
 import { finishUnits } from './finish.js';
@@ -204,6 +205,7 @@ async function raise(take, channel) {
 // solo: a Set of the only channels to hear, which are heard as they are, without the finishing. without: a list of channels to leave out.
 // flat: in mono, whatever the pans say. The blob's `sides` is 2 if it is in stereo, which it is once anything is panned.
 // onReport: told what the mastering found and did. levels: a Map to fill with how loud each channel is.
+const keptName = c => `${soundId(c)} ${c.duration} ${c.raised || ''} ${working(c.fx) ? JSON.stringify(c.fx) : ''}`;
 async function wavOf(take, { kept = new Map(), solo, without, levels, flat, onReport } = {}) {
   const layers = layersOf(take), volume = take.volume ?? 1, master = take.master ?? 1, finished = !without && !solo?.size && finishing(take.finish);
   const wide = !flat && [take, ...layers].some(c => c.pan), sides = wide ? 2 : 1;
@@ -212,7 +214,7 @@ async function wavOf(take, { kept = new Map(), solo, without, levels, flat, onRe
     for (const c of channels) {
       const id = soundId(c), loud = (c.volume ?? 1) * master;
       if (without?.includes(c) || !loud || (solo?.size ? !solo.has(c) : c.muted)) continue;
-      const on = working(c.fx), name = `${id} ${c.duration} ${c.raised || ''} ${on ? JSON.stringify(c.fx) : ''}`;
+      const on = working(c.fx), name = keptName(c);
       let samples = kept.get(name);
       if (!samples) {
         samples = await int16Of(id);
@@ -594,7 +596,7 @@ addEventListener('popstate', event => {
   document.querySelectorAll('dialog').forEach(d => d.close());
   if (!active) open(event.state?.song ?? null, null, { step: false });
 });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && state.tab === 'tuner') showTab('record'); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') player?.hush(true); if (document.visibilityState === 'hidden' && state.tab === 'tuner') showTab('record'); });
 
 function render() {
   const song = findSong(state.song), take = findTake(state.take);
@@ -603,6 +605,7 @@ function render() {
   keys?.refresh();
   if (!song) { drawDeck = () => {}; app.replaceChildren(...startPage()); drawDeck(); return; }
   drawMeters = drawFollow = () => {};
+  if (state.tab !== 'mix' || state.channel === 'master') player?.endLive();
   const tab = state.tab, deck = tab === 'tuner' ? null : tapeDeck(take, tab !== 'record');
   if (!deck) drawDeck = () => {};
   app.replaceChildren(...[
@@ -1682,7 +1685,7 @@ class Player {
     this.audio.preservesPitch = this.audio.webkitPreservesPitch = true;
     this.length = fullLength(take);
     this.load();
-    for (const type of ['play', 'pause', 'seeked', 'ended']) this.audio.addEventListener(type, () => { this.tick(); draw(); });
+    for (const type of ['play', 'pause', 'seeked', 'ended']) this.audio.addEventListener(type, () => { if (type === 'play') this.live?.context.resume(); else if (type !== 'seeked' && this.audio.paused) this.hush(); this.tick(); draw(); });
   }
   // Mixes the take again, after a layer changes, and carries on from the same place.
   // Asking again while it is busy makes it start over once, when it is done.
@@ -1694,11 +1697,12 @@ class Player {
     })();
   }
   async make() {
-    const blob = await wavOf(this.take, { kept: this.kept, solo: this.solo, levels: state.tab === 'mix' ? (this.channels = new Map()) : undefined, onReport: report => { this.report = report; } });
+    const blob = await wavOf(this.take, { kept: this.kept, solo: this.solo, levels: state.tab === 'mix' ? (this.channels = new Map()) : undefined, onReport: report => { this.report = report; } }), master = this.take.master ?? 1;
     if (this.stale || this.closed) return;
     const at = this.time, playing = this.blob && !this.audio.paused;
     URL.revokeObjectURL(this.url);
     this.blob = blob;
+    this.masterWas = master;
     this.length = fullLength(this.take);
     this.measure(blob);
     this.audio.src = this.url = URL.createObjectURL(blob);
@@ -1707,6 +1711,7 @@ class Player {
     if (playing) this.audio.play().catch(() => {});
     this.mixed?.();
     this.draw();
+    if (this.live && this.edited !== 'mixer') this.prepare().catch(console.error);
   }
   async measure(blob) {
     const levels = loudness(toMono(new Int16Array(await blob.slice(44).arrayBuffer()), blob.sides || 1), this.take.sampleRate);
@@ -1714,7 +1719,7 @@ class Player {
   }
   levelOf(channel) { const c = this.channels?.get(channel); return this.audio.paused || !c ? 0 : (c.list[Math.floor((this.time - c.from) * 25)] || 0) * c.loud; }
   get level() { return this.audio.paused ? 0 : this.levels[Math.floor(this.time * 25)] || 0; }
-  get time() { return this.audio.currentTime || 0; }
+  get time() { return this.live?.on ? Math.min(this.length, this.live.time) : this.audio.currentTime || 0; }
   tick() {
     cancelAnimationFrame(this.frame);
     if (this.loop && !this.audio.paused && (this.time >= this.loop[1] || this.time < this.loop[0] - 0.1)) this.seek(this.loop[0]);
@@ -1724,15 +1729,128 @@ class Player {
   }
   async toggle() {
     if (!this.audio.paused) return this.audio.pause();
+    this.live?.context.resume();
     // A loop that ends with the take needs restarting from its top.
     if (this.loop && this.audio.ended) this.seek(this.loop[0]);
     try { await this.audio.play(); } catch (error) { console.error(error); toast('This take couldn’t be played. Tap play again.'); }
   }
   // Slower or back to normal, at the same pitch.
-  setSpeed(speed) { this.speed = speed; this.audio.defaultPlaybackRate = this.audio.playbackRate = speed; }
-  seek(t) { this.audio.currentTime = Math.min(Math.max(0, t), this.length); }
+  setSpeed(speed) { if (speed !== 1) this.hush(true); this.speed = speed; this.audio.defaultPlaybackRate = this.audio.playbackRate = speed; }
+  seek(t) { t = Math.min(Math.max(0, t), this.length); this.audio.currentTime = t; if (this.live?.on) this.live.start(t); }
+  // Gets ready to let changes to a channel be heard as they are made, to the whole mix if channel is null, or to the faders and pans
+  // if it is 'mixer'. Call from a tap.
+  edit(channel) {
+    if (channel !== this.edited) this.hush(true);
+    this.edited = channel;
+    if (active || !window.AudioWorkletNode) return;
+    if (!this.live) try { this.live = new Live(openPlayer(this.take.sampleRate)); this.live.onStart = () => { this.audio.muted = true; }; if (this.audio.paused) this.live.context.suspend(); } catch (error) { console.error(error); this.live = null; return; }
+    // Every channel at once is a lot to hold, so in the mixer that waits until something is moved.
+    (channel === 'mixer' ? this.live.ready() : (this.loading || Promise.resolve()).then(() => this.prepare())).catch(console.error);
+  }
+  // Sends over the sound of the channel without its effects, and of all the others together.
+  async prepare() {
+    const { take, live, edited, solo } = this;
+    if (!live || this.closed) return false;
+    if (edited === 'mixer') return this.prepareMixer();
+    const channels = [take, ...layersOf(take)], about = c => [soundId(c), c.duration, c.raised, c.offset, c.volume, c.pan, c.muted, solo.has(c), c !== edited && c.fx];
+    const key = JSON.stringify([channels.map(about), edited && soundId(edited), take.master, take.volume, fullLength(take)]);
+    if (live.key === key) return true;
+    if (live.making === key) return live.made;
+    live.making = key;
+    return live.made = (async () => {
+      await live.ready();
+      const blob = await wavOf(take, { kept: new Map(this.kept), solo, without: edited ? [edited] : [] }), rest = new Int16Array(await blob.slice(44).arrayBuffer()), samples = edited && await int16Of(soundId(edited));
+      if (live !== this.live || live.making !== key) return false;
+      const loud = !edited || (solo.size ? !solo.has(edited) : edited.muted) ? 0 : (edited.volume ?? 1) * (take.master ?? 1), turn = ((edited?.pan || 0) / 100 + 1) * Math.PI / 4, side = f => blob.sides === 2 ? loud * Math.SQRT2 * Math.max(0, f(turn)) : loud;
+      live.send({ rest: { samples: rest, sides: blob.sides || 1, rate: take.sampleRate }, channel: samples && { samples, rate: edited.sampleRate, offset: edited.offset || 0, left: side(Math.cos), right: side(Math.sin) } });
+      live.key = key;
+      return true;
+    })().finally(() => { if (live.making === key) live.making = null; });
+  }
+  async prepareMixer() {
+    const { take, live } = this, channels = [take, ...layersOf(take)];
+    const key = JSON.stringify(['mixer', channels.map(c => [soundId(c), c.duration, c.raised, c.offset, c.fx]), fullLength(take)]);
+    if (live.key === key) return true;
+    if (live.making === key) return live.made;
+    // More than a phone can be trusted to hold twice. It is heard on letting go instead.
+    if (channels.reduce((sum, c) => sum + c.duration * c.sampleRate * (working(c.fx) ? 4 : 2), 0) > 2e8) return false;
+    live.making = key;
+    return live.made = (async () => {
+      await live.ready();
+      const parts = [];
+      for (const c of channels) {
+        const on = working(c.fx);
+        let samples = this.kept.get(keptName(c));
+        if (!samples) { samples = await int16Of(soundId(c)); if (on) samples = await withEffects(samples, c.sampleRate, c.fx); }
+        parts.push({ samples, rate: c.sampleRate, offset: c.offset || 0 });
+      }
+      if (live !== this.live || live.making !== key) return false;
+      live.send({ rest: { samples: new Int16Array(0), sides: 1, rate: take.sampleRate }, channel: null, parts, levels: this.levelsNow() });
+      live.key = key;
+      return true;
+    })().finally(() => { if (live.making === key) live.making = null; });
+  }
+  // How loud each channel is on each side. moving: what is being moved, as { channel, pan, volume } or { master }.
+  levelsNow(moving = {}) {
+    const { take, solo } = this, mastered = !solo.size && take.finish?.master?.on && this.report;
+    // Mastering sets the loudness, whatever the master fader says.
+    const master = mastered ? this.masterWas : moving.master ?? take.master ?? 1;
+    return [take, ...layersOf(take)].map(c => {
+      const mine = moving.channel === c ? moving : {}, volume = mine.volume ?? c.volume ?? 1, loud = (solo.size ? !solo.has(c) : c.muted) ? 0 : volume * master, turn = ((mine.pan ?? c.pan ?? 0) / 100 + 1) * Math.PI / 4;
+      const shown = this.channels?.get(c);
+      if (shown) shown.loud = volume;
+      return [Math.cos, Math.sin].map(f => loud * Math.SQRT2 * Math.max(0, f(turn)));
+    });
+  }
+  // A control is moving. fx: the channel's effects, the graphic equalizer of the whole mix, or for the mixer what levelsNow takes,
+  // as they are at this moment.
+  async turn(fx) {
+    const { live, take } = this;
+    if (!live || this.audio.paused || this.speed !== 1) return;
+    this.turned = performance.now();
+    const mixer = this.edited === 'mixer';
+    this.latest = mixer ? { ...fx } : structuredClone(fx || {});
+    try { if (!await this.prepare()) return; } catch (error) { console.error(error); return; }
+    if (live !== this.live || this.audio.paused || live.context.state !== 'running') return;
+    const now = mixer ? {} : this.latest, plain = this.solo.size, graph = this.edited ? take.finish?.graphic : now, done = !plain && take.finish?.master?.on && this.report;
+    const whole = graphic(!plain && graph?.on ? graph.gains : (graph?.gains || FLAT).map(() => 0)).bands;
+    // Mastering can't be done as it goes, so until it is, it keeps the tone and the loudness that it had.
+    if (done) done.tone.forEach((gain, i) => whole.push({ type: ['low', 'peak', 'peak', 'high'][i], pitch: Math.log2([110, 250, 3200, 8000][i]), gain, q: 0.8 }));
+    const eq = (now.eq?.bands || START.eq.bands).map(b => this.edited && now.eq?.on ? b : { ...b, gain: 0 });
+    live.send({ ...(mixer && { levels: this.levelsNow(this.latest) }), fx: { eq, comp: this.edited && now.comp?.on ? now.comp : null, reverb: this.edited && now.reverb?.on ? now.reverb : null }, whole, lift: done ? 10 ** ((done.after - done.before) / 20) : 1 });
+    if (!live.on) { live.start(this.audio.currentTime); this.waitToHush(); }
+  }
+  // Once nothing has moved for a while and the finished sound is ready, that takes over again from the same place.
+  waitToHush() {
+    clearTimeout(this.quiet);
+    this.quiet = setTimeout(async () => {
+      const { live, audio } = this, still = () => this.live === live && live.on && !audio.paused && !this.loading && performance.now() - this.turned > 1000;
+      if (!live?.on) return;
+      for (let n = 0, ahead = 0.05; n < 3 && still(); n++) {
+        const late = live.time - audio.currentTime;
+        if (Math.abs(late) < 0.025) { audio.muted = false; live.stop(); return; }
+        ahead = n ? Math.max(0, Math.min(0.5, ahead + late)) : ahead;
+        audio.currentTime = live.time + ahead;
+        await new Promise(r => setTimeout(r, 300));
+      }
+      if (still()) { audio.muted = false; live.stop(); return; }
+      this.waitToHush();
+    }, 250);
+  }
+  // Goes straight back to the finished sound. stay: whether it is still playing.
+  hush(stay) {
+    const { live, audio } = this;
+    clearTimeout(this.quiet);
+    if (!live) return;
+    const at = this.time, was = live.on;
+    live.stop();
+    audio.muted = false;
+    if (was && at < this.length - 0.1) audio.currentTime = at;
+    if (!stay) setTimeout(() => { if (audio.paused && live.context.state === 'running') live.context.suspend(); }, 60);
+  }
+  endLive() { this.hush(true); this.live?.close(); this.live = null; }
   setLoop(range) { this.loop = range && range[1] - range[0] >= 0.2 ? range : null; if (this.loop && (this.time < this.loop[0] || this.time > this.loop[1])) this.seek(this.loop[0]); this.draw(); }
-  close() { this.closed = true; this.kept.clear(); cancelAnimationFrame(this.frame); this.audio.pause(); URL.revokeObjectURL(this.url); this.draw = () => {}; }
+  close() { this.closed = true; this.endLive(); this.kept.clear(); cancelAnimationFrame(this.frame); this.audio.pause(); URL.revokeObjectURL(this.url); this.draw = () => {}; }
 }
 function fit(canvas) {
   const scale = devicePixelRatio || 1, w = canvas.clientWidth, hgt = canvas.clientHeight, c = canvas.getContext('2d');
@@ -2104,8 +2222,9 @@ const needTake = what => h('div.empty', {}, h('b', {}, 'No tape on the machine')
 const mixPanel = (song, take) => {
   if (!take) return [needTake('then balance it and stack harmonies on it')];
   if (state.channel === 'master') return [masterPage(take)];
-  if (state.channel === 'graphic') return [graphicPage(take)];
+  if (state.channel === 'graphic') { player.edit(null); return [graphicPage(take)]; }
   const channel = [take, ...layersOf(take)].find(c => c === state.channel);
+  player.edit(channel || 'mixer');
   return [channel ? channelPage(take, channel) : mixer(take)];
 };
 const channelName = (take, channel) => channel === take ? channel.channelName || 'Track 1' : channel.name;
@@ -2181,8 +2300,8 @@ function showUndo() {
 function mixer(take) {
   const meters = [], status = h('p.mixing', { role: 'status' });
   player.busy = on => { clearTimeout(player.slow); if (on) player.slow = setTimeout(() => { status.textContent = 'Mixing…'; }, 250); else status.textContent = ''; };
-  const column = (label, value, change, level) => {
-    const needle = meter(), { el, text } = fader(label, value, change);
+  const column = (label, value, change, level, turn) => {
+    const needle = meter(), { el, text } = fader(label, value, change, turn);
     meters.push([needle, level]);
     return [h('div.throw', {}, el, needle), text];
   };
@@ -2195,16 +2314,16 @@ function mixer(take) {
       h('button.pick', { 'aria-label': `${name}, ${takeName(channel)}, ${all.length} in all. Takes`, 'aria-haspopup': 'menu', onclick: e => takesDrop(e.currentTarget, take, channel) }, h('span', {}, takeName(channel)), h('i', {}, '▾')),
       effect(channel, 'eq', 'EQ', 'Equalizer'), effect(channel, 'comp', 'Comp', 'Compressor'), effect(channel, 'reverb', 'Verb', 'Reverb'),
       h('div.flips', {},
-        flip('Mute', 'M', 'mute', !!channel.muted, () => { channel.muted = !channel.muted; mixChanged(take); return channel.muted; }),
-        flip('Solo', 'S', 'solo', soloed.has(channel), () => { if (!soloed.delete(channel)) soloed.add(channel); player.load(); return soloed.has(channel); })),
-      dial('Pan', channel.pan || 0, { min: -100, max: 100, step: 5, home: 0, format: v => v ? `${v < 0 ? 'L' : 'R'}${Math.abs(v)}` : 'Center', settle: v => { channel.pan = v; mixChanged(take); } }),
-      column(`${name} volume`, channel.volume ?? 1, v => { channel.volume = v; mixChanged(take); }, () => player.levelOf(channel)),
+        flip('Mute', 'M', 'mute', !!channel.muted, () => { channel.muted = !channel.muted; player.turn(); mixChanged(take); return channel.muted; }),
+        flip('Solo', 'S', 'solo', soloed.has(channel), () => { if (!soloed.delete(channel)) soloed.add(channel); player.turn(); player.load(); return soloed.has(channel); })),
+      dial('Pan', channel.pan || 0, { min: -100, max: 100, step: 5, home: 0, format: v => v ? `${v < 0 ? 'L' : 'R'}${Math.abs(v)}` : 'Center', turn: pan => player.turn({ channel, pan }), settle: v => { channel.pan = v; mixChanged(take); } }),
+      column(`${name} volume`, channel.volume ?? 1, v => { channel.volume = v; mixChanged(take); }, () => player.levelOf(channel), volume => player.turn({ channel, volume })),
       h('button.tapename', { 'aria-label': `${name}. Name, timing and more`, onclick: () => openChannel(channel, 'more') }, name));
   };
   drawMeters = () => { for (const [el, level] of meters) el.show(level()); };
   return h('div', {}, h('div.console', {},
     h('div.lanes', {}, [...tracksOf(take).values()].map(strip)),
-    h('div.channel.master', { role: 'group', 'aria-label': 'Master' }, h(`button.send${equalized(take.finish) ? '.lit' : ''}`, { 'aria-label': `Graphic EQ on the whole song, ${equalized(take.finish) ? 'on' : 'off'}`, onclick: () => { state.channel = 'graphic'; render(); scrollTo(0, 0); } }, h('i'), 'EQ'), h(`button.send.finishing${polished(take.finish) ? '.lit' : prefs.plus ? '' : '.locked'}`, { 'aria-label': prefs.plus || polished(take.finish) ? `Finish the song, ${polished(take.finish) ? 'on' : 'off'}` : 'Finish the song, in Pro', onclick: () => { if (!prefs.plus && !polished(take.finish)) return proSheet('Smart mastering', () => { state.channel = 'master'; render(); scrollTo(0, 0); }); state.channel = 'master'; render(); scrollTo(0, 0); } }, prefs.plus || polished(take.finish) ? h('i') : proTag(), 'Finish'), column('Master volume', take.master ?? 1, v => { take.master = v; mixChanged(take); }, () => player.level), h('span.plate', {}, 'Master'))), status);
+    h('div.channel.master', { role: 'group', 'aria-label': 'Master' }, h(`button.send${equalized(take.finish) ? '.lit' : ''}`, { 'aria-label': `Graphic EQ on the whole song, ${equalized(take.finish) ? 'on' : 'off'}`, onclick: () => { state.channel = 'graphic'; render(); scrollTo(0, 0); } }, h('i'), 'EQ'), h(`button.send.finishing${polished(take.finish) ? '.lit' : prefs.plus ? '' : '.locked'}`, { 'aria-label': prefs.plus || polished(take.finish) ? `Finish the song, ${polished(take.finish) ? 'on' : 'off'}` : 'Finish the song, in Pro', onclick: () => { if (!prefs.plus && !polished(take.finish)) return proSheet('Smart mastering', () => { state.channel = 'master'; render(); scrollTo(0, 0); }); state.channel = 'master'; render(); scrollTo(0, 0); } }, prefs.plus || polished(take.finish) ? h('i') : proTag(), 'Finish'), column('Master volume', take.master ?? 1, v => { take.master = v; mixChanged(take); }, () => player.level, master => player.turn({ master })), h('span.plate', {}, 'Master'))), status);
 }
 // The way back from one channel's effects. It stays above the tabs however far down the page is.
 const toMixer = () => h('button.tomixer', { onclick: () => { state.channel = null; render(); scrollTo(0, 0); } }, icon(TAB_ICONS.mix), 'Back to mixer');
@@ -2222,11 +2341,12 @@ function graphicPage(take) {
   // The sound itself, for the RTA. It is only opened up while it is wanted, as a long song is a lot to hold.
   let blob = null, samples = null;
   const hear = () => {
+    if (player?.live?.on) return player.live.heard();
     if (!player?.blob || player.audio.paused) return null;
     if (blob !== player.blob) { const mine = blob = player.blob; mine.slice(44).arrayBuffer().then(b => { if (blob === mine) samples = toMono(new Int16Array(b), mine.sides || 1); }).catch(console.error); }
     return samples && { samples, rate: take.sampleRate, at: player.time };
   };
-  return h('div.desk', {}, h('div.track', {}, h('div.row', {}, status), graphicEQ({ h, fit, prefs, save: savePrefs, hear }, take, () => mixChanged(take))), toMixer());
+  return h('div.desk', {}, h('div.track', {}, h('div.row', {}, status), graphicEQ({ h, fit, prefs, save: savePrefs, hear, turning: eq => player.turn(eq) }, take, () => mixChanged(take))), toMixer());
 }
 // One channel to itself, for its effects, its name and its timing.
 function channelPage(take, channel) {
@@ -2261,7 +2381,7 @@ function channelPage(take, channel) {
   };
   return h('div.desk', {}, h('div.track', {}, h('div.row', {},
     h('input.tapename.grow', { type: 'text', value: channelName(take, channel), 'aria-label': 'Channel name', onchange: e => { const name = e.target.value.trim(); if (layer) channel.name = name || 'Layer'; else channel.channelName = name; saveTake(take); } })),
-    rack({ h, fit, dial }, channel, state, () => mixChanged(take), more)), toMixer());
+    rack({ h, fit, dial }, channel, state, () => mixChanged(take), more, fx => player.turn(fx))), toMixer());
 }
 // ---- The keyboard ----
 // It has a tab of its own. Record takes down what is played on it there, straight from the instrument and not through the microphone.
