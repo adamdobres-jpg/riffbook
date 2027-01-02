@@ -410,6 +410,22 @@ test('rhymes, near rhymes, and words nobody listed', async () => {
   assert.deepEqual([song.length, 20, song.indexOf('light') + 5, 2, 0].map(at => wordAt(song, at)), ['light', 'in', 'light', '', '']);
 });
 
+test('the chord recognizer is fed and understood', async () => {
+  const e = await import('../ears.js'), { readFile } = await import('node:fs/promises');
+  const file = await readFile(new URL('../vendor/chords-1/cqt-plan.bin', import.meta.url)), plan = e.readPlan(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
+  // A4 is 45 semitones above C1, and there are two rows to each.
+  const tones = e.tonesOf(Float32Array.from({ length: e.RATE * 2 }, (_, i) => Math.sin(2 * Math.PI * 440 * i / e.RATE)), plan), middle = [...tones.subarray(10 * 144, 11 * 144)];
+  assert.equal(middle.indexOf(Math.max(...middle)), 90);
+  const count = 60, said = new Float32Array(count * 170), say = (from, to, i) => { for (let t = from; t < to; t++) said[t * 170 + i] = 8; };
+  // C, one stray frame of something else, Am7, then nothing.
+  say(0, 30, 1); said[12 * 170 + 1] = 0; said[12 * 170 + 30] = 8; say(30, 50, 9 * 14 + 6); say(50, 60, 169);
+  const { chords, sure } = e.chordsFrom(said, count);
+  assert.deepEqual(chords.map(c => [c.root, c.kind]), [[0, ''], [9, 'm7']]);
+  assert(Math.abs(chords[1].time - 30 * 2048 / e.RATE) < 0.01 && sure > 0.9 && chords[0].others.length === 5);
+  const low = e.chordsFrom(said, count, { bass: Array.from({ length: 30 }, (_, t) => ({ time: t * 2048 / e.RATE, note: 4 })) });
+  assert.equal(low.chords[0].bass, 4);
+});
+
 test('a sung track is got ready to be written down', async () => {
   const t = await import('../transcribe.js'), R = t.RATE;
   // A vowel is a buzz with two loud places in it.

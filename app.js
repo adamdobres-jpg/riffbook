@@ -18,6 +18,7 @@ import { finish, finishing, levelFor } from './master.js';
 import { finishUnits } from './finish.js';
 import { lineUp } from './lineup.js';
 import { RATE as HEARD_RATE } from './transcribe.js';
+import { RATE as CHORD_RATE } from './ears.js';
 import { LOOKS, canMakeVideo, openVideo, sungLines } from './video.js';
 import { openStudio } from './studio.js';
 import { ALL_KEYS, commonChords, keyName, louder, mix, nextTitle, noteName, parseChord, parseLyrics, prefersFlats, resample, shiftKey, spans, stereoMix, toInt16, toMono, transposeSong, unweave, wavHeader, zip } from './music.js';
@@ -653,15 +654,23 @@ function transcriber(song, take) {
 async function hearTrack(song, take, channel) {
   const sound = soundId(channel), got = await listenChords(song, take, channel);
   if (!got || soundId(channel) !== sound) return;
-  channel.heard = { sound, as: spelled(song), sure: got.sure, rooted: got.rooted, maybe: got.maybe, list: got.chords.map((c, i) => ({ word: c.name, time: c.time, end: got.chords[i + 1]?.time ?? channel.duration })) };
+  channel.heard = { sound, as: spelled(song), shaky: got.shaky, rooted: got.rooted, maybe: got.maybe, list: got.chords.map((c, i) => ({ word: c.name, time: c.time, end: got.chords[i + 1]?.time ?? channel.duration })) };
   await saveTake(take);
   if (state.song !== song.id || active) return;
   render();
   wordSheet(song, take, channel, true);
+  if (got.plain) toast('The better chord listener couldn’t be fetched, so these are rougher. Try Listen again when you’re online.');
 }
 // What was heard on a track, ready to go above the words.
-const keptChords = (song, channel) => ({ sure: channel.heard.sure, rooted: channel.heard.rooted, maybe: channel.heard.maybe, chords: chordsOn(song, channel).map(c => ({ name: c.word, time: c.time })) });
+const keptChords = (song, channel) => ({ shaky: channel.heard.shaky, rooted: channel.heard.rooted, maybe: channel.heard.maybe, chords: chordsOn(song, channel).map(c => ({ name: c.word, time: c.time })) });
 const isTimed = (song, take) => !!take?.times?.length && timesFor(sungRows(song.lyrics), take.times).some(t => t !== null);
+// One track at the rate a recognizer listens at.
+async function slowed(samples, from, to) {
+  const low = new OfflineAudioContext(1, Math.max(1, Math.ceil(samples.length / from * to)), to), source = low.createBufferSource(), buffer = low.createBuffer(1, samples.length, from);
+  buffer.copyToChannel(samples, 0);
+  source.buffer = buffer; source.connect(low.destination); source.start();
+  return (await low.startRendering()).getChannelData(0);
+}
 async function transcribe(song, take, channel) {
   if (!prefs.heardBefore && !await ask('Transcribe this track?', { text: 'Songreel listens to the singing and writes the words under it. The first time, it fetches about 80 MB, so use Wi-Fi. After that it works offline, and your singing never leaves your phone. It knows English, and it will get some words wrong.', actions: [['Transcribe', true, 'primary']] })) return;
   player?.audio.pause();
@@ -671,10 +680,7 @@ async function transcribe(song, take, channel) {
   const dialog = status.closest('dialog');
   close = () => dialog.close();
   try {
-    const samples = await samplesOf(channel), sound = soundId(channel), low = new OfflineAudioContext(1, Math.ceil(samples.length / channel.sampleRate * HEARD_RATE), HEARD_RATE), source = low.createBufferSource(), buffer = low.createBuffer(1, samples.length, channel.sampleRate);
-    buffer.copyToChannel(samples, 0);
-    source.buffer = buffer; source.connect(low.destination); source.start();
-    const ready = (await low.startRendering()).getChannelData(0);
+    const sound = soundId(channel), ready = await slowed(await samplesOf(channel), channel.sampleRate, HEARD_RATE);
     if (over) return;
     const list = await new Promise((resolve, reject) => {
       job = new Worker('transcribe-worker.js', { type: 'module' });
@@ -1182,7 +1188,20 @@ function otherNames(heard, flats) {
   }
   return maybe;
 }
-function hearChords(samples, sampleRate, key, bass) {
+// With the trained recognizer, or if that can't be fetched or won't run, the one that is built in.
+async function hearChords(samples, sampleRate, key, bass) {
+  try {
+    const ready = await slowed(samples, sampleRate, CHORD_RATE), worker = new Worker('chord-worker.js', { type: 'module' });
+    try {
+      return await new Promise((resolve, reject) => {
+        worker.onerror = e => reject(new Error(e.message || 'The chord listener could not start'));
+        worker.onmessage = ({ data }) => { if (data.fetching) toast('Getting the chord listener, about 17 MB. This is only the first time…'); else if (data.error) reject(new Error(data.error)); else resolve(data); };
+        worker.postMessage({ samples: ready, bass }, [ready.buffer]);
+      });
+    } finally { worker.terminate(); }
+  } catch (error) { console.warn(error); return { ...await hearPlainly(samples, sampleRate, key, bass), plain: true }; }
+}
+function hearPlainly(samples, sampleRate, key, bass) {
   return new Promise((resolve, reject) => {
     const worker = new Worker('listen-worker.js', { type: 'module' });
     worker.onmessage = ({ data }) => { worker.terminate(); resolve(data); };
@@ -1201,7 +1220,7 @@ function chordsButton(song, take) {
 }
 // A bass says what the root of each chord is, so if there is a track of it, it is listened to as well.
 const bassTrack = (take, channel) => [...tracksOf(take).values()].find(c => c !== channel && /\bbass\b/i.test(channelName(take, c)));
-// Gives back { chords: [{ time, name }], sure, maybe, rooted }, timed from where that sound begins, or null after saying what went wrong.
+// Gives back { chords: [{ time, name }], shaky, maybe, rooted }, timed from where that sound begins, or null after saying what went wrong.
 async function listenChords(song, take, channel) {
   player?.audio.pause();
   const bass = bassTrack(take, channel);
@@ -1209,10 +1228,10 @@ async function listenChords(song, take, channel) {
   let found;
   try { found = await hearChords(await samplesOf(channel), channel.sampleRate, song.key, bass && { samples: await samplesOf(bass), sampleRate: bass.sampleRate, later: (bass.offset || 0) - (channel.offset || 0) }); } catch (error) { console.error(error); toast('That track couldn’t be listened to. Try again.'); return null; }
   document.querySelector('.toast')?.remove();
-  if (!found.chords.length || found.sure < 0.6) { ask('No clear chords there', { text: 'Songreel couldn’t pick chords out of that track. It works best on a guitar or piano with no singing on it.', actions: [] }); return null; }
+  if (!found.chords.length || found.sure < (found.plain ? 0.6 : 0.5)) { ask('No clear chords there', { text: 'Songreel couldn’t pick chords out of that track. It works best on a guitar or piano with no singing on it.', actions: [] }); return null; }
   if (findSong(song.id) !== song || state.song !== song.id || active) return null;
   const chords = spellChords(found.chords, song);
-  return { chords: chords.map(({ time, name }) => ({ time, name })), sure: found.sure, maybe: otherNames(chords, spelling(song)), rooted: !!bass };
+  return { chords: chords.map(({ time, name }) => ({ time, name })), shaky: found.sure < (found.plain ? 0.74 : 0.85), plain: !!found.plain, maybe: otherNames(chords, spelling(song)), rooted: !!bass };
 }
 async function findChords(song, take, channel) {
   const got = await listenChords(song, take, channel);
@@ -1224,7 +1243,7 @@ function withChords(song, take, channel, chords) {
   return placeChords(song.lyrics, rows, timesFor(rows, take.times), chords.map(c => ({ ...c, time: c.time + (channel.offset || 0) })), fullLength(take));
 }
 // Shows the chords above the words before they are used.
-function placeHeard(song, take, channel, { chords, sure, maybe, rooted }) {
+function placeHeard(song, take, channel, { chords, shaky, maybe, rooted }) {
   const had = hasChords(song), bass = rooted, made = withChords(song, take, channel, chords), unsure = name => !bass && !!maybe[name]?.length;
   const use = e => {
     const was = { lyrics: song.lyrics, maybe: song.maybe, rooted: song.rooted };
@@ -1234,7 +1253,7 @@ function placeHeard(song, take, channel, { chords, sure, maybe, rooted }) {
     render();
     undoBar(bass ? 'Chords added. Tap one to change it.' : 'Chords added. Tap an arrow to see what else it could be.', () => { Object.assign(song, was); saveLyrics(song); render(); });
   };
-  sheet('Smart Chords', () => [h('p.soft', {}, `${had ? 'These would take the place of the chords on your timed lines. ' : ''}${sure < 0.74 ? 'Some of these are guesses, so give them a listen.' : 'Play along and check them.'} Once they’re in, tap any chord to change it.`),
+  sheet('Smart Chords', () => [h('p.soft', {}, `${had ? 'These would take the place of the chords on your timed lines. ' : ''}${shaky ? 'Some of these are guesses, so give them a listen.' : 'Play along and check them.'} Once they’re in, tap any chord to change it.`),
     h('p.soft', {}, bass ? 'The roots came from your bass track.' : 'An arrow means the root is a best guess: the same notes can be Am7 or C6. To settle it, add a bass track, name it Bass, and run Smart Chords again.'), lyricSheet(made, { unsure }),
     h('button.primary.another', { onclick: use }, 'Use these chords')], null, 'Not now');
 }

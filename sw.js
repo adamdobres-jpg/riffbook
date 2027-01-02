@@ -1,6 +1,6 @@
 // Opens instantly and works offline. New versions download in the background and appear the next time you open it.
 const CACHE = 'riffbook-shell';
-const FILES = ['./', 'app.js', 'audio.js', 'db.js', 'music.js', 'tape.js', 'logo.js', 'chart.js', 'tuner.js', 'keys.js', 'trade.js', 'backup.js', 'lyrics.js', 'rhymes.js', 'rhymes.txt', 'follow.js', 'transcribe.js', 'transcribe-worker.js', 'chords.js', 'harmony.js', 'edit.js', 'studio.js', 'mp3-worker.js', 'vendor/lamejs.js', 'capture-worklet.js', 'listen-worker.js', 'effects.js', 'effects-worker.js', 'rack.js', 'lineup.js', 'chirp.js', 'master.js', 'finish.js', 'video.js', 'style.css', 'fonts/jost.woff2', 'fonts/yellowtail.woff2', 'fonts/kalam.woff2', 'manifest.webmanifest', 'icon-180.png', 'privacy.html', 'support.html', 'icon-512.png'];
+const FILES = ['./', 'app.js', 'audio.js', 'db.js', 'music.js', 'tape.js', 'logo.js', 'chart.js', 'tuner.js', 'keys.js', 'trade.js', 'backup.js', 'lyrics.js', 'rhymes.js', 'rhymes.txt', 'follow.js', 'transcribe.js', 'ears.js', 'chord-worker.js', 'transcribe-worker.js', 'chords.js', 'harmony.js', 'edit.js', 'studio.js', 'mp3-worker.js', 'vendor/lamejs.js', 'capture-worklet.js', 'listen-worker.js', 'effects.js', 'effects-worker.js', 'rack.js', 'lineup.js', 'chirp.js', 'master.js', 'finish.js', 'video.js', 'style.css', 'fonts/jost.woff2', 'fonts/yellowtail.woff2', 'fonts/kalam.woff2', 'manifest.webmanifest', 'icon-180.png', 'privacy.html', 'support.html', 'icon-512.png'];
 
 // The whole set is fetched together, so old and new files are never mixed.
 const refresh = async () => (await caches.open(CACHE)).addAll(FILES.map(f => new Request(f, { cache: 'no-cache' })));
@@ -12,6 +12,6 @@ addEventListener('install', event => event.waitUntil(refresh().then(() => skipWa
 addEventListener('activate', event => event.waitUntil(clients.claim()));
 addEventListener('fetch', event => {
   if (event.request.method !== 'GET' || !event.request.url.startsWith(registration.scope)) return;
-  event.respondWith(caches.match(event.request, { ignoreSearch: true }).then(hit => hit || (/\/(sounds|vendor\/whisper-\d+)\//.test(event.request.url) ? keepSound(event.request) : fetch(event.request))));
+  event.respondWith(caches.match(event.request, { ignoreSearch: true }).then(hit => hit || (/\/(sounds|vendor\/(whisper|chords)-\d+)\//.test(event.request.url) ? keepSound(event.request) : fetch(event.request))));
   if (event.request.mode === 'navigate') event.waitUntil(new Promise(r => setTimeout(r, 3000)).then(refresh).catch(() => {}));
 });
