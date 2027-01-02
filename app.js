@@ -2454,27 +2454,30 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
   writer = null;
   endTiming();
   const song = findSong(songId), home = ['record', 'keys'].includes(state.tab) ? state.tab : 'mix';
-  // Every other channel plays while one is recorded again. With no others there is the click, if it is on.
+  // Every other channel plays while one is recorded again.
   const alone = again && !layersOf(over).length, kit = over && drumsOf(over), onDrums = !again && onlyDrums(over), first = !over || alone || onDrums;
   // The drummer also joins in on a later track. Drums that are there already are played live again, so that they count you in and don't stop where they end,
   // unless they were muted or changed. Then they play as they are, along with the other tracks.
-  const live = prefs.click && prefs.drummer && (!kit || again !== kit && !kit.muted && asPlayed(kit));
-  let click = live || prefs.click && !prefs.drummer && first && !kit ? { bpm: kit?.beat.bpm || !first && over.clicked && over.bpm || song?.bpm || prefs.bpm, beats: song?.beats || prefs.beats, bars: prefs.bars, keepGoing: prefs.keepGoing || prefs.drummer } : null;
+  let live = prefs.click && prefs.drummer && (!kit || again !== kit && !kit.muted && asPlayed(kit));
+  // Whatever keeps time counts you in, on any track. A click only carries on over tracks that were played to a beat, as it would drift from the others.
+  const steady = first || kit || over.clicked;
+  let click = prefs.click ? { bpm: first && !kit ? clickTempo(song) : drumBpm(song, over, kit), beats: kit ? GROOVES[kit.drums].beats : !first && over.clicked && over.beats || song?.beats || prefs.beats, bars: prefs.bars, keepGoing: prefs.drummer ? live : prefs.keepGoing && !!steady } : null;
   if (click && prefs.drummer) {
     const feel = kit?.drums || feelOf(song), slow = new Promise((_, no) => setTimeout(no, 8000, new Error('The drums took too long')));
     click.beats = GROOVES[feel].beats;
-    try { Object.assign(click, { feel, kit: await Promise.race([loadKit(), slow]) }); } catch (error) { console.error(error); if (!kit) toast(first ? 'The drums couldn’t be fetched, so here’s the click.' : 'The drums couldn’t be fetched, so they sit this one out.'); if (!first || kit) click = null; }
+    try { Object.assign(click, { feel, kit: await Promise.race([loadKit(), slow]) }); }
+    catch (error) { console.error(error); live = false; click.keepGoing = first && !kit; if (!kit) toast(first ? 'The drums couldn’t be fetched, so here’s the click.' : 'The drums couldn’t be fetched, so they only count you in.'); }
   }
   const take = newTake(songId, click ? { bpm: click.bpm, beats: click.beats, clicked: true } : {});
   const number = again && Math.max(...channelTakes(again).map(t => t.number)) + 1;
   const layer = again ? { id: take.id, number, made: Date.now(), offset: 0, duration: 0, sampleRate: 48000, recording: true } : over && { id: take.id, name: findSong(songId)?.names?.[track] || (played ? partName(over, track, played.name) : `Track ${track}`), track, offset: 0, volume: 1, duration: 0, sampleRate: 48000, recording: true };
-  const sitOut = [again, click?.kit && kit].filter(Boolean), others = over ? [over, ...layersOf(over)].filter(c => !sitOut.includes(c)) : [];
+  const sitOut = [again, live && kit].filter(Boolean), others = over ? [over, ...layersOf(over)].filter(c => !sitOut.includes(c)) : [];
   const behind = !others.length ? null : sitOut.length ? await wavOf(over, { without: sitOut }).catch(() => player?.blob) : player?.blob;
   const recording = new Recording(take.id, click, reason => finish(reason), behind, { played, volume: played ? 1 : prefs.backing, natural: prefs.natural, lag: prefs.lag });
   let lock = null, frame = 0, ending = false, sung = null, deaf = false;
 
   const time = h('div.time.nums', {}, '0:00.0'), wave = h('canvas.grow', { style: 'height:56px;width:0' }), warn = h('p.soft.warn', { style: 'text-align:center' }), using = h('p.soft.using'), sign = h('div.sign', { 'aria-hidden': 'true' }, 'Recording');
-  const drumming = click?.kit && !played && h('canvas.grow', { style: 'height:30px;width:0' });
+  const drumming = live && !played && h('canvas.grow', { style: 'height:30px;width:0' });
   const beats = click && h('div.beats', { 'aria-hidden': 'true' }, Array.from({ length: click.beats }, () => h('i')));
   const chips = sectionChips(kind => {
     let at = recording.seconds;
@@ -2504,7 +2507,7 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
   function draw() {
     const counting = (click || behind) && recording.now < recording.downbeat;
     sign.classList.toggle('lit', !!recording.mic && !!recording.downbeat && !counting);
-    time.textContent = counting ? (behind ? 'Get ready' : 'Count-in') : precise(recording.seconds);
+    time.textContent = counting ? (click ? 'Count-in' : 'Get ready') : precise(recording.seconds);
     if (beats && recording.downbeat) {
       const beat = Math.floor((recording.now - recording.downbeat) * click.bpm / 60), on = ((beat % click.beats) + click.beats) % click.beats;
       [...beats.children].forEach((dot, i) => { dot.style.background = i === on ? (i ? 'var(--accent)' : 'var(--record)') : ''; });
@@ -2593,7 +2596,7 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
         again.muted = false;
       }
       const told = sung && !reason && useHeard(song, over, heard);
-      if (click?.kit && (!kit || isOlder(kit) || songLength(over) > kit.duration + 0.01)) await addDrums(over, click, Math.max(songLength(over), kit?.duration || 0)).catch(error => { console.error(error); toast('The drums couldn’t be kept as a track.'); });
+      if (live && (!kit || isOlder(kit) || songLength(over) > kit.duration + 0.01)) await addDrums(over, click, Math.max(songLength(over), kit?.duration || 0)).catch(error => { console.error(error); toast('The drums couldn’t be kept as a track.'); });
       const marks = take.marks.filter(m => m.time < layer.duration);
       const settled = settleDrums(over);
       if (settled) { over.clicked = true; if (marks.length) over.marks = marks; }
@@ -2604,14 +2607,14 @@ async function record(songId, over, again, track = over && !again ? freeTrack(tr
       player?.load();
       showTab(home);
       if (reason || told) toast(reason || told);
-      else if (click?.kit && !kit && !first && !over.clicked) toast('The drums can drift from a first track that wasn’t played to a beat. You can mute them in Mix.');
+      else if (live && !kit && !first && !over.clicked) toast('The drums can drift from a first track that wasn’t played to a beat. You can mute them in Mix.');
       else if (again && home !== 'mix') toast(`Recorded as take ${number}. The others are kept.`);
       return;
     }
     Object.assign(take, { duration: recording.seconds, peaks: resample(recording.peaks, Math.min(400, recording.peaks.length)), recording: false });
     take.marks = take.marks.filter(m => m.time < take.duration);
     const told = sung && !reason && useHeard(song, take, heard);
-    if (click?.kit) await addDrums(take, click, fullLength(take)).catch(error => { console.error(error); toast('The drums couldn’t be kept as a track.'); });
+    if (live) await addDrums(take, click, fullLength(take)).catch(error => { console.error(error); toast('The drums couldn’t be kept as a track.'); });
     await saveTake(take);
     await raise(take, take).catch(console.error);
     state.takes.push(take);
