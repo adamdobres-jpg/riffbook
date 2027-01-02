@@ -749,3 +749,49 @@ progress { width: 100%; height: 8px; margin: 12px 0; accent-color: var(--accent)
 .fadeout small { display: block; font-size: 12px; font-weight: 400; color: #c9bfa9; white-space: nowrap; } .fadeout small button { min-height: 24px; margin: -3px 0; font-size: 13px; font-weight: 600; color: #ffc56a; background: none; }
 .secs { display: flex; gap: 3px; padding: 3px; border-radius: 7px; background: #120d0a; box-shadow: inset 0 1px 4px #000; } .secs button { min-width: 36px; min-height: 38px; padding: 0 5px; border-radius: 5px; font-size: 14px; font-weight: 600; color: #c9bfa9; background: none; } .secs .on { color: #2a1a06; background: linear-gradient(#ffcf7d, #f2a43c); }
 .fadeout > span { white-space: nowrap; } @media (max-width: 360px) { .fadeout { gap: 6px; padding-left: 10px; } .secs { gap: 0; } .secs button { min-width: 30px; padding: 0 2px; } }
+
+/* The lock on the faders */
+.channel .lock { gap: 3px; font-size: 12.5px; } .lock .icon svg { width: 15px; height: 15px; margin: 0; stroke-width: 2.4; }
+.lock.lit { color: #2b1705; border-image-source: url(art/flip-solo.webp); border-image-slice: 30 fill; box-shadow: 0 0 0 1px #0b0b0b, 0 0 13px #ffb62eb0; }
+.held .slot-fader .cap { filter: drop-shadow(0 5px 3px #000c) brightness(.62) saturate(.7); touch-action: pan-x pan-y; cursor: default; }
+.lock.nudged { animation: nudged .35s; } @keyframes nudged { 25% { transform: translateX(-4px); } 50% { transform: translateX(4px); } 75% { transform: translateX(-3px); } }
+.send .letter, .send.fades { display: none; }
+
+/* A phone held sideways */
+@media (orientation: landscape) and (max-height: 500px) {
+  .machine.face, .machine.base { width: 100%; max-width: 420px; margin-inline: auto; }
+  /* While recording, it is smaller, so that the time, the sound and From the top are all on the screen. */
+  .recorder .machine { max-width: 300px; } .recorder .machine .key { height: 48px; font-size: 12px; } .recorder .sign { margin-top: 4px; } .recorder .live canvas { height: 44px !important; }
+  .recorder:not(.keyed) { overflow-y: auto; } .recorder:not(.keyed) .fromtop { position: fixed; z-index: 5; top: calc(env(safe-area-inset-top) + 5px); right: max(16px, calc(50vw - 304px)); width: auto; min-height: 42px; margin: 0; padding: 0 8px; gap: 6px; } .recorder:not(.keyed) .fromtop b { font-size: 16px; } .recorder:not(.keyed) .fromtop .icon svg { width: 22px; height: 22px; }
+  .tomixer { left: auto; right: calc(env(safe-area-inset-right) + 16px); min-height: 44px; padding: 0 12px; font-size: 16px; }
+  /* The mixer fills the screen, edge to edge, and everything on it is in reach at once. The title and the transport share one row. */
+  #app.mixdesk { --tabs: calc(max(4px, env(safe-area-inset-bottom) - 6px) + 38px); max-width: none; height: 100dvh; padding: 0 0 var(--tabs); display: grid; grid-template: auto minmax(0, 1fr) / auto auto minmax(0, 1fr) auto; overflow: hidden; }
+  .mixdesk > .top { display: contents; }
+  .mixdesk .topshare { position: static; margin-left: calc(env(safe-area-inset-left) + 6px); align-self: center; }
+  .mixdesk .named { padding: 0; max-width: 24vw; } .mixdesk .renamer { display: none; } .mixdesk .songname { font-size: 18px; min-height: 44px; }
+  .mixdesk .slim { position: static; margin: 0; padding: 5px 4px 7px 12px; border: 0; background: none; } .mixdesk .slim .key { width: 46px; height: 40px; min-height: 0; } .mixdesk .slim canvas { height: 24px; } .mixdesk .slim .row { margin-top: 2px; }
+  .mixdesk .undo { position: static; order: 1; align-self: center; margin-right: calc(env(safe-area-inset-right) + 4px); }
+  .mixdesk .panel { order: 2; grid-column: 1 / -1; min-height: 0; padding: 0; } .mixdesk .panel > div { height: 100%; position: relative; }
+  .mixdesk .fadeout { display: none; } .mixdesk .mixing { position: absolute; left: 50%; top: 4px; translate: -50%; margin: 0; padding: 0 12px; border-radius: 10px; background: #120d0ae0; pointer-events: none; } .mixdesk .mixing:empty { display: none; }
+  .mixdesk .tabbar { padding: 1px 6px max(3px, env(safe-area-inset-bottom) - 6px); } .mixdesk .tabbar button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; } .mixdesk .tabbar .icon svg { width: 19px; height: 19px; margin: 0; }
+  /* The wooden cheeks are as wide as the phone's rounded ends, so that no channel is under the camera. */
+  .mixdesk .console { --left: max(8px, env(safe-area-inset-left)); --right: max(8px, env(safe-area-inset-right)); margin: 0; height: 100%; border-width: 1px 0; border-radius: 0; box-shadow: none; padding: 0 var(--right) 0 var(--left); background: url(art/wood.webp) left top / var(--left) 200% no-repeat, url(art/wood.webp) right top / var(--right) 200% no-repeat, url(art/plate-black.webp) center / cover; }
+  /* A channel: its pan and take, then a tall fader with the switches beside it, then its name. */
+  .mixdesk .lanes .channel { flex: 1 0 76px; max-width: 150px; display: grid; grid-template: 38px repeat(3, minmax(0, 1fr)) minmax(0, 2fr) 28px / minmax(0, 1fr) 28px; gap: 3px 4px; padding: 4px 5px; }
+  .mixdesk .lanes .dial { grid-area: 1 / 2; flex-direction: column; gap: 0; } .mixdesk .lanes .knob { width: 28px; height: 28px; padding: 2px; } .mixdesk .lanes .knob::before { inset: 2px; } .mixdesk .lanes .knob i { background-size: 2.5px 10px; } .mixdesk .lanes .knob::after { content: ""; position: absolute; inset: -4px -3px -2px -5px; }
+  .mixdesk .lanes .reading, .mixdesk .lanes .reading.on { width: 34px; min-height: 0; height: 10px; font-size: 9.5px; line-height: 10px; text-align: center; }
+  .mixdesk .lanes .pick { grid-area: 1 / 1; min-height: 0; height: 32px; align-self: center; font-size: 11.5px; } .mixdesk .lanes .pick i { display: none; }
+  .mixdesk .lanes .throw { grid-area: 2 / 1 / 6; min-height: 0; margin: 2px 0 15px; gap: 4px; } .mixdesk .slot-fader { width: 30px; --cap: 40px; } .mixdesk .cap { inset-inline: 2px; } .mixdesk .level { width: 8px; }
+  .mixdesk .lanes .decibels { grid-area: 5 / 1; align-self: end; padding: 0; font-size: 11px; }
+  .mixdesk .lanes .send { grid-column: 2; min-height: 0; height: auto; font-size: 14px; border-width: 4px; } .mixdesk .lanes .send i, .mixdesk .lanes .send .short { display: none; } .mixdesk .lanes .send .letter { display: block; }
+  .mixdesk .lanes .send.lit { color: #2b1705; border-image-source: url(art/flip-solo.webp); border-image-slice: 30 fill; box-shadow: 0 0 0 1px #0b0b0b, 0 0 10px #ffb62e90; }
+  .mixdesk .flips { grid-area: 5 / 2; flex-direction: column; gap: 3px; min-height: 0; } .mixdesk .flip { width: 100%; min-height: 0; border-width: 4px; line-height: 1; }
+  .mixdesk .lanes .tapename { grid-area: 6 / 1 / auto / -1; min-height: 0; height: 28px; font-size: 13px; border-width: 4px; }
+  /* The master: its buttons stand beside its fader too. */
+  .mixdesk .master { width: 112px; display: grid; grid-template: repeat(4, minmax(0, 1fr)) 28px / minmax(0, 1fr) 56px; gap: 4px; padding: 5px; }
+  .mixdesk .master .send { display: flex; grid-column: 2; min-height: 0; border-width: 4px; font-size: 12px; gap: 3px; } .mixdesk .master .send i { display: none; } .mixdesk .master .lit:not(.lock) { color: #ffb65c; }
+  .mixdesk .master .lock { flex-direction: column; gap: 0; }
+  .mixdesk .master .throw { grid-area: 1 / 1 / 5; min-height: 0; margin: 2px 0 15px; gap: 3px; } .mixdesk .master .decibels { grid-area: 4 / 1; align-self: end; padding: 0; font-size: 11px; }
+  .mixdesk .master .plate { grid-area: 5 / 1 / auto / -1; min-height: 0; border-width: 4px; }
+}
+@media (prefers-reduced-motion: reduce) { .lock.nudged { animation: none; } }
