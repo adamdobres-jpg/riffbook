@@ -261,9 +261,18 @@ input.fader[type=range]::-moz-range-thumb { width: 24px; height: 38px; border-ra
 .dial + * { border-left: 1px solid #0003; }
 .reading { font-size: 12.5px; font-weight: 600; line-height: 1.1; }
 .metronome { flex: none; display: flex; align-items: center; gap: 3px; min-height: 40px; margin-right: auto; }
-.metronome .reading { width: auto; }
-.metronome .reading { display: flex; align-items: center; justify-content: center; gap: 3px; }
-.metronome .reading i { font: 9px sans-serif; opacity: .7; }
+.slider { flex: none; width: 42px; height: 25px; padding: 2px; border-radius: 13px; background: #0000003d; box-shadow: inset 0 1px 3px #0008, 0 1px 0 #fff5; transition: background .2s; }
+.slider i { display: block; width: 21px; height: 21px; border-radius: 50%; background: radial-gradient(circle at 35% 28%, #fff, #dcd6c8 60%, #aaa294); box-shadow: 0 1px 3px #0009; transition: translate .2s ease-out; }
+.metronome[aria-checked=true] .slider { background: #d2521c; } .metronome[aria-checked=true] .slider i { translate: 17px; }
+.drawer { display: grid; grid-template-rows: 0fr; background: var(--metal); transition: grid-template-rows .22s ease-out; } .drawer.open { grid-template-rows: 1fr; }
+.ways { display: flex; min-height: 0; overflow: hidden; gap: 8px; padding-inline: 10px; }
+.ways button { flex: 1; min-height: 44px; margin: 2px 0 9px; padding: 5px 4px; border-radius: 9px; font-size: 13px; font-weight: 600; line-height: 1.2; color: var(--capink); background: #0000001a; }
+:root[data-finish=silver] .ways button { color: #23282a; }
+.ways button[aria-pressed=true], :root[data-finish] .ways button[aria-pressed=true] { background: #2b211b; color: #ffe2b8; }
+.beats { display: flex; justify-content: center; gap: 9px; margin-bottom: 4px; } .beats span { display: flex; gap: 4px; }
+.beats i { width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1px currentColor; opacity: .55; } .beats .lit { background: #ff6a35; box-shadow: none; opacity: 1; }
+:root[data-finish=black] .ways button { background: #ffffff12; } :root[data-finish=black] .ways button[aria-pressed=true] { background: #6b3a1e; }
+@media (prefers-reduced-motion: reduce) { .slider, .slider i, .drawer { transition: none; } }
 .tempo { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 2px 10px 6px; color: var(--capink); background: linear-gradient(var(--shine), var(--metal)); border-top: 1px solid #0003; }
 .tempo button { color: var(--capink); touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .tempo .bpm { min-width: 74px; font-size: 17px; font-weight: 600; white-space: nowrap; }

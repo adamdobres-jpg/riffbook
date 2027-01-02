@@ -27,7 +27,7 @@ const SECTIONS = {
 };
 const app = document.getElementById('app');
 const state = { songs: [], takes: [], listening: new Set(), song: null, take: null, tab: 'record', editing: false, search: '' };
-const prefs = { click: false, bpm: 100, beats: 4, bars: 1, keepGoing: false, a4: 440, finish: 'cream', backing: 1.6, natural: true, plus: false, keyWidth: 'medium', ...JSON.parse(localStorage.getItem('prefs') || '{}') };
+const prefs = { click: false, bpm: 100, beats: 4, bars: 1, keepGoing: true, a4: 440, finish: 'cream', backing: 1.6, natural: true, plus: false, keyWidth: 'medium', ...JSON.parse(localStorage.getItem('prefs') || '{}') };
 // The tuner once had buttons for other pitches. Anyone left on one starts again from 440.
 if (!prefs.standardPitch) { prefs.a4 = 440; prefs.standardPitch = true; }
 if (!KEY_SIZES[prefs.keyWidth]) prefs.keyWidth = 'medium';
@@ -781,11 +781,9 @@ function tempoSheet(song) {
   sheet('Tempo', draw => {
     const set = change => { Object.assign(song, change); saveSong(song); draw(); };
     return [tempoControls(clickTempo(song), bpm => set({ bpm })), stepper('Beats per bar', song.beats || prefs.beats, 2, 12, 1, beats => set({ beats })),
-      stepper('Count-in', prefs.bars, 1, 2, 1, bars => { prefs.bars = bars; savePrefs(); draw(); }, v => v === 1 ? '1 bar' : '2 bars')];
+      prefs.click && stepper('Count-in', prefs.bars, 1, 2, 1, bars => { prefs.bars = bars; savePrefs(); draw(); }, v => v === 1 ? '1 bar' : '2 bars')];
   }, () => { if (findSong(song.id)) render(); });
 }
-const CLICKS = [['off', 'Off', 'No click'], ['all', 'On', 'Clicks all the way through. Wear headphones.'], ['in', 'Count-in only', 'Counts you in, then goes quiet.']];
-const clickKind = () => !prefs.click ? 'off' : prefs.keepGoing ? 'all' : 'in';
 // A small menu that drops down from a button. Picking something, or tapping anywhere else, shuts it.
 function dropDown(button, options, now, pick) {
   const menu = h('div', { role: 'menu' }, options.map(([id, label, about]) => h('button', { role: 'menuitemradio', 'aria-checked': String(id === now), onclick: () => { dialog.close(); pick(id); } },
@@ -806,18 +804,22 @@ function dropFrom(button, menu, onClose) {
   addEventListener('scroll', shut, { passive: true });
   return dialog;
 }
-// A little metronome that swings in time while the click is on. Tapping it drops down a menu: off, on, or only to count you in.
-// The strip beneath it sets the tempo, whether it is on or not.
+// A little metronome with a sliding switch. It swings in time while the click is on, and a drawer slides out beneath: click all the way, or only to count you in.
+// The strip beside it sets the tempo, whether it is on or not.
 function clickSwitch(song) {
-  const name = h('span'), metronome = h('button.metronome', { 'aria-haspopup': 'menu', onclick: () => dropDown(metronome, CLICKS, clickKind(), pick) }, metronomeArt(), h('span.reading', {}, name, h('i', {}, '▾')));
+  const metronome = h('button.metronome', { role: 'switch', 'aria-label': 'Metronome', onclick: () => pick(!prefs.click, prefs.keepGoing) }, metronomeArt(), h('span.slider', { 'aria-hidden': 'true' }, h('i')));
+  // Each choice is drawn as its beats: one bar to count you in, then a bar that clicks or stays dark.
+  const way = (all, label) => h('button', { onclick: () => pick(true, all) }, h('span.beats', { 'aria-hidden': 'true' }, [1, 2].map(bar => h('span', {}, [1, 2, 3, 4].map(() => h(bar === 1 || all ? 'i.lit' : 'i'))))), label);
+  const ways = [way(true, 'All the way'), way(false, 'Count-in only')], drawer = h('div.drawer', {}, h('div.ways', { role: 'group', 'aria-label': 'When it clicks' }, ways));
   const tempo = h('button.bpm.nums', { onclick: () => tempoSheet(song) }), tap = h('button.tap', { onpointerdown: e => tapTempo(e, set), onclick: e => { if (!e.detail) tapTempo(e, set); } }, 'Tap');
   let saving;
   const show = () => {
     metronome.classList.toggle('swinging', prefs.click);
-    name.textContent = { off: 'Click', all: 'Click on', in: 'Count-in' }[clickKind()];
-    metronome.setAttribute('aria-label', `Click: ${CLICKS.find(([kind]) => kind === clickKind())[1]}`);
+    metronome.setAttribute('aria-checked', String(prefs.click));
+    drawer.classList.toggle('open', prefs.click);
+    drawer.inert = !prefs.click;
+    ways.forEach((button, i) => button.setAttribute('aria-pressed', String(prefs.keepGoing === !i)));
     metronome.style.setProperty('--beat', `${60 / clickTempo(song)}s`);
-    name.parentElement.classList.toggle('on', prefs.click);
     tempo.textContent = `${clickTempo(song)} BPM`;
     tempo.setAttribute('aria-label', `${clickTempo(song)} BPM. Tempo and beats`);
   };
@@ -835,16 +837,16 @@ function clickSwitch(song) {
       onpointerdown: e => { e.target.setPointerCapture(e.pointerId); go(); wait = setTimeout(() => { run = setInterval(go, 70); }, 400); }, onpointerup: stop, onpointercancel: stop }, sign);
   };
   const strip = h('div.tempo', { role: 'group', 'aria-label': 'Click and tempo' }, metronome, nudge(-1, 'Slower', '−'), tempo, nudge(1, 'Faster', '+'), tap);
-  function pick(kind) {
-    prefs.click = kind !== 'off';
-    if (prefs.click) prefs.keepGoing = kind === 'all';
+  function pick(on, all) {
+    if (on && all && !(prefs.click && prefs.keepGoing)) toast('Clicks all the way through. Wear headphones.');
+    Object.assign(prefs, { click: on, keepGoing: all });
     savePrefs();
     show();
     document.querySelector('.lamp')?.remove();
     if (prefs.click) document.querySelector('.machine.face').append(clickLamp());
   }
   show();
-  return strip;
+  return [strip, drawer];
 }
 // A small dial. Drag it to turn it, or tap its left or right side for one step. Its name gives way to the setting once it is turned, and tapping that puts it back.
 // turn(value) runs as it moves, and settle(value) once it has stopped.
