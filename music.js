@@ -256,6 +256,14 @@ export function toInt16(floats) {
 
 // Adds layers to a take. Each track is { samples, sampleRate, offset (seconds), volume }, with samples up to 32767.
 // seconds: where to stop, if a track runs on past it. The last moment is faded, so that it does not click.
+// A fade-out at the end of a song: how much is left of the sound, with so many seconds to go. It falls away evenly to the ear.
+export const fadeAt = (left, seconds) => left >= seconds ? 1 : Math.max(0, left / seconds) ** 2;
+// The same on the last part of a finished sound. Gives back the two parts, and leaves the sound itself as it was.
+export function fadeOut(sound, sides, rate, seconds) {
+  const frames = sound.length / sides, from = Math.max(0, frames - Math.round(seconds * rate)) * sides, tail = sound.slice(from);
+  for (let i = 0; i < tail.length; i++) tail[i] = Math.round(tail[i] * fadeAt((tail.length / sides - 1 - Math.floor(i / sides)) / rate, seconds));
+  return [sound.subarray(0, from), tail];
+}
 export const mix = (tracks, sampleRate, seconds) => toInt16(blend(tracks, sampleRate, seconds));
 // The same in stereo. Each track may have a pan, from -100 (left) to 100 (right). In the middle it is as loud on each side
 // as it would be in mono, and it keeps the same power as it moves across.

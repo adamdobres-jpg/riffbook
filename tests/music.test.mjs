@@ -610,3 +610,36 @@ test('the gain reduction meter reads the same while a dial moves as it does on t
   assert(worst < 0.3, `live reads ${worst} dB more`);
   assert(Math.abs(Math.max(...seen.values()) - Math.max(...cuts.slice(CUTS * 1.3, CUTS * 3.4))) < 0.6);
 });
+
+test('the tape machine sounds as strong in the mixer as on the finished song, and swapping the sounds while it plays does not click', async () => {
+  const { LiveMix } = await import('../live-worklet.js'), { FLAT, graphic } = await import('../effects.js'), { finish } = await import('../master.js'), rate = 44100, n = rate * 5;
+  const one = Int16Array.from({ length: n }, (_, i) => 7000 * Math.sin(i * 0.02) + 2500 * Math.sin(i * 0.19)), L = new Float32Array(128), R = new Float32Array(128), power = (x, scale = 1) => Math.sqrt(x.reduce((s, v) => s + (v * scale) ** 2, 0) / x.length);
+  const sounds = () => ({ rest: { samples: new Int16Array(0), sides: 1, rate }, channel: null, parts: [{ samples: one, rate, offset: 0 }] }), state = { levels: [[1, 1]], fx: { eq: [], comp: null, reverb: null }, whole: graphic(FLAT).bands, lift: 1 };
+  for (const kind of ['cassette', 'reel', 'record', 'radio']) {
+    const tape = { on: true, kind, amount: 60 }, done = finish(one, rate, { tape }).sound, live = new LiveMix(rate);
+    live.take({ ...sounds(), ...state, tape }); live.take({ at: 2, time: 0 });
+    for (let now = 0; !live.catchUp(now, L, R); now += 128 / rate);
+    const heard = [];
+    for (let b = 0; b < 400; b++) { live.fill(L, R); if (b > 100) heard.push(...L); }
+    const off = 20 * Math.log10(power(heard) / power([...done.subarray(rate * 3, rate * 4)], 1 / 32768));
+    assert(Math.abs(off) < 0.7, `${kind} is ${off} dB out`);
+  }
+  const live = new LiveMix(rate); live.take({ ...sounds(), ...state, tape: null }); live.take({ at: 1, time: 0 });
+  for (let now = 0; !live.catchUp(now, L, R); now += 128 / rate);
+  let last = null, jump = 0;
+  for (let b = 0; b < 200; b++) { if (b === 100) live.take({ ...sounds(), ...state, tape: null }); live.fill(L, R); for (const v of L) { if (last !== null && b > 20) jump = Math.max(jump, Math.abs(v - last)); last = v; } }
+  assert(jump < (7000 * 0.02 + 2500 * 0.19) / 32768 * 1.05, String(jump));
+});
+
+test('the fade-out falls away at the end of the song, and is heard the same in the mixer', async () => {
+  const { LiveMix } = await import('../live-worklet.js'), { fadeOut } = await import('../music.js'), { FLAT, graphic } = await import('../effects.js'), rate = 44100, n = rate * 4;
+  const one = Int16Array.from({ length: n }, (_, i) => 8000 * Math.sin(i * 0.05)), copy = one.slice(), parts = fadeOut(one, 1, rate, 2), want = [...parts[0], ...parts[1]];
+  assert.deepEqual(one, copy); assert.equal(want.length, n); assert.equal(parts[0].length, n - 2 * rate); assert.equal(want.at(-1), 0);
+  const top = at => Math.max(...want.slice(at * rate, at * rate + 2000)); assert(Math.abs(top(3) - 2000) < 100); assert(top(1.9) > 7900);
+  const wide = fadeOut(Int16Array.from({ length: 2000 }, () => 1000), 2, 1000, 5); assert.equal(wide[0].length, 0); assert.equal(wide[1][10], wide[1][11]); assert.equal(wide[1].at(-1), 0);
+  const live = new LiveMix(rate), L = new Float32Array(128), R = new Float32Array(128);
+  live.take({ rest: { samples: new Int16Array(0), sides: 1, rate }, channel: null, parts: [{ samples: one, rate, offset: 0 }], levels: [[1, 1]], fx: { eq: [], comp: null, reverb: null }, whole: graphic(FLAT).bands, lift: 1, out: { end: 4, seconds: 2 } });
+  live.take({ at: 1.5, time: 0 });
+  for (let now = 0; !live.catchUp(now, L, R); now += 128 / rate);
+  for (let b = 0; b < 820; b++) { const from = Math.round(live.at * rate); live.fill(L, R); if (b > 20) for (let i = 0; i < 128; i++) assert(Math.abs(L[i] * 32768 - (want[from + i] || 0)) < 40, `${b} ${L[i] * 32768} ${want[from + i]}`); }
+});

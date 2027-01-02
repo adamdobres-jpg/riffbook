@@ -221,16 +221,17 @@ export function graphicEQ({ h, fit, prefs, save, hear, turning = () => {} }, tak
     });
     const set = g => { g = Math.round(Math.min(MOST, Math.max(-MOST, g)) * 2) / 2; if (Math.abs(g) < 0.75 && drag) g = 0; if (g !== gains[i]) { gains[i] = g; show(); turning({ on: true, gains }); } };
     const settle = () => { clearTimeout(wait); wait = setTimeout(() => put(true), 60); };
-    rail.addEventListener('pointerdown', e => { rail.setPointerCapture(e.pointerId); drag = { y: e.clientY, from: gains[i], moved: false }; });
-    rail.addEventListener('pointermove', e => { if (!drag) return; const by = drag.y - e.clientY; if (Math.abs(by) > 3) drag.moved = true; if (drag.moved) set(drag.from + by / (rail.clientHeight - cap.offsetHeight) * 2 * MOST); });
+    // Held by its cap, like the faders, so that the page can be scrolled from beside it.
+    cap.addEventListener('pointerdown', e => { cap.setPointerCapture(e.pointerId); drag = { y: e.clientY, from: gains[i], moved: false }; });
+    cap.addEventListener('pointermove', e => { if (!drag) return; const by = drag.y - e.clientY; if (!drag.moved && Math.abs(by) > 4) { drag.moved = true; drag.shy = by; } if (drag.moved) set(drag.from + (by - drag.shy) / (rail.clientHeight - cap.offsetHeight) * 2 * MOST); });
     const drop = e => {
       if (!drag) return;
       const { moved } = drag;
       drag = null;
       if (moved) settle(); else if (e.timeStamp - tapped < 350) { set(0); settle(); } else tapped = e.timeStamp;
     };
-    rail.addEventListener('pointerup', drop);
-    rail.addEventListener('pointercancel', drop);
+    cap.addEventListener('pointerup', drop);
+    cap.addEventListener('pointercancel', drop);
     rail.addEventListener('keydown', e => { const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (by) { e.preventDefault(); set(gains[i] + by * 0.5); settle(); } });
     return h('div.octave10', {}, text, rail, h('small', { 'aria-hidden': 'true' }, named(f)));
   };
@@ -257,16 +258,23 @@ export function fader(label, gain, change, turn) {
   const set = to => { place = Math.min(1, Math.max(0, to)); if (Math.abs(place - placeOf(1)) < 0.012) place = placeOf(1); show(); turn?.(gainAt(place)); };
   const settle = () => { clearTimeout(wait); wait = setTimeout(() => change(+gainAt(place).toFixed(4)), 60); };
   // It moves by as much as the finger does, so touching it never makes it jump. Two taps put it back to 0 dB.
-  el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); drag = { y: e.clientY, from: place, moved: false }; });
-  el.addEventListener('pointermove', e => { if (!drag) return; const by = drag.y - e.clientY; if (Math.abs(by) > 3) drag.moved = true; if (drag.moved) set(drag.from + by / (el.clientHeight - cap.offsetHeight)); });
+  // Only its cap can be taken hold of. A finger on the slot beside it is on its way somewhere else.
+  cap.addEventListener('pointerdown', e => { cap.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, from: place, moved: false }; });
+  cap.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const by = drag.y - e.clientY, across = Math.abs(e.clientX - drag.x);
+    if (!drag.moved && across > 7 && across > Math.abs(by)) { drag = null; return; }
+    if (!drag.moved && Math.abs(by) > 4) { drag.moved = true; drag.shy = by; }
+    if (drag.moved) set(drag.from + (by - drag.shy) / (el.clientHeight - cap.offsetHeight));
+  });
   const drop = e => {
     if (!drag) return;
     if (drag.moved) settle();
     else if (e.timeStamp - tapped < 350) { set(placeOf(1)); settle(); } else tapped = e.timeStamp;
     drag = null;
   };
-  el.addEventListener('pointerup', drop);
-  el.addEventListener('pointercancel', drop);
+  cap.addEventListener('pointerup', drop);
+  cap.addEventListener('pointercancel', drop);
   el.addEventListener('keydown', e => { const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (by) { e.preventDefault(); set(place + by * 0.02); settle(); } });
   show();
   return { el, text };
