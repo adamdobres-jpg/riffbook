@@ -1,5 +1,6 @@
 import { toInt16 } from './music.js';
 import { putAudio } from './db.js';
+import { Drummer } from './drums.js';
 
 // The phone's call processing squashes music, so all of it is turned off unless someone asks for it.
 const mic = natural => ({ audio: { echoCancellation: !natural, noiseSuppression: !natural, autoGainControl: !natural, channelCount: 1 } });
@@ -108,7 +109,7 @@ function clickAt(context, time, accent, out) {
 
 export class Recording {
   // lag: how much later sound comes back than the phone reports, in seconds, if it has been measured.
-  // audioId: where the sound is stored. click: { bpm, beats, bars, keepGoing } or null. backing: a WAV blob to play along to.
+  // audioId: where the sound is stored. click: { bpm, beats, bars, keepGoing } or null, with the feel and the kit if a drummer plays in place of the click. backing: a WAV blob to play along to.
   // played: an instrument on the screen to record, { context, out }, in place of the microphone.
   constructor(audioId, click, onEnd, backing, { volume = 1, natural = true, lag = USUAL_LAG, played = null } = {}) {
     Object.assign(this, { played, audioId, click, onEnd, backing, volume, natural, lag, frames: 0, peaks: [], level: 0, writes: [], pending: [], pendingFrames: 0, piece: 0, peak: 0, peakFrames: 0 });
@@ -130,8 +131,12 @@ export class Recording {
     if (this.click) {
       const first = context.currentTime + 0.3, beat = 60 / this.click.bpm, count = this.click.beats * this.click.bars;
       this.downbeat = first + count * beat;
-      for (let i = 0; i < count; i++) clickAt(context, first + i * beat, i % this.click.beats === 0, heard);
-      if (this.click.keepGoing) {
+      const drummer = this.click.kit && new Drummer(context, heard, this.click.kit);
+      for (let i = 0; i < count; i++) drummer ? drummer.count(first + i * beat, i % this.click.beats === 0) : clickAt(context, first + i * beat, i % this.click.beats === 0, heard);
+      if (drummer) {
+        const carryOn = () => drummer.play(this.click.feel, this.downbeat, beat, context.currentTime + 0.8);
+        this.clicker = setInterval(carryOn, 100);
+      } else if (this.click.keepGoing) {
         let next = 0;
         this.clicker = setInterval(() => {
           while (this.downbeat + next * beat < context.currentTime + 0.5) clickAt(context, this.downbeat + next * beat, next++ % this.click.beats === 0, heard);

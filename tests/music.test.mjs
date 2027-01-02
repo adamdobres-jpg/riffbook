@@ -410,6 +410,22 @@ test('rhymes, near rhymes, and words nobody listed', async () => {
   assert.deepEqual([song.length, 20, song.indexOf('light') + 5, 2, 0].map(at => wordAt(song, at)), ['light', 'in', 'light', '', '']);
 });
 
+test('the drummer keeps time', async () => {
+  const { Drummer, GROOVES, barOf, soundFor } = await import('../drums.js'), { KIT } = await import('../grooves.js');
+  for (const [feel, g] of Object.entries(GROOVES)) {
+    for (let bar = 0; bar < 9; bar++) for (const hit of barOf(feel, bar)) {
+      const { spot, level } = soundFor(hit);
+      assert(hit.beat > -0.5 && hit.beat < g.beats && spot[1] > 0 && level > 0 && level <= 1, `${feel} ${JSON.stringify(hit)}`);
+      assert(KIT[hit.piece].flat().includes(spot));
+    }
+    // However often it is asked to carry on, every hit comes once and in the same place.
+    const played = steps => { const out = [], drummer = new Drummer(null, null, null); drummer.hit = (hit, time) => out.push(`${hit.piece} ${time.toFixed(4)}`); for (const until of steps) drummer.play(feel, 1, 0.5, until); return out; };
+    const end = 1 + 0.5 * g.beats * 17, once = played([end]), often = played([...Array.from({ length: Math.ceil(end * 10) }, (_, i) => i / 10).filter(t => t < end), end]);
+    assert.deepEqual(often, once);
+    assert.equal(once.length, Array.from({ length: 17 }, (_, bar) => barOf(feel, bar).length).reduce((a, b) => a + b) + barOf(feel, 17).filter(h => h.beat < 0).length);
+  }
+});
+
 test('the chord recognizer is fed and understood', async () => {
   const e = await import('../ears.js'), { readFile } = await import('node:fs/promises');
   const file = await readFile(new URL('../vendor/chords-1/cqt-plan.bin', import.meta.url)), plan = e.readPlan(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
