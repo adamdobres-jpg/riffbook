@@ -631,7 +631,7 @@ const songFacts = song => song && h('button.accent.facts', { onclick: () => song
 // The main button is on the sound wave, and the rest are on the machine.
 function recordPanel(song, take) {
   if (!take) return [];
-  return [transcriber(song, take), !prefs.noteRead && installNote(() => { prefs.noteRead = true; savePrefs(); render(); })].filter(Boolean);
+  return [!prefs.noteRead && installNote(() => { prefs.noteRead = true; savePrefs(); render(); })].filter(Boolean);
 }
 
 // ---- Words written down from a sung track, and chords from a played one ----
@@ -642,14 +642,15 @@ const wordsOn = channel => channel?.words?.sound === soundId(channel) && channel
 const spelled = song => `${song.capo || 0} ${spelling(song)}`;
 const chordsOn = (song, channel) => channel?.heard?.sound === soundId(channel) && channel.heard.as === spelled(song) && channel.heard.list.length ? channel.heard.list : null;
 const SUNG = /\b(vocals?|voice|vox|sing(ing|er)?|harmon(y|ies)|choir|lead)\b/i, STRUMMED = /\b(guitar|piano|organ|keys|keyboard|strings?|synth|ukulele|uke|banjo|mandolin)\b/i, NEITHER = /\b(bass|drums?|beat|click)\b/i;
-// Under the tracks, for whichever one is picked. Its name says whether somebody sings or plays on it, and without one it could be either.
+// Right under the track that is picked. Its name says whether somebody sings or plays on it, and without one it could be either.
 let showTranscriber = () => {};
 function transcriber(song, take) {
-  const button = h('button.option'), chords = h('button.option');
+  const button = h('button.option'), chords = h('button.option'), tools = h('div.chips.followtools.attached', {}, button, chords);
   showTranscriber = () => {
     const channel = tracksOf(take).get(state.track), name = channel && channelName(take, channel);
     button.hidden = !channel || NEITHER.test(name) || (STRUMMED.test(name) && !SUNG.test(name));
     chords.hidden = !channel || NEITHER.test(name) || SUNG.test(name);
+    tools.hidden = button.hidden && chords.hidden;
     if (!channel) return;
     chords.textContent = chordsOn(song, channel) ? 'See the chords' : 'Smart Chords';
     chords.onclick = () => chordsOn(song, channel) ? wordSheet(song, take, channel, true) : hearTrack(song, take, channel);
@@ -657,7 +658,21 @@ function transcriber(song, take) {
     button.onclick = () => wordsOn(channel) ? wordSheet(song, take, channel) : transcribe(song, take, channel);
   };
   showTranscriber();
-  return h('div.chips.followtools', {}, button, chords);
+  return tools;
+}
+// The same from the Lyric Room, where no track is picked: it asks which one, unless only one fits.
+function trackTools(song, take) {
+  const on = take && tracksOf(take);
+  on?.delete(0);
+  if (!on?.size) return null;
+  const all = [...on], from = (button, fits, about, act) => {
+    const named = all.filter(([, c]) => fits.test(channelName(take, c))), only = named.length === 1 ? named[0] : all.length === 1 ? all[0] : null;
+    if (only) return act(only[1]);
+    dropDown(button, all.map(([n, c], i) => [n, channelName(take, c), i ? '' : about]), null, n => act(on.get(n)));
+  };
+  const words = h('button.option', { onclick: () => from(words, SUNG, 'Pick the track with the singing', c => wordsOn(c) ? wordSheet(song, take, c) : transcribe(song, take, c)) }, 'Transcribe vocals');
+  const chords = h('button.option', { onclick: () => from(chords, STRUMMED, 'Pick the guitar or piano', c => chordsOn(song, c) ? wordSheet(song, take, c, true) : hearTrack(song, take, c)) }, 'Smart Chords');
+  return h('div.card.pad.fromtracks', {}, h('b', {}, 'Use what you recorded'), h('p.soft', {}, 'Songreel listens to your singing and writes the words, which light up as the song plays. Then it finds the chords.'), h('div.chips.followtools', {}, words, chords));
 }
 async function hearTrack(song, take, channel) {
   const sound = soundId(channel), got = await listenChords(song, take, channel);
@@ -1575,7 +1590,7 @@ function writingRoom() {
   sheet('The Lyric Room', () => [h('p', {}, 'Where a recording becomes a song, with the chords above the words.'),
     h('div.sample', { 'aria-hidden': 'true' }, lyricSheet('[G]Midnight on the [Am7]radio', { unsure: name => name === 'Am7' })),
     h('ol.steps', {},
-      step('Get your words down', 'Record your voice on a track of its own, then tap Transcribe vocals under the tracks. Or type them in.'),
+      step('Get your words down', 'Record your voice on a track of its own, then tap Transcribe vocals, right here or under the track. Or type them in.'),
       step('Watch them light up', 'Transcribed words already know when they were sung. For words you typed, tap Light up the words, then tap as each line starts.'),
       step('Tap Smart Chords', 'It listens to your guitar or piano and puts the chords above your words. Create lead sheet then gives you a page to share.'),
       step('Tap any chord to change it', 'Hear it, swap it or pick from every kind. An arrow ▾ means it’s a best guess, so see what else it could be.')),
@@ -1589,7 +1604,7 @@ function lyricsPanel(song, take) {
   if (tapping && tapping.take !== take) endTiming();
   const flip = h('button.accent', { onclick: () => { if (state.editing) saveLyrics(song); state.editing = !state.editing; render(); } }, state.editing ? 'Done' : 'Edit');
   if (!state.editing) return [!tapping && h('div.row.roomhead', {}, h('b.grow.serif', {}, 'The Lyric Room'), h('button.accent', { onclick: writingRoom }, 'How it works')), h('div.row.loose', {}, songFacts(song), nameButton(song)), song.lyrics.trim() ? [h('div.row.head', {}, h('h2.grow', {}, 'Lyrics'), !tapping && flip), followTools(song, take), followSheet(song, take), tapping ? tapBar() : [h('br'), lyricMic(song)]]
-    : [lyricMic(song), h('div.empty', {}, h('p', {}, 'Or type your words, and drop chords in as you go.'), h('br'), h('button.primary', { onclick: () => { state.editing = true; render(); document.querySelector('textarea.lyrics').focus(); } }, 'Start writing'))]].filter(Boolean);
+    : [trackTools(song, take), lyricMic(song), h('div.empty', {}, h('p', {}, 'Or type your words, and drop chords in as you go.'), h('br'), h('button.primary', { onclick: () => { state.editing = true; render(); document.querySelector('textarea.lyrics').focus(); } }, 'Start writing'))]].filter(Boolean);
   let timer;
   const box = h('textarea.lyrics', { value: song.lyrics, placeholder: '[Verse]\n[Am]Words with [F]chords in brackets', 'aria-label': 'Lyrics', autocapitalize: 'sentences',
     oninput: () => { song.lyrics = box.value; clearTimeout(timer); timer = setTimeout(() => saveLyrics(song), 300); }, onblur: () => saveLyrics(song) });
@@ -2038,7 +2053,8 @@ function trackLanes(take, total, scrub, drop) {
   const song = findSong(state.song), on = tracksOf(take), size = machineSize(song, on), rows = [];
   if (!(state.track <= size)) state.track = 1;
   const head = h('i.playhead'), loop = h('i.looped', { hidden: true }), over = h('div.over', { 'aria-hidden': 'true' }, loop, head);
-  const pick = n => { state.track = n; for (const row of rows) row.mark(); showTranscriber(); };
+  const tools = song && take && transcriber(song, take), attach = () => { if (tools) rows[state.track - 1]?.after(tools); };
+  const pick = n => { state.track = n; for (const row of rows) row.mark(); showTranscriber(); attach(); };
   // Draws a channel's sound along its tape, and lets a finger move the playhead there. Gives back what paints it.
   const laid = (canvas, channel, ink, touched) => {
     const timeAt = e => { const box = canvas.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)) * total; };
@@ -2087,6 +2103,7 @@ function trackLanes(take, total, scrub, drop) {
   }
   rows.push(drumLane(song, take, on.get(0), laid));
   const el = h('div.lanes24', {}, rows, take && over);
+  attach();
   new ResizeObserver(() => rows.forEach(r => r.paint?.())).observe(el);
   const sizes = h('button.option.sizes', { 'aria-haspopup': 'menu', 'aria-label': `${size} tracks. Change`, onclick: () => dropDown(sizes, [[4, '4 tracks', 'Like the first home studios'], [8, '8 tracks', 'Room for a small band'], [16, '16 tracks', 'Drums, doubles and harmonies'], [24, '24 tracks', 'The full-size studio machine']], size, n => {
     prefs.tracks = n; savePrefs();

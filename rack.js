@@ -31,7 +31,7 @@ export function rack({ h, fit, dial, cut, prefs = {}, save: keep = () => {}, hea
   const suits = (kind, name) => Object.entries(PRESETS[kind][name]).every(([k, v]) => JSON.stringify(fx(kind)[k]) === JSON.stringify(v));
   function panel(kind) {
     const on = fx(kind).on;
-    return h('div.unit', { role: 'group', 'aria-label': KINDS[kind][1] },
+    return h(`div.unit.gear.${kind}`, { role: 'group', 'aria-label': KINDS[kind][1] },
       h('div.row', {}, h('b.grow', {}, KINDS[kind][1]), kind === 'eq' && h('button.rta', { 'aria-pressed': String(!!prefs.rta), 'aria-label': 'RTA. Shows the frequencies as it plays', onclick: e => { prefs.rta = !prefs.rta; keep(); e.currentTarget.setAttribute('aria-pressed', String(prefs.rta)); el.querySelector('.curve').redraw(); } }, 'RTA'), h('button.power', { 'aria-pressed': String(on), 'aria-label': `${KINDS[kind][1]} on`, onclick: () => { put(kind, { on: !fx(kind).on }); light(kind); turning(track.fx); changed(); } }, on ? 'On' : 'Off')),
       h('div.presets', {}, Object.keys(PRESETS[kind]).map(name => h(`button${on && suits(kind, name) ? '.on' : ''}`, { onclick: () => { settle(kind, structuredClone(PRESETS[kind][name])); draw(); } }, name))),
       kind === 'eq' ? equalizer() : [kind === 'comp' && cut && reduction(), h('div.knobs', {}, (kind === 'comp' ? COMP : REVERB).map(([label, name, min, max, step, format]) => knob(label, fx(kind)[name], { min, max, step, home: START[kind][name], format, turn: v => turn(kind, { [name]: v }), settle: v => settle(kind, { [name]: v }) }))),
@@ -84,6 +84,7 @@ export function rack({ h, fit, dial, cut, prefs = {}, save: keep = () => {}, hea
     }
     function controls() {
       const b = live[band], home = BANDS[band];
+      dials.style.setProperty('--c', COLORS[band]);
       picks.replaceChildren(...BANDS.map(({ name }, i) => h('button', { style: `--c:${COLORS[i]}`, 'aria-pressed': String(i === band), onclick: () => choose(i) }, name)));
       dials.replaceChildren(
         knob('Frequency', b.pitch, { min: LOWEST, max: HIGHEST, step: 1 / 12, home: home.pitch, format: named, turn: v => { b.pitch = v; moved(); }, settle: save }),
