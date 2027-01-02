@@ -34,9 +34,22 @@ function filter(type, { pitch, gain, q }, rate) {
   return [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0];
 }
 const filters = (eq, rate) => eq.bands.map((band, i) => band.gain && filter(band.type || BANDS[i].type, band, rate)).filter(Boolean);
-// The graphic equalizer on the whole mix: one slider to an octave, each just wide enough to meet the next. gains: in decibels, lowest first.
+// The graphic equalizer on the whole mix: one slider to an octave, or the studio's three to an octave, each just wide enough to meet the next.
+// gains: in decibels, lowest first. How many there are says which it is.
 export const OCTAVES = [31.5, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000], FLAT = OCTAVES.map(() => 0);
-export const graphic = gains => ({ bands: OCTAVES.map((f, i) => ({ type: 'peak', pitch: Math.log2(f), gain: gains[i] || 0, q: 1.4 })) });
+export const THIRDS = [20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000];
+export const centers = gains => gains.length === THIRDS.length ? THIRDS : OCTAVES;
+export const graphic = gains => ({ bands: centers(gains).map((f, i) => ({ type: 'peak', pitch: Math.log2(f), gain: gains[i] || 0, q: gains.length === THIRDS.length ? 4.3 : 1.4 })) });
+// The same sound on the other set of sliders, or as near as it gets. Neighbors add to each other, so it is closed in on.
+export function regraph(gains, count) {
+  if (gains.length === count) return [...gains];
+  // On the ten, each stands for the three thirds around it, so one narrow cut doesn't become a wide one.
+  const to = count === THIRDS.length ? THIRDS : OCTAVES, at = all => { const r = response(graphic(all), to === THIRDS ? to : to.flatMap(f => [f * 2 ** (-1 / 3), f, f * 2 ** (1 / 3)])); return to === THIRDS ? r : to.map((_, i) => (r[3 * i] + r[3 * i + 1] + r[3 * i + 2]) / 3); };
+  const want = at(gains), made = want.map(() => 0), most = v => Math.max(-12, Math.min(12, v));
+  if (gains.every(g => !g)) return made;
+  for (let n = 0; n < 40; n++) at(made).forEach((has, i) => { made[i] = most(made[i] + (want[i] - has) * 0.5); });
+  return made.map(g => Math.round(g * 2) / 2 || 0);
+}
 export const GRAPHICS = { Flat: FLAT, Warm: [1, 2, 2.5, 2, 0.5, 0, -0.5, -1.5, -2, -2.5], Bright: [0, 0, -0.5, -1, -0.5, 0, 1, 2.5, 3.5, 4], 'Clear voice': [-4, -2, -1, -2, -0.5, 1, 2.5, 3, 1.5, 0.5], 'Less boom': [-3, -3.5, -4, -2.5, -0.5, 0, 0, 0, 0, 0], 'Big smile': [3, 4, 2.5, 0, -2, -2.5, -1, 1.5, 3.5, 4] };
 // How much louder or quieter, in decibels, the equalizer makes each frequency.
 export function response(eq, frequencies, rate = 48000) {

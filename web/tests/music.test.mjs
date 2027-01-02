@@ -513,3 +513,23 @@ test('the graphic equalizer does what its sliders say', async () => {
   assert(Math.max(...finish(loud, rate, { graphic: { on: true, gains: FLAT.with(5, 12) } }).sound) < 32767);
   assert(!finishing({ graphic: { on: true, gains: FLAT } }) && !finishing({ graphic: { on: false, gains: FLAT.with(1, 3) } }) && finishing({ graphic: { on: true, gains: FLAT.with(1, 3) } }) && !polished({ graphic: { on: true, gains: FLAT.with(1, 3) } }));
 });
+
+test('thirty-one bands sound like the ten they came from, and the RTA sees where a note is', async () => {
+  const { FLAT, GRAPHICS, OCTAVES, THIRDS, graphic, regraph, response } = await import('../effects.js'), { analyzer } = await import('../rack.js');
+  assert.equal(THIRDS.length, 31);
+  for (const all of Object.values(GRAPHICS)) {
+    const many = regraph(all, 31), want = response(graphic(all), THIRDS), got = response(graphic(many), THIRDS);
+    want.forEach((w, i) => assert(Math.abs(w - got[i]) < 0.8, `${THIRDS[i]} ${w} ${got[i]}`));
+    response(graphic(regraph(many, 10)), OCTAVES).forEach((g, i) => assert(Math.abs(g - response(graphic(all), [OCTAVES[i]])[0]) < 1));
+  }
+  assert.deepEqual(regraph(FLAT, 31), THIRDS.map(() => 0));
+  const notch = regraph(THIRDS.map((_, i) => i === 20 ? -12 : 0), 10);
+  assert(notch[6] < -2 && notch[6] > -9, String(notch));
+  const look = analyzer();
+  for (const rate of [44100, 48000]) for (const i of [3, 7, 13, 17, 23, 28]) {
+    const f = THIRDS[i], seen = look(Int16Array.from({ length: rate }, (_, n) => 16000 * Math.sin(2 * Math.PI * f * n / rate)), rate, 0.5);
+    assert.equal(seen.indexOf(Math.max(...seen)), i, `${f} at ${rate}`);
+    assert(seen[i] > 0.8 && seen[i] < 1 && seen.every((v, n) => Math.abs(n - i) < 4 || v < 0.45), `${f} ${seen.map(v => v.toFixed(2))}`);
+  }
+  assert(look(new Int16Array(44100), 44100, 0.5).every(v => v === 0));
+});

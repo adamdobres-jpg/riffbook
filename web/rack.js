@@ -1,5 +1,6 @@
 // The effects under a channel of the mixer: three lit buttons, each opening its controls just below.
-import { BANDS, FLAT, GRAPHICS, HIGHEST, LOWEST, OCTAVES, PRESETS, START, graphic, hertz, response } from './effects.js';
+import { BANDS, FLAT, GRAPHICS, HIGHEST, LOWEST, PRESETS, START, THIRDS, centers, graphic, hertz, regraph, response } from './effects.js';
+import { makeFFT } from './music.js';
 
 const KINDS = { eq: ['EQ', 'Equalizer'], comp: ['Comp', 'Compressor'], reverb: ['Reverb', 'Reverb'] };
 const COLORS = ['#ff8a5c', '#ffc94f', '#7fd6a8', '#8fbcff'], RANGE = 15;
@@ -99,29 +100,81 @@ export function rack({ h, fit, dial }, track, state, changed, more) {
   return el;
 }
 
-// The graphic equalizer on the whole mix. Ten sliders stand under the curve they make together. Two taps on one put it back to the middle.
+// How strong each third of an octave is at a moment, from 0 to 1 over 60 dB.
+export function analyzer() {
+  const size = 8192, fft = makeFFT(size), piece = new Float32Array(size);
+  return (samples, rate, at) => {
+    const from = Math.round(at * rate - size / 2);
+    for (let i = 0; i < size; i++) piece[i] = (samples[from + i] || 0) / 32768;
+    const mags = fft(piece, 0), wide = rate / size;
+    return THIRDS.map(f => {
+      const low = f * 2 ** (-1 / 6) / wide, high = Math.min(mags.length - 1, f * 2 ** (1 / 6) / wide);
+      let sum = 0;
+      for (let i = Math.max(1, Math.ceil(low)); i <= high; i++) sum += mags[i] ** 2;
+      // Down low a band can be narrower than one step of the sums.
+      if (high - low < 1.5) sum = Math.max(sum, mags[Math.round(f / wide)] ** 2);
+      return Math.max(0, Math.min(1, 1 + 10 * Math.log10(sum / (size / 4) ** 2 / 1.5 + 1e-12) / 60));
+    });
+  };
+}
+// The graphic equalizer on the whole mix. The sliders stand under the curve they make together. Two taps on one put it back to the middle.
+// prefs.bands: how many sliders. prefs.rta: whether to show what is playing behind the curve. hear() gives { samples, rate, at }, or null while nothing plays.
 const MOST = 12;
-export function graphicEQ({ h, fit }, take, changed) {
-  const get = () => take.finish?.graphic || { on: false, gains: FLAT }, gains = [...get().gains];
-  const power = h('button.power', { 'aria-label': 'Graphic EQ on', onclick: () => put(!get().on) }), canvas = h('canvas.curve.short', { 'aria-hidden': 'true' }), sliders = [];
-  const presets = h('div.presets', { role: 'group', 'aria-label': 'Starting points' }, Object.entries(GRAPHICS).map(([name, all]) => h('button', { onclick: () => { gains.splice(0, gains.length, ...all); put(true); } }, name)));
+export function graphicEQ({ h, fit, prefs, save, hear }, take, changed) {
+  const get = () => take.finish?.graphic || { on: false, gains: prefs.bands === 31 ? THIRDS.map(() => 0) : FLAT }, gains = [...get().gains], levels = THIRDS.map(() => 0), tops = THIRDS.map(() => 0);
+  let starts, analyze = null, looking = false;
+  const power = h('button.power', { 'aria-label': 'Graphic EQ on', onclick: () => put(!get().on) }), canvas = h('canvas.curve.short', { 'aria-hidden': 'true' }), sliders = [], octaves = h('div.octaves');
+  const presets = h('div.presets', { role: 'group', 'aria-label': 'Starting points' }, Object.keys(GRAPHICS).map((name, i) => h('button', { onclick: () => { gains.splice(0, gains.length, ...starts[i]); put(true); } }, name)));
+  const sizes = [10, 31].map(n => h('button', { onclick: () => { if (gains.length === n) return; prefs.bands = n; save(); gains.splice(0, gains.length, ...regraph(gains, n)); build(); if (take.finish?.graphic) put(get().on); } }, `${n} bands`));
+  const rta = h('button', { 'aria-label': 'RTA. Shows the frequencies as it plays', onclick: () => { prefs.rta = !prefs.rta; save(); show(); look(); } }, 'RTA');
   const put = on => { take.finish = { ...take.finish, graphic: { on, gains: [...gains] } }; show(); changed(); };
-  const named = f => f < 1000 ? String(Math.floor(f)) : `${f / 1000}k`;
+  const named = f => f < 1000 ? String(Math.floor(f)) : `${+(f / 1000).toFixed(1)}k`;
   function curve() {
     if (!canvas.isConnected) return;
     const [c, w, hgt] = fit(canvas), y = gain => hgt / 2 - gain / (MOST + 4) * hgt / 2;
+    const list = centers(gains), step = list.length === 10 ? 1 : 1 / 3, span = list.length * step, xOf = f => (Math.log2(f / list[0]) + step / 2) / span * w;
+    if (prefs.rta) {
+      const wide = w / span / 3;
+      THIRDS.forEach((f, i) => {
+        const x = xOf(f) - wide / 2 + 0.75, tall = levels[i] * (hgt - 14);
+        c.fillStyle = '#4fb3a5'; c.globalAlpha = 0.75; c.fillRect(x, hgt - 14 - tall, wide - 1.5, tall);
+        c.globalAlpha = 1; if (tops[i] > 0.01) { c.fillStyle = '#a5efe2'; c.fillRect(x, hgt - 15 - tops[i] * (hgt - 14), wide - 1.5, 1.5); }
+      });
+      c.font = '600 10px Jost, sans-serif'; c.textAlign = 'center'; c.fillStyle = '#ffffff90';
+      for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) c.fillText(f < 1000 ? f : `${f / 1000}k`, xOf(f), hgt - 3);
+    }
     for (const g of [-MOST, 0, MOST]) { c.fillStyle = g ? '#ffffff14' : '#ffffff45'; c.fillRect(0, y(g), w, 1); }
     // Each slider stands right under its own place on the curve.
-    const made = response(graphic(gains), Array.from({ length: Math.ceil(w / 2) + 1 }, (_, i) => OCTAVES[0] * 2 ** (i * 2 / w * OCTAVES.length - 0.5)));
+    const made = response(graphic(gains), Array.from({ length: Math.ceil(w / 2) + 1 }, (_, i) => list[0] * 2 ** (i * 2 / w * span - step / 2)));
     c.beginPath();
     made.forEach((g, i) => c.lineTo(i * 2, y(g)));
     c.strokeStyle = get().on ? '#ffb65c' : '#8d7f6a'; c.lineWidth = 2.5; c.lineJoin = 'round'; c.stroke();
-    c.lineTo(w, y(0)); c.lineTo(0, y(0)); c.fillStyle = get().on ? '#ffb65c2e' : '#ffffff10'; c.fill();
+    c.lineTo(w, y(0)); c.lineTo(0, y(0)); if (!prefs.rta) { c.fillStyle = get().on ? '#ffb65c2e' : '#ffffff10'; c.fill(); }
+  }
+  // Real time: what is being heard at this moment, as a bar for each third of an octave. They rise at once and fall slowly, and a line stays at the top for a while.
+  function look() {
+    if (looking || !prefs.rta) return;
+    looking = true;
+    const frame = () => {
+      if (!canvas.isConnected || !prefs.rta) { looking = false; levels.fill(0); tops.fill(0); return; }
+      const heard = hear(), now = heard && (analyze ||= analyzer())(heard.samples, heard.rate, heard.at);
+      if (now || tops.some(v => v > 0.001)) { levels.forEach((was, i) => { const v = Math.max(now ? now[i] : 0, was - 0.022); levels[i] = v < 0.001 ? 0 : v; tops[i] = Math.max(v, tops[i] - 0.005, 0); }); curve(); }
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+  function build() {
+    starts = Object.values(GRAPHICS).map(all => regraph(all, gains.length));
+    sliders.length = 0;
+    octaves.classList.toggle('many', gains.length === 31);
+    octaves.replaceChildren(...centers(gains).map(slider));
   }
   function show() {
     const { on } = get();
     power.textContent = on ? 'On' : 'Off'; power.setAttribute('aria-pressed', String(on));
-    [...presets.children].forEach((b, i) => b.classList.toggle('on', on && Object.values(GRAPHICS)[i].every((g, n) => g === gains[n])));
+    [...presets.children].forEach((b, i) => b.classList.toggle('on', on && starts[i].every((g, n) => g === gains[n])));
+    sizes.forEach((b, i) => { const mine = gains.length === [10, 31][i]; b.classList.toggle('on', mine); b.setAttribute('aria-pressed', String(mine)); });
+    rta.classList.toggle('on', !!prefs.rta); rta.setAttribute('aria-pressed', String(!!prefs.rta)); canvas.classList.toggle('tall', !!prefs.rta);
     for (const s of sliders) s();
     curve();
   }
@@ -149,10 +202,12 @@ export function graphicEQ({ h, fit }, take, changed) {
     rail.addEventListener('keydown', e => { const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (by) { e.preventDefault(); set(gains[i] + by * 0.5); settle(); } });
     return h('div.octave10', {}, text, rail, h('small', { 'aria-hidden': 'true' }, named(f)));
   };
-  const el = h('div.unit', { role: 'group', 'aria-label': 'Graphic EQ' }, h('div.row', {}, h('b.grow', {}, 'Whole song'), power), presets, canvas, h('div.octaves', {}, OCTAVES.map(slider)),
-    h('p.soft', {}, 'Slide up for more, down for less. Two taps put a slider back. Lows are on the left and highs on the right.'));
+  const el = h('div.unit', { role: 'group', 'aria-label': 'Graphic EQ' }, h('div.row', {}, h('div.presets.grow.views', {}, sizes, rta), power), canvas, octaves, presets,
+    h('p.soft', {}, 'Slide up for more, down for less. Two taps put a slider back. Lows are on the left and highs on the right. RTA shows what you’re hearing while it plays, with the EQ on it. With 31 bands, swipe sideways between the sliders for the rest.'));
   new ResizeObserver(curve).observe(canvas);
+  build();
   show();
+  look();
   return el;
 }
 

@@ -631,6 +631,8 @@ progress { width: 100%; height: 8px; margin: 12px 0; accent-color: var(--accent)
 .rail { position: relative; width: 100%; height: 190px; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; background: linear-gradient(#ffffff38, #ffffff38) center / 70% 1px no-repeat; }
 .rail::before { content: ""; position: absolute; inset: 6px auto 6px calc(50% - 2.5px); width: 5px; border-radius: 3px; background: #0b0807; box-shadow: inset 0 1px 3px #000, 0 1px 0 #fff2; }
 .rail .cap { position: absolute; left: 50%; bottom: calc(var(--at) * (100% - 32px)); width: 22px; height: 32px; margin-left: -11px; border-radius: 4px; background: linear-gradient(#f5f6f6, #b9bdbf 44%, #3c3f41 47% 53%, #a9adaf 56%, #75797b); box-shadow: 0 3px 5px #000a; }
+.curve.short.tall { display: block; height: 130px; } .presets.views { margin: 0; padding: 0; } .presets.views button { padding: 0 11px; white-space: nowrap; } .unit .octaves + .presets { margin-bottom: 4px; }
+.octaves.many { overflow-x: auto; overscroll-behavior-x: contain; margin-inline: -12px; padding: 0 12px 6px; } .octaves.many .octave10 { flex: 1 0 29px; } .octaves.many .rail { touch-action: pan-x; }
 .rail:focus-visible { outline: 2px solid #ffc56a; border-radius: 6px; }
 @media (max-height: 700px) { .rail { height: 150px; } .curve.short { height: 64px; } }
-@media (max-height: 600px) { .rail { height: 128px; } .curve.short { display: none; } }
+@media (max-height: 600px) { .rail { height: 128px; } .curve.short { display: none; } .curve.short.tall { height: 84px; } }

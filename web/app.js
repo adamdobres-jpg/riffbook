@@ -2219,7 +2219,14 @@ function masterPage(take) {
 function graphicPage(take) {
   const status = h('b.grow.finishtitle.mixing', { role: 'status' }, 'Graphic EQ');
   player.busy = on => { clearTimeout(player.slow); if (on) player.slow = setTimeout(() => { status.textContent = 'Working on it…'; }, 250); else status.textContent = 'Graphic EQ'; };
-  return h('div.desk', {}, h('div.track', {}, h('div.row', {}, status), graphicEQ({ h, fit }, take, () => mixChanged(take))), toMixer());
+  // The sound itself, for the RTA. It is only opened up while it is wanted, as a long song is a lot to hold.
+  let blob = null, samples = null;
+  const hear = () => {
+    if (!player?.blob || player.audio.paused) return null;
+    if (blob !== player.blob) { const mine = blob = player.blob; mine.slice(44).arrayBuffer().then(b => { if (blob === mine) samples = toMono(new Int16Array(b), mine.sides || 1); }).catch(console.error); }
+    return samples && { samples, rate: take.sampleRate, at: player.time };
+  };
+  return h('div.desk', {}, h('div.track', {}, h('div.row', {}, status), graphicEQ({ h, fit, prefs, save: savePrefs, hear }, take, () => mixChanged(take))), toMixer());
 }
 // One channel to itself, for its effects, its name and its timing.
 function channelPage(take, channel) {
