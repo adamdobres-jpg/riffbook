@@ -549,8 +549,8 @@ dialog input[aria-label='Your name'] { margin: 4px 0 10px; } .arrived + .soft { 
 @media (max-width: 350px) { .kinds button, .keys .extra { padding: 0 5px; font-size: 14px; } }
 :root { --tabs: calc(env(safe-area-inset-bottom) + 53px); --keys: max(210px, calc(100dvh - var(--tabs) - var(--top) - 104px)); }
 .keybar { display: flex; flex-direction: column; gap: 6px; flex: none; } .keys .octave { padding: 0 4px; } .keytools .extra { margin-left: auto; } .keytools button { white-space: nowrap; } @media (max-width: 400px) { .keytools button { padding: 0 5px; } } .pitch { white-space: nowrap; }
-body:has(.recorder) .pitch { pointer-events: none; opacity: .5; }
-.tube { flex: none; width: 40px; margin: -4px 0 -4px auto; border: 0; } .tube[hidden] { display: none; } .tube + .extra { margin-left: 0; } .keytools .tube .reading { min-height: 14px; padding: 0; font-size: 11.5px; color: #ead7b4; } .keytools .tube .reading.on { color: #ffb65c; }
+body:has(.recorder) .tune, body:has(.recorder) .pitch { pointer-events: none; opacity: .5; }
+.tube { flex: none; width: 40px; margin: -4px 0 -4px auto; border: 0; } .tube[hidden] { display: none; } .tube + .extra { margin-left: 0; } .keys .tune { margin-left: 2px; } .keys[data-kind=bass] .tune .reading { color: #17171b; } .keytools .tube .reading { min-height: 14px; padding: 0; font-size: 11.5px; color: #ead7b4; } .keytools .tube .reading.on { color: #ffb65c; }
 .tube .knob { width: 36px; height: 36px; padding: 4px; color: #ead7b4; } .tube .knob::before { background: url(art/pan.webp) center / 100% no-repeat; filter: drop-shadow(0 3px 2px #000b); } .tube .knob i { width: 28px; height: 28px; border: 0; box-shadow: none; background: linear-gradient(#e2530f, #e2530f) 50% 0 / 3px 12px no-repeat; } .tube .knob::after { content: ""; position: absolute; inset: -5px -6px; }
 @media (max-width: 350px) { .keytools button { padding: 0 3px !important; font-size: 13.5px; } .keys .octave { min-width: 36px; } .keys .row { gap: 5px; } }
 @media (orientation: landscape) and (max-height: 500px) { :root { --keys: calc(100dvh - var(--top) - 70px); } .keys { bottom: 0; max-width: none; padding-bottom: calc(env(safe-area-inset-bottom) + 8px); padding-inline: calc(env(safe-area-inset-left) + 8px) calc(env(safe-area-inset-right) + 8px); } .keybar { flex-direction: row; gap: 14px; } .keytools { flex: 1; } .keytop { flex: none; } .keytop .kinds { flex: none; } .keys .upper { display: none; } }
@@ -699,3 +699,15 @@ progress { width: 100%; height: 8px; margin: 12px 0; accent-color: var(--accent)
 .sparks button:active { transform: translateY(2px); filter: brightness(1.15); }
 .sparks small { font-size: 13px; font-weight: 400; color: #d8c7a8; }
 .sparks .picture { height: 60px; margin-bottom: 6px; display: grid; place-items: center; } .sparks img { display: block; max-height: 60px; max-width: 74px; filter: drop-shadow(0 4px 5px #000a); }
+
+/* The organ's drawbars, hanging from the top */
+.fallboard[hidden], .drawbars[hidden] { display: none; }
+.drawbars { flex: none; display: flex; height: 68px; border-radius: 7px; background: linear-gradient(#000c, #0000 9px), url(art/plate-black.webp) center / cover; box-shadow: 0 0 0 1px #000, 0 1px 0 1px #ffffff24; }
+.rails { flex: 1; display: flex; touch-action: none; cursor: grab; } .drawbar { --cap: 20px; position: relative; flex: 1; }
+.drawbar i { position: absolute; top: 0; left: calc(50% - 6px); width: 12px; height: calc((100% - var(--cap)) * var(--out) + 3px); background: repeating-linear-gradient(#0000 0 5px, #0006 5px 6px), linear-gradient(90deg, #6d6f70, #f2f2f0 35%, #b5b7b8 65%, #5c5e60); box-shadow: 2px 1px 3px #000a; }
+.drawbar b { position: absolute; left: 3px; right: 3px; max-width: 34px; margin: auto; height: var(--cap); top: calc((100% - var(--cap)) * var(--out)); display: grid; place-items: center; border-radius: 4px 4px 7px 7px; font-size: 11px; font-weight: 700; line-height: 1; box-shadow: inset 0 2px 1px #ffffff73, inset 0 -4px 4px #0005, 0 4px 5px #000b, 0 0 0 1px #0009; }
+.drawbar.brown b { color: #fbe6c4; background: linear-gradient(#9a5228, #6a3012 55%, #4b1f0a); } .drawbar.white b { color: #2b2017; background: linear-gradient(#fffdf4, #efe3c8 55%, #cbbb97); } .drawbar.black b { color: #f0e8d8; background: linear-gradient(#4a4848, #1b1a1a 55%, #0c0b0b); }
+.drawbar:focus-visible { outline: 2px solid #ffc56a; border-radius: 6px; }
+.usualbars { flex: none; width: 34px; font: 20px sans-serif; color: #ffc56a; } .usualbars:disabled { opacity: .25; }
+@media (max-height: 740px) { .drawbars { height: 58px; } .drawbar { --cap: 18px; } }
+@media (orientation: landscape) and (max-height: 500px) { .drawbars { display: none; } }

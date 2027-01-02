@@ -2,7 +2,7 @@ import * as db from './db.js';
 import { logo } from './logo.js';
 import { Recording, isWanted, micName, micProblem, micsSeen, openMic, openPlayer, useMic } from './audio.js';
 import { FINISHES, goldRecord, drumArt, key, machine, metronomeArt, shareArt, wave } from './tape.js';
-import { Instrument, KEY_SIZES, SOUNDS, keybed, strike } from './keys.js';
+import { Instrument, KEY_SIZES, SOUNDS, keybed, strike, PULLED, drawbars } from './keys.js';
 import { ENDING, isSession, news, pack, unpack } from './trade.js';
 import { A4_RANGE, IN_TUNE, SIGNS, TUNINGS, Tuner, tunerFace } from './tuner.js';
 import { chartPDF, chartText, facts } from './chart.js';
@@ -32,7 +32,7 @@ const SECTIONS = {
 };
 const app = document.getElementById('app');
 const state = { songs: [], takes: [], listening: new Set(), song: null, take: null, tab: 'record', editing: false, search: '' };
-const prefs = { click: false, drummer: false, tube: 0, bpm: 100, beats: 4, bars: 1, keepGoing: true, a4: 440, finish: 'cream', backing: 1.6, natural: true, plus: false, keyWidth: 'medium', ...JSON.parse(localStorage.getItem('prefs') || '{}') };
+const prefs = { click: false, drummer: false, tube: 0, tune: 0, bpm: 100, beats: 4, bars: 1, keepGoing: true, a4: 440, finish: 'cream', backing: 1.6, natural: true, plus: false, keyWidth: 'medium', ...JSON.parse(localStorage.getItem('prefs') || '{}') };
 // Pro is a gift to everyone while Songreel is being finished. It is switched on once, so turning it off in Settings still holds.
 if (!prefs.gift) { prefs.gift = prefs.plus = true; localStorage.setItem('prefs', JSON.stringify(prefs)); }
 // The tuner once had buttons for other pitches. Anyone left on one starts again from 440.
@@ -2557,7 +2557,14 @@ function openKeys() {
     state.track = n;
   };
   fresh();
-  const pitch = h('button.pitch', { 'aria-haspopup': 'menu', onclick: () => dropDown(pitch, [...new Set([415, 432, 435, 440, 442, 444, prefs.a4])].sort((a, b) => a - b).map(v => [v, `A = ${v} Hz`, { 415: 'Baroque, a half step low', 432: 'A little lower and warmer', 435: 'Old French pitch', 440: 'The usual', 442: 'Many orchestras', 444: 'A little brighter' }[v] || 'What the tuner is set to']), prefs.a4, v => { prefs.a4 = v; savePrefs(); draw(); }) });
+  // For a guitar that is flat or sharp: up to a half step either way from what the tuner goes by, in hundredths of one.
+  const retune = () => { instrument.a4 = prefs.a4 * 2 ** (prefs.tune / 1200); };
+  const tune = dial('Tune', prefs.tune, { min: -100, max: 100, step: 1, home: 0, format: v => v ? `${v < 0 ? '−' : '+'}${Math.abs(v)}¢` : 'In tune', turn: v => { prefs.tune = v; retune(); }, settle: savePrefs });
+  tune.classList.add('tube', 'tune');
+  // A list that came from somewhere else could be the wrong length.
+  const bars = Array.isArray(prefs.drawbars) && prefs.drawbars.length === PULLED.length ? [...prefs.drawbars] : [...PULLED];
+  bars.forEach((v, i) => instrument.setBar(i, v));
+  const drawn = drawbars({ h, bars, moved: (i, v) => instrument.setBar(i, v), settled: () => { prefs.drawbars = [...bars]; savePrefs(); } });
   const extra = h('button.extra'), down = h('button.octave', { 'aria-label': 'Octave down' }, '◀'), up = h('button.octave', { 'aria-label': 'Octave up' }, '▶'), where = h('button.onto', { 'aria-haspopup': 'menu', onclick: () => {
     const take = findTake(state.take), on = tracksOf(take), size = machineSize(findSong(state.song), on);
     dropDown(where, Array.from({ length: size }, (_, i) => [i + 1, `Track ${i + 1}`, on.has(i + 1) ? `${channelName(take, on.get(i + 1))}. Adds a take` : findSong(state.song)?.names?.[i + 1] || 'Empty']), state.track, n => { state.track = n; render(); });
@@ -2572,7 +2579,7 @@ function openKeys() {
     const { kind } = instrument, { low, high, extra: word } = SOUNDS[kind], lit = kind === 'organ' ? instrument.spin : instrument.sustain;
     panel.dataset.kind = kind;
     kinds.replaceChildren(...Object.entries(SOUNDS).map(([id, s]) => h(`button${locked(id) ? '.locked' : ''}`, { 'aria-pressed': String(id === kind), onclick: () => locked(id) ? proSheet('Bass and organ', () => choose(id)) : choose(id) }, s.label, locked(id) && proTag())));
-    instrument.a4 = prefs.a4; pitch.textContent = `A ${prefs.a4} ▾`; pitch.setAttribute('aria-label', `Tuned to A ${prefs.a4}. Change`);
+    retune(); drawn.hidden = kind !== 'organ'; sign.hidden = kind === 'organ';
     sizes.setAttribute('aria-label', `Key size: ${KEY_SIZES[prefs.keyWidth].label}. Change`);
     tube.hidden = kind !== 'organ'; extra.hidden = !word; extra.textContent = word || ''; extra.setAttribute('aria-pressed', String(lit));
     down.disabled = bed.first <= low; up.disabled = bed.first + 12 > high;
@@ -2583,8 +2590,9 @@ function openKeys() {
   tapped(extra, () => { if (instrument.kind === 'organ') instrument.setSpin(!instrument.spin); else instrument.setSustain(!instrument.sustain); draw(); });
   tapped(down, () => { show(bed.first - 12); draw(); });
   tapped(up, () => { show(bed.first + 12); draw(); });
+  const sign = h('div.fallboard', { 'aria-hidden': 'true' }, 'Songreel');
   const panel = h('section.keys', { 'aria-label': 'Keyboard' }, h('div.keybar', {}, h('div.row.keytop', {}, kinds, where),
-    h('div.row.keytools', {}, down, up, pitch, sizes, tube, extra)), h('div.fallboard', { 'aria-hidden': 'true' }, 'Songreel'), h('div.upper', {}, upper.el), bed.el, wait);
+    h('div.row.keytools', {}, down, up, sizes, tune, tube, extra)), sign, drawn, h('div.upper', {}, upper.el), bed.el, wait);
   keys = { context, out: instrument.out, panel, instrument, get name() { return SOUNDS[instrument.kind].name; },
     refresh() { where.textContent = `Track ${state.track} ▾`; },
     close() { bed.close(); upper.close(); context.close(); panel.remove(); document.body.classList.remove('haskeys'); } };

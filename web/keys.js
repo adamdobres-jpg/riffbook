@@ -50,9 +50,13 @@ const nearest = (list, midi) => list.reduce((best, n) => Math.abs(n - midi) < Ma
 const touchOf = loud => loud < 0.62 ? 0 : loud < 0.86 ? 1 : 2;
 
 // The organ works as a Hammond does. Ninety-one wheels never stop turning, and a key only joins nine of them to the wire, each
-// through a contact of its own. That is where its click comes from, and why notes that share a wheel blend. How far each drawbar
-// is pulled, out of 8, and how far it sounds from the key:
-const BARS = [[-12, 8], [7, 8], [0, 8], [12, 4], [19, 2], [24, 0], [28, 0], [31, 0], [36, 3]];
+// through a contact of its own. That is where its click comes from, and why notes that share a wheel blend. Each drawbar: how far
+// it sounds from the key, what is printed on it, and its colour.
+const BARS = [[-12, '16', 'brown'], [7, '5⅓', 'brown'], [0, '8', 'white'], [12, '4', 'white'], [19, '2⅔', 'black'], [24, '2', 'white'], [28, '1⅗', 'black'], [31, '1⅓', 'black'], [36, '1', 'white']];
+// How far each is pulled to begin with, out of 8.
+export const PULLED = [8, 8, 8, 4, 2, 0, 0, 0, 3];
+// Every step is 3 dB.
+const strength = pulled => pulled ? 0.05 * 10 ** ((pulled - 8) * 3 / 20) : 0;
 const LOW = 24, HIGH = 114;
 // The gears are not quite in tune, which is part of the sound.
 const GEARS = [85 / 104, 71 / 82, 67 / 73, 105 / 108, 103 / 100, 84 / 77, 74 / 64, 98 / 80, 96 / 74, 88 / 64, 67 / 46, 108 / 70];
@@ -64,7 +68,7 @@ export const tubeAt = amount => ({ driven: 10 ** (amount * 28 / 20), level: 10 *
 
 class Organ {
   constructor(context, out) {
-    Object.assign(this, { context, wheels: new Map(), a4: 440, playing: 0 });
+    Object.assign(this, { context, wheels: new Map(), a4: 440, playing: 0, bars: [...PULLED], sounding: new Set() });
     const gain = v => { const g = context.createGain(); g.gain.value = v; return g; };
     const filter = (type, hz, q = 0.707, db = 0) => { const f = context.createBiquadFilter(); f.type = type; f.frequency.value = hz; f.Q.value = q; f.gain.value = db; return f; };
     const turn = hz => { const o = context.createOscillator(); o.frequency.value = hz; o.start(); return o; };
@@ -107,6 +111,7 @@ class Organ {
     for (const [param, value] of [[this.drive.gain, DRIVEN / REACH * driven], [this.makeUp.gain, level], [this.tight.frequency, low]]) { param.cancelScheduledValues(now); param.setTargetAtTime(value, now, 0.015); }
   }
   setSpin(on) { for (const [rotor, slow, fast, up, down] of this.rotors) { rotor.frequency.cancelScheduledValues(0); rotor.frequency.setTargetAtTime(on ? fast : slow, this.context.currentTime, on ? up : down); } }
+  setBar(i, pulled) { if (this.bars[i] === pulled) return; this.bars[i] = pulled; for (const pull of this.sounding) pull(i); }
   tune(a4) { this.a4 = a4; for (const [midi, wheel] of this.wheels) wheel.frequency.value = wheelHertz(midi) * a4 / 440; }
   wheel(midi) {
     while (midi > HIGH) midi -= 12;
@@ -115,19 +120,24 @@ class Organ {
     return this.wheels.get(midi);
   }
   on(midi) {
-    const { context } = this, now = context.currentTime, level = context.createGain(), taps = [];
+    const { context } = this, now = context.currentTime, level = context.createGain(), taps = [], parts = [];
     const tap = semis => { const wheel = this.wheel(midi + semis), contact = context.createGain(); contact.gain.value = 0; wheel.connect(contact).connect(level); taps.push([wheel, contact]); return contact.gain; };
-    for (const [semis, pulled] of BARS) if (pulled) {
+    this.bars.forEach((pulled, i) => {
+      if (!pulled) return;
       // No two contacts close at quite the same moment.
-      const at = now + Math.random() * 0.005, part = tap(semis);
-      part.setValueAtTime(0, at); part.linearRampToValueAtTime(0.05 * 10 ** ((pulled - 8) * 3 / 20), at + 0.0006);
-    }
+      const at = now + Math.random() * 0.005, part = parts[i] = tap(BARS[i][0]);
+      part.setValueAtTime(0, at); part.linearRampToValueAtTime(strength(pulled), at + 0.0006);
+    });
+    // A drawbar that is moved is heard in the notes that are held.
+    const pull = i => { const now = context.currentTime, part = parts[i] ||= tap(BARS[i][0]); part.cancelScheduledValues(now); part.setTargetAtTime(strength(this.bars[i]), now, 0.012); };
+    this.sounding.add(pull);
     // Percussion: a quick ping on the first note of a phrase, and not again until every key is up.
     if (!this.playing) { const ping = tap(19); ping.setValueAtTime(0, now); ping.linearRampToValueAtTime(0.06, now + 0.001); ping.setTargetAtTime(0, now + 0.001, 0.11); }
     level.connect(this.in);
     this.playing++;
     return { level, stop: () => {
       this.playing--;
+      this.sounding.delete(pull);
       level.gain.setTargetAtTime(0, context.currentTime, 0.003);
       setTimeout(() => { for (const [wheel, contact] of taps) wheel.disconnect(contact); level.disconnect(); }, 120);
     } };
@@ -136,7 +146,7 @@ class Organ {
 
 export class Instrument {
   constructor(context) {
-    Object.assign(this, { context, kind: 'piano', held: new Map(), made: new Map(), tapes: new Map(), asked: new Map(), sustain: false, spin: false, tube: 0, tuned: 440 });
+    Object.assign(this, { context, kind: 'piano', held: new Map(), made: new Map(), tapes: new Map(), asked: new Map(), sustain: false, spin: false, tube: 0, bars: [...PULLED], tuned: 440 });
     // Clean until it is very loud, and then it rounds off instead of breaking up.
     const clip = context.createWaveShaper();
     clip.curve = Float32Array.from({ length: 4097 }, (_, i) => { const x = (i / 2048 - 1) * 2, a = Math.abs(x); return Math.sign(x) * (a < 0.6 ? a : 0.6 + 0.37 * Math.tanh((a - 0.6) / 0.37)); });
@@ -146,9 +156,10 @@ export class Instrument {
     this.in.gain.value = 0.5;
     this.in.connect(clip).connect(context.destination);
   }
-  get organ() { if (!this.hammond) { this.hammond = new Organ(this.context, this.in); this.hammond.tune(this.a4); this.hammond.setSpin(this.spin); this.hammond.setTube(this.tube); } return this.hammond; }
+  get organ() { if (!this.hammond) { this.hammond = new Organ(this.context, this.in); this.hammond.tune(this.a4); this.hammond.setSpin(this.spin); this.hammond.setTube(this.tube); this.bars.forEach((v, i) => this.hammond.setBar(i, v)); } return this.hammond; }
   get a4() { return this.tuned; }
-  set a4(a4) { if (a4 !== this.tuned) { this.tuned = a4; this.hammond?.tune(a4); } }
+  // Notes that are held bend along with it.
+  set a4(a4) { if (a4 === this.tuned) return; for (const { source } of this.held.values()) if (source) source.playbackRate.value *= a4 / this.tuned; this.tuned = a4; this.hammond?.tune(a4); }
   // Gets the recordings for these notes, and then the rest of the instrument's to have offline. Gives back whether they all came.
   async load(midis, kind = this.kind) {
     const list = TAPES[kind];
@@ -226,6 +237,7 @@ export class Instrument {
   }
   setSustain(on) { this.sustain = on; if (!on) for (const [midi, note] of [...this.held]) if (!note.down) this.stop(midi); }
   setTube(amount) { this.tube = amount; this.hammond?.setTube(amount); }
+  setBar(i, pulled) { this.bars[i] = pulled; this.hammond?.setBar(i, pulled); }
   setSpin(on) { this.spin = on; this.organ.setSpin(on); }
   quiet() { for (const midi of [...this.held.keys()]) this.stop(midi, 0.05); }
 }
@@ -288,4 +300,24 @@ export function keybed({ h, instrument, shown, size, built }) {
   const watch = new ResizeObserver(() => { if (el.clientWidth && fit() !== whites) build(); });
   watch.observe(el);
   return { el, show(from) { first = from; build(); }, get first() { return first; }, close() { clearTimeout(later); watch.disconnect(); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); instrument.quiet(); } };
+}
+
+// The organ's drawbars, which hang from the top and sound louder the further down they are pulled. A finger can sweep across them.
+// bars: how far each is pulled, which is changed as they move. moved(i, pulled), and settled() once the finger is off them.
+export function drawbars({ h, bars, moved, settled }) {
+  const sliders = BARS.map(([, feet, ink], i) => h(`div.drawbar.${ink}`, { role: 'slider', tabIndex: 0, 'aria-label': `Drawbar ${feet} foot`, 'aria-orientation': 'vertical', 'aria-valuemin': 0, 'aria-valuemax': 8,
+    onkeydown: e => { const by = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (by) { e.preventDefault(); pull(i, bars[i] + by); settled(); } } }, h('i'), h('b', {}, feet)));
+  const rail = h('div.rails', {}, sliders), back = h('button.usualbars', { 'aria-label': 'Put the drawbars back', onclick: () => { PULLED.forEach((v, i) => pull(i, v)); settled(); } }, '↺');
+  const el = h('div.drawbars', { role: 'group', 'aria-label': 'Drawbars' }, rail, back), fingers = new Set();
+  const show = i => { sliders[i].style.setProperty('--out', bars[i] / 8); sliders[i].setAttribute('aria-valuenow', bars[i]); back.disabled = bars.every((v, n) => v === PULLED[n]); };
+  function pull(i, to) { to = Math.min(8, Math.max(0, Math.round(to))); if (to === bars[i]) return; bars[i] = to; show(i); moved(i, to); }
+  const follow = e => {
+    const box = rail.getBoundingClientRect(), i = Math.min(8, Math.max(0, Math.floor((e.clientX - box.left) / box.width * 9))), tall = sliders[i].lastChild.offsetHeight;
+    pull(i, (e.clientY - box.top - tall / 2) / (box.height - tall) * 8);
+  };
+  rail.addEventListener('pointerdown', e => { e.preventDefault(); rail.setPointerCapture(e.pointerId); fingers.add(e.pointerId); follow(e); });
+  rail.addEventListener('pointermove', e => { if (fingers.has(e.pointerId)) follow(e); });
+  for (const end of ['pointerup', 'pointercancel']) rail.addEventListener(end, e => { if (fingers.delete(e.pointerId)) settled(); });
+  bars.forEach((_, i) => show(i));
+  return el;
 }
