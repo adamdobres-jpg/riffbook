@@ -1973,6 +1973,36 @@ function speedButton() {
   show();
   return button;
 }
+// An empty machine comes on as its session opens: the lamp warms up and the needle swings once. Each session does it only the first time.
+const woken = new Set();
+function wakeUp(spools) {
+  const id = state.song, began = performance.now();
+  if (woken.has(id) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  woken.add(id);
+  const step = () => {
+    const at = (performance.now() - began) / 1000;
+    if (at > 2.2 || active || at > 0.2 && !spools.isConnected) return;
+    spools.show(0, 0, at < 0.45 || at > 1.1 ? 0 : 0.28, at > 0.3 && !(at > 0.36 && at < 0.42));
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+// Ways to begin, while nothing is recorded yet.
+function sparks() {
+  const way = (picture, title, about, go) => h('button', { onclick: go }, h('span.picture', { 'aria-hidden': 'true' }, h('img', { src: `art/${picture}.webp`, alt: '' })), title, h('small', {}, about));
+  return h('section.spark', { 'aria-label': 'Ways to begin' }, h('h2.serif', {}, 'What’s in your head?'), h('div.sparks', {},
+    way('mic', 'Hum it', 'Starts recording', () => recordHere(null)),
+    way('drum', 'Find a groove', 'Meet the drummer', () => {
+      // The drummer's drawer opens and plays, to choose from.
+      const song = findSong(state.song);
+      if (prefs.folded) { prefs.folded = false; savePrefs(); render(); }
+      if (!prefs.click || !prefs.drummer) document.querySelector('.keeper[aria-label=Drummer]').click();
+      hearFeel(song, feelOf(song));
+      showClick();
+      document.querySelector('.machine.face').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }),
+    way('threekeys', 'Play the keys', 'Piano, bass, organ', () => showTab('keys'))));
+}
 function tapeDeck(take, slim) {
   if (threaded !== take) { threaded = take; loopStart = null; state.track = 1; }
   let scrub = null;
@@ -2014,7 +2044,7 @@ function tapeDeck(take, slim) {
   const say = text => { if (text !== said) words.replaceChildren((said = text) || usual); };
   function draw() {
     if (!rec.isConnected || active) return;
-    if (!take || !player) { spools.show(0, 0); return; }
+    if (!take || !player) { spools.show(0, 0, 0, !slim); return; }
     const time = scrub ?? player.time, playing = !player.audio.paused;
     play.press(playing);
     if (slim) { play.picture(playing ? 'pause' : 'play'); play.rename(playing ? 'Pause' : 'Play'); }
@@ -2046,9 +2076,10 @@ function tapeDeck(take, slim) {
   canvas.addEventListener('pointercancel', () => { scrub = null; draw(); });
   canvas.addEventListener('keydown', e => { const by = { ArrowRight: 5, ArrowLeft: -5 }[e.key]; if (by) player.seek(player.time + by); });
   drawDeck = draw;
+  if (!take && !slim) wakeUp(spools);
   if (slim) return { slim: h('div.slim', {}, play, take && loopButton, take ? h('div.grow', {}, canvas, h('div.row.soft.nums', {}, words, now)) : h('span.grow.soft', {}, 'No take on the machine'), rec) };
   return { face: spools, keys: h('div.deck', {}, rec, rewind, play, stop, loopButton),
-    wave: h('div.multi', {}, h('div.row.soft.nums', {}, h('span.clock', {}, take ? now : '0:00.0', h('span.total', {}, ` / ${precise(total)}`)), take && versions(take), take && speedButton(), lanes.sizes), lanes.el, hint) };
+    wave: h('div.multi', {}, !take && sparks(), h('div.row.soft.nums', {}, h('span.clock', {}, take ? now : '0:00.0', h('span.total', {}, ` / ${precise(total)}`)), take && versions(take), take && speedButton(), lanes.sizes), lanes.el, hint) };
 }
 
 // Opens a take full screen, to zoom in, move markers, cut and crossfade.
@@ -2539,6 +2570,7 @@ function openKeys() {
   instrument.setTube(prefs.tube / 100);
   const draw = () => {
     const { kind } = instrument, { low, high, extra: word } = SOUNDS[kind], lit = kind === 'organ' ? instrument.spin : instrument.sustain;
+    panel.dataset.kind = kind;
     kinds.replaceChildren(...Object.entries(SOUNDS).map(([id, s]) => h(`button${locked(id) ? '.locked' : ''}`, { 'aria-pressed': String(id === kind), onclick: () => locked(id) ? proSheet('Bass and organ', () => choose(id)) : choose(id) }, s.label, locked(id) && proTag())));
     instrument.a4 = prefs.a4; pitch.textContent = `A ${prefs.a4} ▾`; pitch.setAttribute('aria-label', `Tuned to A ${prefs.a4}. Change`);
     sizes.setAttribute('aria-label', `Key size: ${KEY_SIZES[prefs.keyWidth].label}. Change`);
@@ -2552,7 +2584,7 @@ function openKeys() {
   tapped(down, () => { show(bed.first - 12); draw(); });
   tapped(up, () => { show(bed.first + 12); draw(); });
   const panel = h('section.keys', { 'aria-label': 'Keyboard' }, h('div.keybar', {}, h('div.row.keytop', {}, kinds, where),
-    h('div.row.keytools', {}, down, up, pitch, sizes, tube, extra)), h('div.upper', {}, upper.el), bed.el, wait);
+    h('div.row.keytools', {}, down, up, pitch, sizes, tube, extra)), h('div.fallboard', { 'aria-hidden': 'true' }, 'Songreel'), h('div.upper', {}, upper.el), bed.el, wait);
   keys = { context, out: instrument.out, panel, instrument, get name() { return SOUNDS[instrument.kind].name; },
     refresh() { where.textContent = `Track ${state.track} ▾`; },
     close() { bed.close(); upper.close(); context.close(); panel.remove(); document.body.classList.remove('haskeys'); } };

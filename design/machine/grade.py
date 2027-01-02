@@ -37,3 +37,18 @@ i=punch(Image.open('parts/pan.png'),1.25); save(i.crop(i.getchannel('A').getbbox
 i=warm(Image.open('parts/flip.png')).resize((136,136),Image.LANCZOS); save(i,'flip',90); a=np.asarray(i).astype(float); yy,xx=np.mgrid[0:136,0:136]; r=np.clip(np.hypot(xx-68,yy-68)/88,0,1)[...,None]; l=a[...,:3].mean(-1,keepdims=True)/225
 for n,hot,rim in(('mute',(255,122,92),(206,26,16)),('solo',(255,240,170),(246,164,22))): b=a.copy(); b[...,:3]=np.clip((np.array(hot)*(1-r**1.3)+np.array(rim)*r**1.3)*l**1.2,0,255); save(Image.fromarray(b.astype('uint8')),'flip-'+n,90)
 i=np.asarray(Image.open(O+'key-dark.webp').convert('RGBA')).astype(float); i[...,:3]=np.clip((i[...,:3]/255)**1.5*255*np.array([1.03,1,.96]),0,255); save(Image.fromarray(i.astype('uint8')),'send',90)
+# The keyboard: gloss laid along the keys, as a lamp above would leave it.
+def keys(name,out,size,f):
+    i=Image.open(f'parts/{name}.png').convert('RGBA'); i=i.crop(i.getchannel('A').getbbox()).resize(size,Image.LANCZOS); a=np.asarray(i).astype(float); h,w=a.shape[:2]; y,x=np.mgrid[0:h,0:w]; a[...,:3]=np.clip(f(a[...,:3],x/w,y/h,x,h-y),0,255); i=Image.fromarray(a.astype('uint8')); save(i,out,92); return i
+g=lambda v,c,s:np.exp(-((v-c)/s)**2)[...,None]
+iv=keys('ivory','ivory',(164,600),lambda a,x,y,px,pb:a*np.array([1.13,1.095,1.02])*(1-.10*g(x,1,.10)-.0*g(x,0,.03))+np.array([30,30,30])*g(x,.02,.035)+np.array([14,14,12])*g(x,.30,.16)+np.array([26,26,24])*g(pb,26,9)-np.array([46,50,58])*np.clip(1-pb/16,0,1)[...,None])
+eb=keys('ebony','ebony',(96,366),lambda a,x,y,px,pb:a*.72+np.array([74,72,72])*g(x,.20,.055)+np.array([26,25,25])*g(x,.5,.30)+np.array([38,36,34])*g(x,.90,.03)+(np.array([150,142,134])*g(pb,61,5)+np.array([42,38,36])*g(pb,40,22))*np.clip((.5-abs(x-.5))/.12,0,1)[...,None])
+i=warm(Image.open('parts/case.png')).convert('RGB').crop((4,6,1076,318)); save(i,'walnut',80)
+rng=np.random.default_rng(7); n=rng.random((220,440)); b=np.full((220,440,3),128.)+rng.normal(0,16,(220,440,1)); b+=np.where(n>.90,(n-.90)*900,0)[...,None]*np.array([1,1,1.03]); b-=np.where(n<.12,(.12-n)*420,0)[...,None]; save(Image.fromarray(np.clip(b*np.array([.98,1,1.04]),0,255).astype('uint8')).resize((440,220)),'sparkle',80)
+i=cool(punch(Image.open('parts/mic.png'),1.9)); a=np.asarray(i).astype(float); q=np.linspace(1.42,1.0,a.shape[0])[:,None,None]; a[...,:3]=np.clip(a[...,:3]*q+14,0,255); i=Image.fromarray(a.astype('uint8')); i=i.crop(i.getchannel('A').getbbox()); save(i.resize((round(240*i.width/i.height),240),Image.LANCZOS),'mic',90)
+# Three keys with two black ones, for the first screen.
+S=4; t=Image.new('RGBA',(300,240),(0,0,0,0)); d=ImageDraw.Draw(t); d.rounded_rectangle([0,0,299,239],22,fill=(20,12,8,255)); w=iv.crop((0,360,164,600)).resize((92,218))
+for k in range(3): t.alpha_composite(w,(10+k*95,10))
+e=eb.crop((0,170,96,366)).resize((58,134))
+for x in(73,169): s=Image.new('RGBA',t.size,(0,0,0,0)); ImageDraw.Draw(s).rectangle([x+4,10,x+64,152],fill=(0,0,0,150)); t.alpha_composite(s.filter(ImageFilter.GaussianBlur(5))); t.alpha_composite(e,(x,10))
+save(t,'threekeys',90)

@@ -179,6 +179,38 @@ elif P=='pan':
     VIEW=(0,Y(150),.32); RATIO=1
 elif P=='flip':
     shape([rrect(.34-.05,.34-.05,.03)],-.1,.10,mat('fl',(.95,.86,.68),0,.3,coat=.4),.025,0,Y(150),res=10); VIEW=(0,Y(150),.34); RATIO=1
+elif P in('ivory','ebony','case'):
+    def field(w,h,nx,ny,top,m,foot,cut):
+        xs=[(-1+2*i/nx)*w/2 for i in range(nx+1)]; ys=[(-1+2*j/ny)*h/2 for j in range(ny+1)]; k=nx+1
+        V=[(x*cut(y),y,top(x,y)) for y in ys for x in xs]; Fc=[(j*k+i,j*k+i+1,(j+1)*k+i+1,(j+1)*k+i) for j in range(ny) for i in range(nx)]
+        ring=[i for i in range(k)]+[j*k+nx for j in range(1,ny+1)]+[ny*k+i for i in range(nx-1,-1,-1)]+[j*k for j in range(ny-1,0,-1)]; n=len(ring); b0=len(V); V+=[(V[i][0]*1.01,V[i][1],foot) for i in ring]; V+=[V[i] for i in ring]; Fc+=[(b0+n+i,b0+i,b0+(i+1)%n,b0+n+(i+1)%n) for i in range(n)]
+        me=bpy.data.meshes.new('k'); me.from_pydata(V,[],Fc); smooth(me); me.update(); put(bpy.data.objects.new('k',me),m,0,0,Y(150))
+    rnd=lambda d,r:r-math.sqrt(max(0,r*r-max(0,r-d)**2))
+    if P=='ebony':
+        # Ebony, a little narrower on top, with the slope at the front that the finger slides off.
+        w,h=.33,1.26
+        def top(x,y):
+            f=y+h/2; z=.24-.0*y; z-=rnd(w/2-abs(x),.05)
+            if f<.17: u=f/.17; z-=.19*(1-u)**1.7
+            return z-rnd(f,.02)*.6
+        field(w,h,48,240,top,mat('eb',(.010,.009,.009),0,.26,coat=.55,nodes=grain('spot',340,.05,.2,.34)),-.1,lambda y:1); VIEW=(0,Y(150)+.0,1.26); RATIO=1.26/.33
+    elif P=='ivory':
+        w,h=.535,2.0
+        def top(x,y): f=y+h/2; return .10-rnd(w/2-abs(x),.022)-rnd(f,.045)-.012*max(0,1-abs(f-.10)/.02)*0
+        field(w,h,60,300,top,mat('iv',(.93,.87,.74),0,.2,coat=.7,nodes=grain('spot',120,.03,.16,.28)),-.2,lambda y:1); VIEW=(0,Y(150),2.0); RATIO=2.0/.545
+    else:
+        W2=mat('walnut',(1,1,1),0,.24,coat=.8,nodes=wood); o=shape([rrect(1.2,3.7,.01)],-.06,0,W2 if A.get('kind')!='black' else mat('lac',(.008,.008,.009),0,.12,coat=1),.004,0,Y(150)); o.rotation_euler=(0,0,TAU/4); VIEW=(0,Y(150),3.6); RATIO=.3
+elif P=='mic':
+    # A stage microphone of the fifties: a ribbed chrome head, a band across its middle and a neck.
+    CH=mat('mc',(.88,.88,.87),1,.16); cy=Y(150)
+    o=shape([rrect(.66,.98,.30,16)],-.20,.02,DARK,.02,0,cy+.16,res=8)
+    for i in range(7):
+        x=(i-3)*.092; hh=.96-.55*abs((i-3)/3)**2.6
+        shape([rrect(.030,hh,.014,8)],.02,.20-.028*(i-3)**2*.45,CH,.018,x,cy+.16,res=8)
+    shape([rrect(.66,.075,.036,10)],.05,.235,CH,.026,0,cy+.19,res=8); shape([rrect(.70,1.02,.32,18),rrect(.59,.91,.265,18)],-.14,.09,CH,.03,0,cy+.16,res=8)
+    shape([rrect(.15,.16,.03)],-.1,.10,CH,.03,0,cy+.19,res=8); lathe([(0,.16),(.045,.155),(.06,.13),(.062,.05)],mat('mr',(.5,.01,.008),.3,.2,coat=1),0,cy+.19)
+    shape([rrect(.27,.13,.04)],-.16,.05,CH,.03,0,cy-.40,res=8); shape([rrect(.13,.24,.02)],-.16,.02,CH,.05,0,cy-.54,res=8); shape([rrect(.30,.045,.02)],-.14,.06,CH,.018,0,cy-.48,res=8)
+    VIEW=(0,cy,1.44); RATIO=1.44/.82
 elif P=='small':
     for i in range(3):
         x=(i-1)*.25

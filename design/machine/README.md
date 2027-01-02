@@ -12,3 +12,5 @@ Work in a copy of this folder, with a Python 3.13 environment in `v/` that has `
 The tuner: `tunertex.py` draws its card, `runtuner.sh` renders it, and `grade.py` makes the pictures for the app.
 
 The mixer: `parts.py part=fader` (and `tone=red` for the master), `part=pan` (each at `w=320 spp=64`) and `part=flip` (`w=204 spp=48`), then `grade.py`.
+
+The keyboard and the first screen: `parts.py part=ebony` (`w=132 spp=96`), `part=ivory` (`w=218 spp=64`), `part=case` (`w=1080 spp=48`) and `part=mic` (`w=480 spp=64`), then `grade.py`.
