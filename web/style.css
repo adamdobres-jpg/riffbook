@@ -623,3 +623,14 @@ progress { width: 100%; height: 8px; margin: 12px 0; accent-color: var(--accent)
 @media (max-width: 350px) { .kit { padding-left: 4px; gap: 2px; font-size: 11.5px; } .kit svg { width: 16px; height: 16px; } }
 .drumming { flex: none; gap: 6px; margin: -2px 0 8px; padding: 3px 10px; border-radius: 9px; font-size: 14px; font-weight: 600; color: #ffe2ab; background: linear-gradient(#6b4a14, #4b320c); } .drumming svg { display: block; width: 22px; height: 22px; overflow: visible; } .drumming span:nth-child(2) { min-width: 46px; }
 @media (max-height: 600px) { .drumming { margin-bottom: 4px; } .drumming canvas { height: 20px !important; } }
+
+/* The graphic equalizer */
+.curve.short { height: 90px; } .octaves { display: flex; margin-top: 8px; }
+.octave10 { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11px; }
+.octave10 b { font-weight: 600; color: #a3957f; } .octave10 b.moved { color: #ffc56a; } .octave10 small { font-size: 11.5px; color: #c3b8a4; }
+.rail { position: relative; width: 100%; height: 190px; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; background: linear-gradient(#ffffff38, #ffffff38) center / 70% 1px no-repeat; }
+.rail::before { content: ""; position: absolute; inset: 6px auto 6px calc(50% - 2.5px); width: 5px; border-radius: 3px; background: #0b0807; box-shadow: inset 0 1px 3px #000, 0 1px 0 #fff2; }
+.rail .cap { position: absolute; left: 50%; bottom: calc(var(--at) * (100% - 32px)); width: 22px; height: 32px; margin-left: -11px; border-radius: 4px; background: linear-gradient(#f5f6f6, #b9bdbf 44%, #3c3f41 47% 53%, #a9adaf 56%, #75797b); box-shadow: 0 3px 5px #000a; }
+.rail:focus-visible { outline: 2px solid #ffc56a; border-radius: 6px; }
+@media (max-height: 700px) { .rail { height: 150px; } .curve.short { height: 64px; } }
+@media (max-height: 600px) { .rail { height: 128px; } .curve.short { display: none; } }

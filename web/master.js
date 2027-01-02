@@ -1,6 +1,6 @@
 // The last step for a whole song: the character of an old machine, then mastering. No guessing and no AI: the
 // loudness is measured the way broadcasters do it (ITU-R BS.1770, in LUFS) and brought to the level asked for.
-import { shape } from './effects.js';
+import { graphic, shape } from './effects.js';
 import { unweave, weave } from './music.js';
 
 // Where the finished song is going, and how loud songs are played there.
@@ -15,7 +15,9 @@ export const TAPES = {
   radio: { label: 'Old radio', bottom: 330, top: 3300, bump: 0, drive: 4.5, wow: 0, flutter: 0, hiss: -54 },
 };
 export const START_FINISH = { tape: { on: false, kind: 'cassette', amount: 60 }, master: { on: false, target: 'streaming', style: 'balanced' } };
-export const finishing = f => !!(f && (f.master?.on || f.tape?.on && f.tape.amount));
+export const equalized = f => !!f?.graphic?.on && f.graphic.gains.some(Boolean);
+// polished: whether anything on the Finish page is on. finishing: whether anything at all changes the whole mix.
+export const polished = f => !!(f && (f.master?.on || f.tape?.on && f.tape.amount)), finishing = f => polished(f) || equalized(f);
 const CEILING = -1, db = v => 20 * Math.log10(Math.max(1e-9, v)), times = d => 10 ** (d / 20);
 
 const listed = sides => Array.isArray(sides) ? sides : [sides];
@@ -92,13 +94,15 @@ function balanceOf(sides, rate) {
   const middle = energy([400, 2000]);
   return PARTS.map(p => energy(p) - middle);
 }
-function masterIt(sides, rate, { target, style }) {
+function masterIt(sides, rate, { target, style }, eq) {
   const aim = TARGETS[target][1], before = loudnessOf(sides, rate);
   if (!Number.isFinite(before)) return { sides, report: null };
   for (const x of sides) run(x, pass('high', 30, rate));
   // Halfway towards the balance of most finished records, and never far. Where there is next to nothing, nothing is added.
   const tone = balanceOf(sides, rate).map((has, i) => { const off = USUAL[i] - has; return Math.round(10 * (Math.max(LEAST[i], Math.min(off > 25 ? 0 : MOST[i], off / 2)) + STYLES[style][1][i])) / 10; });
-  const spread = db(highest(sides)) - before, ratio = spread > 15 ? 2.5 : spread > 11 ? 1.8 : 1.3, level = times(-20 - before);
+  // The graphic equalizer comes after the balance is measured. Otherwise half of what was asked for would be put right again.
+  if (eq) shape(sides, rate, { eq });
+  const now = eq ? loudnessOf(sides, rate) : before, spread = db(highest(sides)) - now, ratio = spread > 15 ? 2.5 : spread > 11 ? 1.8 : 1.3, level = times(-20 - now);
   for (const x of sides) for (let i = 0; i < x.length; i++) x[i] *= level;
   shape(sides, rate, { eq: { bands: [110, 250, 3200, 8000].map((f, i) => ({ pitch: Math.log2(f), gain: tone[i], q: 0.8 })) }, comp: { threshold: -14, ratio, attack: 25, release: 220, makeup: 0 } });
   // Turning down peaks by much more than this is heard as squashing, so it stops there even if that leaves it quieter.
@@ -168,10 +172,11 @@ export function levelFor(samples, rate, aim) {
 // samples: Int16Array, the mix, woven together if it has two sides. Gives back the finished Int16Array, just as long, and
 // what the mastering found and did.
 export function finish(samples, rate, f, count = 1) {
+  const eq = equalized(f) && graphic(f.graphic.gains);
   let report = null, sides = unweave(samples, count).map(side => { const x = new Float32Array(side.length); for (let i = 0; i < x.length; i++) x[i] = side[i] / 32768; return x; });
   if (f.tape?.on && f.tape.amount) sides = play(sides, rate, f.tape);
-  if (f.master?.on) ({ sides, report } = masterIt(sides, rate, f.master));
-  else if (truePeak(sides) > -0.1) sides = limit(sides, 1, times(-0.2), rate).made;
+  if (f.master?.on) ({ sides, report } = masterIt(sides, rate, f.master, eq));
+  else { if (eq) shape(sides, rate, { eq }); if (truePeak(sides) > -0.1) sides = limit(sides, 1, times(-0.2), rate).made; }
   const done = sides.map(x => { const out = new Int16Array(x.length); for (let i = 0; i < x.length; i++) out[i] = Math.max(-32768, Math.min(32767, Math.round(x[i] * 32767))); return out; });
   return { sound: count === 1 ? done[0] : weave(done), report };
 }
