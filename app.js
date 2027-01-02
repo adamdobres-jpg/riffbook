@@ -1774,8 +1774,12 @@ class Player {
     this.audio.preservesPitch = this.audio.webkitPreservesPitch = true;
     this.length = fullLength(take);
     this.load();
-    for (const type of ['play', 'pause', 'seeked', 'ended']) this.audio.addEventListener(type, () => { if (type !== 'seeked') this.awake(type === 'play'); if (type === 'play') { this.live?.context.resume(); if (!this.cue()) this.begin(); } else if (type !== 'seeked' && this.stopped) { this.hush(); if (this.leaving) this.shut(); } this.tick(); draw(); if (type === 'ended' && this.loop && this.loop[1] > this.length - 0.3) { this.seek(this.loop[0]); this.audio.play().catch(() => {}); } });
+    for (const type of ['play', 'pause', 'seeked', 'ended']) this.audio.addEventListener(type, () => { const over = type === 'pause' ? this.audio.ended : type === 'ended' && !this.rewound; if (type !== 'seeked') { this.rewound = type === 'pause' && over; this.awake(type === 'play'); } if (type === 'play') { this.live?.context.resume(); if (!this.cue()) this.begin(); } else if (type !== 'seeked' && this.stopped) { this.hush(); if (this.leaving) this.shut(); } if (over) this.goBack(); this.tick(); draw(); });
   }
+  // The song is over: back to the start, or to the top of the loop, which plays again. It is done as soon as the sound stops, as the word that it
+  // has ended never comes when a new mix is put in right then.
+  goBack() { const again = this.loop && this.loop[1] > this.length - 0.3; this.toStart(); if (again) this.audio.play().catch(() => {}); }
+  toStart() { this.seek(this.loop?.[0] || 0); }
   // Mixes the take again, after a layer changes, and carries on from the same place.
   // Asking again while it is busy makes it start over once, when it is done.
   // While the mixer plays, the change is already heard, so the finished sound can wait until it stops. Putting a new one in would be heard.
@@ -2162,7 +2166,7 @@ function tapeDeck(take, slim) {
   canvas.addEventListener('keydown', e => { const by = { ArrowRight: 5, ArrowLeft: -5 }[e.key]; if (by) player.seek(player.time + by); });
   drawDeck = draw;
   if (!take && !slim) wakeUp(spools);
-  if (slim) return { slim: h('div.slim', {}, play, take && loopButton, take ? h('div.grow', {}, canvas, h('div.row.soft.nums', {}, words, now)) : h('span.grow.soft', {}, 'No take on the machine'), rec) };
+  if (slim) return { slim: h('div.slim', {}, take && key('start', 'To the start', { onclick: () => { player.toStart(); draw(); } }), play, take && loopButton, take ? h('div.grow', {}, canvas, h('div.row.soft.nums', {}, words, now)) : h('span.grow.soft', {}, 'No take on the machine'), rec) };
   const pinned = pinnedDeck(h('div.deck', {}, rec, rewind, play, stop, loopButton), () => take ? now.textContent || '0:00.0' : ''), scroller = trackScroller(lanes.el);
   deckStrip = pinned.strip;
   onScroll = () => { if (!pinned.home.isConnected) return; pinned.follow(); scroller.show(); };
