@@ -2763,7 +2763,8 @@ function openKeys() {
     tube.hidden = kind !== 'organ'; pulse.hidden = kind !== 'electric'; extra.hidden = !word; extra.textContent = word || ''; extra.setAttribute('aria-pressed', String(lit));
     down.disabled = bed.first <= low; up.disabled = bed.first + 12 > high;
   };
-  const choose = kind => { if (kind === instrument.kind) return; if (!active) fresh(); firsts[instrument.kind] = bed.first; instrument.quiet(); instrument.kind = prefs.keys = kind; savePrefs(); show(firsts[kind] ?? SOUNDS[kind].from); draw(); if (!active) render(); };
+  // The sustain is let go of between instruments. The organ has no pedal to do it with.
+  const choose = kind => { if (kind === instrument.kind) return; if (!active) fresh(); firsts[instrument.kind] = bed.first; instrument.setSustain(false); instrument.quiet(); instrument.kind = prefs.keys = kind; savePrefs(); show(firsts[kind] ?? SOUNDS[kind].from); draw(); if (!active) render(); };
   // Answers a second finger while others hold keys down, when a phone sends no click. A click with no finger is a keyboard's.
   const tapped = (button, fn) => { button.addEventListener('pointerdown', e => { e.preventDefault(); if (!button.disabled) fn(); }); button.addEventListener('click', e => { if (!e.detail) fn(); }); };
   tapped(extra, () => { if (instrument.kind === 'organ') instrument.setSpin(!instrument.spin); else instrument.setSustain(!instrument.sustain); draw(); });
