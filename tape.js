@@ -34,37 +34,12 @@ export function key(icon, label, attributes = {}) {
   return el;
 }
 
+const art = name => new URL(`art/${name}.webp`, import.meta.url).href;
+const artwork = inside => { const el = document.createElement('span'); el.setAttribute('aria-hidden', 'true'); el.innerHTML = `<svg viewBox="0 0 48 48">${inside}</svg>`; return el; };
 // A wooden metronome, its pendulum pivoting near the foot with a brass weight part of the way up.
-export function metronomeArt() {
-  const el = document.createElement('span'), id = 'm' + Math.random().toString(36).slice(2);
-  el.setAttribute('aria-hidden', 'true');
-  el.innerHTML = `<svg viewBox="0 0 48 48"><defs>
-    <linearGradient id="${id}w"><stop offset="0" stop-color="#5a2b12"/><stop offset=".3" stop-color="#a8622f"/><stop offset=".65" stop-color="#8a4a22"/><stop offset="1" stop-color="#4a210d"/></linearGradient>
-    <linearGradient id="${id}b"><stop offset="0" stop-color="#8a5f0c"/><stop offset=".4" stop-color="#ffe9a3"/><stop offset="1" stop-color="#b07d18"/></linearGradient></defs>
-    <path d="M18.5 3.5h11L39 42H9z" fill="url(#${id}w)" stroke="#2c1206" stroke-linejoin="round"/>
-    <path d="M20.6 7h6.8l5.8 24H14.8z" fill="#f3e6c4" stroke="#2c1206" stroke-width=".7"/>
-    <g stroke="#7a5c39" stroke-width=".8"><path d="M22 11h4M21.4 15h5.2M20.8 19h6.4M20.2 23h7.6M19.6 27h8.8"/></g>
-    <g class="pendulum"><path d="M24 34V5" stroke="#3b3f41" stroke-width="1.5" stroke-linecap="round"/><path d="M20.4 13h7.2l-1.2 6h-4.8z" fill="url(#${id}b)" stroke="#5c3f08" stroke-width=".7" stroke-linejoin="round"/></g>
-    <path d="M13.9 31h20.2l2.4 10H11.5z" fill="url(#${id}w)" stroke="#2c1206" stroke-width=".5"/><circle cx="24" cy="36" r="2.3" fill="url(#${id}b)" stroke="#5c3f08" stroke-width=".6"/>
-    <path d="M7 41.5h34v4H7z" fill="url(#${id}w)" stroke="#2c1206" stroke-linejoin="round"/></svg>`;
-  return el;
-}
-
-// A snare drum and its sticks.
-export function drumArt() {
-  const el = document.createElement('span'), id = 'd' + Math.random().toString(36).slice(2);
-  el.setAttribute('aria-hidden', 'true');
-  el.innerHTML = `<svg viewBox="0 0 48 48"><defs>
-    <linearGradient id="${id}r"><stop offset="0" stop-color="#7c1712"/><stop offset=".3" stop-color="#d8402f"/><stop offset=".7" stop-color="#b3261e"/><stop offset="1" stop-color="#64110d"/></linearGradient>
-    <linearGradient id="${id}c"><stop offset="0" stop-color="#7d8486"/><stop offset=".35" stop-color="#fff"/><stop offset="1" stop-color="#8b9294"/></linearGradient></defs>
-    <path d="M6 23v15c0 4.2 8 7.5 18 7.5S42 42.200 42 38V23z" fill="url(#${id}r)" stroke="#2c0906"/>
-    <path d="M6 36v3c0 4.200 8 7.500 18 7.500S42 43.200 42 39v-3c0 4.200-8 7.500-18 7.500S6 40.200 6 36z" fill="url(#${id}c)" stroke="#3b3f41" stroke-width=".6"/>
-    <path d="M12.500 29.500v10M24 31.500v11M35.500 29.500v10" stroke="#e9eced" stroke-width="2" stroke-linecap="round"/>
-    <ellipse cx="24" cy="23" rx="18.500" ry="7.500" fill="url(#${id}c)" stroke="#3b3f41" stroke-width=".8"/><ellipse cx="24" cy="22.500" rx="15.800" ry="5.800" fill="#f6efdf" stroke="#b9ab8c" stroke-width=".6"/>
-    <g class="stick left"><path d="M4 5l17 16" stroke="#5c3a10" stroke-width="4" stroke-linecap="round"/><path d="M4 5l17 16" stroke="#e8b765" stroke-width="2.600" stroke-linecap="round"/></g>
-    <g class="stick right"><path d="M44 5L27 21" stroke="#5c3a10" stroke-width="4" stroke-linecap="round"/><path d="M44 5L27 21" stroke="#e8b765" stroke-width="2.600" stroke-linecap="round"/></g></svg>`;
-  return el;
-}
+export const metronomeArt = () => artwork(`<image href="${art('metronome')}" x="7.9" y="1.5" width="32.2" height="46"/><g class="pendulum"><image href="${art('pendulum')}" x="21" y="3" width="6" height="35.5" preserveAspectRatio="none"/></g>`);
+// A vintage snare drum in black pearl, and its sticks.
+export const drumArt = () => artwork(`<image href="${art('drum')}" x="1.5" y="9" width="45" height="39.8"/>${[['left', 21, 133.3], ['right', 27, -133.3]].map(([side, x, turn]) => `<g class="stick ${side}"><image href="${art('stick')}" transform="translate(${x} 20.5) rotate(${turn})" x="-1.4" width="2.8" height="24" preserveAspectRatio="none"/></g>`).join('')}`);
 
 // The mark of a favourite: a gold record.
 export const goldRecord = () => draw('svg', { viewBox: '0 0 24 24', class: 'gold', 'aria-hidden': 'true' },
@@ -76,9 +51,9 @@ export const goldRecord = () => draw('svg', { viewBox: '0 0 24 24', class: 'gold
 // ---- The machine's face ----
 
 export const FINISHES = {
-  cream: { label: 'Cream, 1960s', face: ['#f4ead2', '#e4d6b6', '#cbbb96'], grain: '#7a5c2a', ink: '#5a4527', head: ['#efe7d2', '#b9ab8a'], hub: '#b3261e' },
-  black: { label: 'Studio black', face: ['#3a3c3e', '#26282a', '#151617'], grain: '#ffffff', ink: '#c9c3b4', head: ['#55595b', '#1e2021'], hub: '#1d1f20' },
-  silver: { label: 'Brushed silver, 1970s', face: ['#e9ebea', '#c3c7c8', '#989d9f'], grain: '#20282a', ink: '#33393b', head: ['#f4f5f5', '#8b9193'], hub: '#23282a' },
+  cream: { label: 'Cream, 1960s', face: ['#f4ead2', '#e4d6b6', '#cbbb96'], grain: '#7a5c2a', ink: '#5a4527' },
+  black: { label: 'Studio black', face: ['#3a3c3e', '#26282a', '#151617'], grain: '#ffffff', ink: '#c9c3b4' },
+  silver: { label: 'Brushed silver, 1970s', face: ['#e9ebea', '#c3c7c8', '#989d9f'], grain: '#20282a', ink: '#33393b' },
 };
 const W = 360, H = 162, REELS = [{ x: 70, y: 74 }, { x: 290, y: 74 }], R = 60, METER = { x: 139, y: 14, w: 82, h: 58 };
 const TAU = Math.PI * 2;
@@ -105,140 +80,114 @@ export function plate(c, f, W, H) {
   c.globalAlpha = 1;
   [[9, 9, 0.5], [W - 9, 9, 1.9], [9, H - 9, 2.6], [W - 9, H - 9, 0.2]].forEach(s => screw(c, ...s));
 }
-function drawFace(c, f) {
-  plate(c, f, W, H);
-  // Wells the reels sit in.
-  for (const { x, y } of REELS) {
-    c.fillStyle = shades(c.createRadialGradient(x, y + 3, R - 4, x, y + 5, R + 9), ['#000a', '#0004', '#0000']);
-    c.beginPath(); c.arc(x, y + 4, R + 9, 0, TAU); c.fill();
-  }
-  // The meter's bezel.
-  const { x, y, w, h } = METER;
-  c.shadowColor = '#000a'; c.shadowBlur = 5; c.shadowOffsetY = 2;
-  c.fillStyle = shades(c.createLinearGradient(0, y - 4, 0, y + h + 4), ['#4b4e4f', '#0d0e0e', '#2c2e2f']);
-  rounded(c, x - 4, y - 4, w + 8, h + 8, 6); c.fill();
-  c.shadowColor = 'transparent'; c.shadowBlur = c.shadowOffsetY = 0;
-}
-function drawHeads(c, f) {
-  for (const x of [128, 232]) {
-    c.fillStyle = shades(c.createLinearGradient(x - 5, 0, x + 5, 0), ['#6b6f70', '#ffffff', '#8b9091', '#4b4f50']);
-    c.beginPath(); c.arc(x, 145, 5.5, 0, TAU); c.fill(); c.strokeStyle = '#0008'; c.lineWidth = 0.6; c.stroke();
-  }
-  c.shadowColor = '#0009'; c.shadowBlur = 5; c.shadowOffsetY = 2;
-  c.fillStyle = shades(c.createLinearGradient(0, 122, 0, 156), [f.head[0], f.head[1]]);
-  rounded(c, 144, 122, 72, 32, 5); c.fill();
-  c.shadowColor = 'transparent'; c.shadowBlur = c.shadowOffsetY = 0;
-  c.strokeStyle = '#fff6'; c.lineWidth = 0.8; rounded(c, 145, 123, 70, 30, 4); c.stroke();
-  c.fillStyle = f.ink; c.font = '700 7.5px Jost, Futura, sans-serif'; c.textAlign = 'center';
-  c.fillText('H I · F I', 180, 141);
-}
-function drawReel(c, { x, y }, pack, angle, f) {
-  // Wound tape, dark and faintly ridged, with a still highlight across it.
-  c.fillStyle = '#1b0f0a'; c.beginPath(); c.arc(x, y, pack, 0, TAU); c.fill();
-  c.fillStyle = sheen(c, x, y, ['#8a5a3a00', '#a8765288', '#5a341f22', '#1b0f0a00', '#8a5a3a77', '#5a341f11', '#8a5a3a00']);
-  c.beginPath(); c.arc(x, y, pack, 0, TAU); c.fill();
-  c.strokeStyle = '#0005'; c.lineWidth = 0.4;
-  for (let r = 24; r < pack; r += 2.6) { c.beginPath(); c.arc(x, y, r, 0, TAU); c.stroke(); }
-  // The metal flange, with three windows through it. The windows turn and the light stays put.
-  c.beginPath(); c.arc(x, y, R, 0, TAU);
+// The machine is photographed in parts, and what moves is put together here: the tape, the windows through the reels, the needle and the counter.
+// The light on turned metal stays put as it spins, so only the holes in each reel turn, which keeps it smooth and the pictures few.
+const pictures = new Map();
+const picture = name => pictures.get(name) || pictures.set(name, new Promise((resolve, reject) => { const img = new Image(); img.onload = () => resolve(img); img.onerror = () => { pictures.delete(name); reject(new Error(`No picture: ${name}`)); }; img.src = art(name); })).get(name);
+const partsOf = finish => Promise.all([`face-${finish}`, `reels-${finish}`, 'pack', 'rotor'].map(picture)).then(([face, reels, pack, rotor]) => ({ face, reels, pack, rotor }));
+
+// The part of a picture round a point, drawn where it belongs.
+const piece = (c, img, x, y, w, h) => { const k = img.width / W; c.drawImage(img, x * k, y * k, w * k, h * k, x, y, w, h); };
+let windows = null;
+function reelHoles() {
+  if (windows) return windows;
+  const path = windows = new Path2D(), at = (angle, r) => [Math.cos(angle) * r, Math.sin(angle) * r], out = 52.5, near = 23.5, soft = 4.5;
   for (let i = 0; i < 3; i++) {
-    const mid = angle + i * TAU / 3, outer = 0.74, inner = 0.5, a = 52, b = 25;
-    c.moveTo(x + Math.cos(mid - outer) * a, y + Math.sin(mid - outer) * a);
-    c.arc(x, y, a, mid - outer, mid + outer);
-    c.quadraticCurveTo(x + Math.cos(mid + outer) * b * 1.35, y + Math.sin(mid + outer) * b * 1.35, x + Math.cos(mid + inner) * b, y + Math.sin(mid + inner) * b);
-    c.arc(x, y, b, mid + inner, mid - inner, true);
-    c.quadraticCurveTo(x + Math.cos(mid - outer) * b * 1.35, y + Math.sin(mid - outer) * b * 1.35, x + Math.cos(mid - outer) * a, y + Math.sin(mid - outer) * a);
+    const mid = i * TAU / 3, wide = 0.76, tight = 0.52, sides = [1, -1].map(s => { const [ax, ay] = at(mid + s * wide, out), [bx, by] = at(mid + s * tight, near), long = Math.hypot(bx - ax, by - ay), t = soft / long; return { corner: [ax, ay], foot: [bx, by], from: [ax + (bx - ax) * t, ay + (by - ay) * t], to: [bx - (bx - ax) * t, by - (by - ay) * t] }; }), [right, left] = sides;
+    path.moveTo(...at(mid - wide + soft / out, out));
+    path.arc(0, 0, out, mid - wide + soft / out, mid + wide - soft / out);
+    path.quadraticCurveTo(...right.corner, ...right.from); path.lineTo(...right.to);
+    path.quadraticCurveTo(...right.foot, ...at(mid + tight - soft / near, near));
+    path.arc(0, 0, near, mid + tight - soft / near, mid - tight + soft / near, true);
+    path.quadraticCurveTo(...left.foot, ...left.to); path.lineTo(...left.from);
+    path.quadraticCurveTo(...left.corner, ...at(mid - wide + soft / out, out));
+    path.closePath();
+    const [hx, hy] = at(mid + TAU / 6, 43); path.moveTo(hx + 2.2, hy); path.arc(hx, hy, 2.2, 0, TAU); path.closePath();
   }
-  c.fillStyle = sheen(c, x, y, ['#f7f8f8', '#a4a9ab', '#dfe2e3', '#868c8e', '#f2f4f4', '#9a9fa1', '#e9ebec', '#7d8385', '#f7f8f8']);
-  c.fill('evenodd');
-  c.strokeStyle = '#0007'; c.lineWidth = 0.7; c.stroke();
-  c.strokeStyle = '#fffc'; c.lineWidth = 0.9; c.beginPath(); c.arc(x, y, R - 1, 0, TAU); c.stroke();
-  c.strokeStyle = '#0003'; c.lineWidth = 0.5; c.beginPath(); c.arc(x, y, R - 3.5, 0, TAU); c.stroke();
-  // Hub and spindle.
-  c.fillStyle = shades(c.createRadialGradient(x - 5, y - 6, 1, x, y, 18), ['#ffffff', '#c7cbcc', '#767c7e']);
-  c.beginPath(); c.arc(x, y, 17, 0, TAU); c.fill(); c.strokeStyle = '#0006'; c.lineWidth = 0.6; c.stroke();
-  c.fillStyle = f.hub; c.beginPath(); c.arc(x, y, 11, 0, TAU); c.fill();
-  c.save(); c.translate(x, y); c.rotate(angle); c.fillStyle = '#e9ebec';
-  for (let i = 0; i < 3; i++) { c.rotate(TAU / 3); rounded(c, -1.5, -10.4, 3, 6, 1.2); c.fill(); }
-  c.restore();
-  c.fillStyle = shades(c.createRadialGradient(x - 1.5, y - 1.5, 0.3, x, y, 4.5), ['#fff', '#9da2a4', '#4e5354']);
-  c.beginPath(); c.arc(x, y, 4, 0, TAU); c.fill();
+  return path;
 }
-// Where each mark sits on the arc: the printed level and how far across the needle goes.
+let flange = null;
+const metal = () => { if (!flange) { flange = new Path2D(reelHoles()); flange.moveTo(R + 1, 0); flange.arc(0, 0, R + 1, 0, TAU); } return flange; };
+function drawReel(c, { x, y }, pack, angle, { pack: tape, reels, rotor }) {
+  c.save(); c.beginPath(); c.arc(x, y, pack, 0, TAU); c.clip(); piece(c, tape, x - 57, y - 57, 114, 114); c.restore();
+  c.strokeStyle = '#0008'; c.lineWidth = 0.8; c.beginPath(); c.arc(x, y, pack, 0, TAU); c.stroke();
+  // The shadow of the metal on the tape behind it.
+  c.fillStyle = '#0003';
+  for (const by of [0.9, 1.8]) { c.save(); c.translate(x + by * 0.7, y + by); c.rotate(angle); c.fill(metal(), 'evenodd'); c.restore(); }
+  c.save(); c.translate(x, y); c.rotate(angle); c.clip(metal(), 'evenodd'); c.rotate(-angle); c.translate(-x, -y); piece(c, reels, x - 61, y - 61, 122, 122); c.restore();
+  c.save(); c.translate(x, y); c.rotate(angle);
+  c.strokeStyle = '#0006'; c.lineWidth = 1.3; c.stroke(reelHoles()); c.strokeStyle = '#fffaf0c0'; c.lineWidth = 0.55; c.stroke(reelHoles());
+  c.drawImage(rotor, -18, -18, 36, 36);
+  c.restore();
+}
+// Where each mark sits on the arc: how far across the needle goes.
 const across = vu => Math.min(1.04, 10 ** (vu / 20) * 0.708);
-function drawMeter(c, needle, lit) {
-  const { x, y, w, h } = METER, cx = x + w / 2, cy = y + h + 14, r = 54, at = p => -Math.PI / 2 + (p - 0.5) * 1.34;
-  c.save(); rounded(c, x, y, w, h, 3); c.clip();
-  c.fillStyle = shades(c.createRadialGradient(cx, y + h + 6, 4, cx, y + h * 0.6, w * 0.72), lit ? ['#fff3c9', '#fbdf98', '#d99f4a'] : ['#d9cda9', '#c3b58d', '#8f8260']);
-  c.fillRect(x, y, w, h);
-  c.lineWidth = 1; c.strokeStyle = '#2b241a'; c.beginPath(); c.arc(cx, cy, r, at(0), at(0.708)); c.stroke();
-  c.lineWidth = 3; c.strokeStyle = '#c2261c'; c.beginPath(); c.arc(cx, cy, r + 1, at(0.708), at(1)); c.stroke();
-  c.textAlign = 'center'; c.font = '600 6px Jost, Futura, sans-serif';
-  for (const vu of [-20, -10, -7, -5, -3, -1, 0, 3]) {
-    const a = at(across(vu)), cos = Math.cos(a), sin = Math.sin(a);
-    c.strokeStyle = c.fillStyle = vu > 0 || vu === 0 ? '#b3201a' : '#2b241a'; c.lineWidth = 0.9;
-    c.beginPath(); c.moveTo(cx + cos * r, cy + sin * r); c.lineTo(cx + cos * (r + 4), cy + sin * (r + 4)); c.stroke();
-    if (vu !== -1 && vu !== -7) c.fillText(Math.abs(vu), cx + cos * (r + 8), cy + sin * (r + 8) + 2);
-  }
-  c.fillStyle = '#2b241a'; c.font = '700 11px Georgia, serif'; c.fillText('VU', cx, y + h - 15);
-  const a = at(needle);
-  c.strokeStyle = '#0003'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(cx + 2, cy + 2); c.lineTo(cx + 2 + Math.cos(a) * (r + 3), cy + 2 + Math.sin(a) * (r + 3)); c.stroke();
-  c.strokeStyle = '#15110c'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(a) * (r + 4), cy + Math.sin(a) * (r + 4)); c.stroke();
-  // Glass.
-  c.fillStyle = shades(c.createLinearGradient(x, y, x + w * 0.55, y + h), ['#fff7', '#fff1', '#fff0']);
-  c.beginPath(); c.moveTo(x, y); c.lineTo(x + w * 0.62, y); c.lineTo(x + w * 0.24, y + h); c.lineTo(x, y + h); c.fill();
-  c.strokeStyle = '#0006'; c.lineWidth = 2; c.strokeRect(x, y, w, h);
+function drawNeedle(c, needle, lit) {
+  const { x, y, w, h } = METER, cx = x + w / 2, cy = y + h + 14, a = (needle - 0.5) * 1.34 - Math.PI / 2, tip = [cx + Math.cos(a) * 58.5, cy + Math.sin(a) * 58.5];
+  c.save(); rounded(c, x + 1.5, y + 1.5, w - 3, h - 3, 2); c.clip();
+  if (!lit) { c.fillStyle = '#2a180a6b'; c.fillRect(x, y, w, h); }
+  c.beginPath(); c.rect(x, y, w, h - 3.8); c.clip();
+  c.strokeStyle = '#3a200040'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(cx + 1.6, cy + 2); c.lineTo(tip[0] + 1.6, tip[1] + 2); c.stroke();
+  c.strokeStyle = '#15110c'; c.lineWidth = 1; c.beginPath(); c.moveTo(cx, cy); c.lineTo(...tip); c.stroke();
   c.restore();
 }
 function drawCounter(c, seconds) {
-  const x = 154, y = 88, w = 13, h = 19, tenths = Math.max(0, seconds);
-  c.fillStyle = '#0c0d0d'; rounded(c, x - 3, y - 3, w * 4 + 6, h + 6, 3); c.fill();
-  c.font = '600 14px ui-monospace, Menlo, monospace'; c.textAlign = 'center';
+  const w = 13.2, x = 180 - w * 2, y = 87.4, h = 20.2, tenths = Math.max(0, seconds);
+  c.font = '600 16px Jost, Futura, sans-serif'; c.textAlign = 'center';
   // Each drum starts to turn just before the one to its right comes round to nought.
   [1000, 100, 10, 1].forEach((unit, i) => {
     const value = tenths / unit, whole = Math.floor(value), part = value - whole, roll = unit === 1 ? part : Math.max(0, (part - (1 - 1 / unit)) * unit);
-    c.save(); c.beginPath(); c.rect(x + i * w + 0.5, y, w - 1, h); c.clip();
-    c.fillStyle = '#1b1c1c'; c.fillRect(x + i * w, y, w, h);
-    c.fillStyle = '#f4efe2';
-    c.fillText(whole % 10, x + (i + 0.5) * w, y + 14.5 - roll * h);
-    c.fillText((whole + 1) % 10, x + (i + 0.5) * w, y + 14.5 + h - roll * h);
-    c.fillStyle = shades(c.createLinearGradient(0, y, 0, y + h), ['#000c', '#0000', '#0000', '#000c']); c.fillRect(x + i * w, y, w, h);
+    c.save(); c.beginPath(); c.rect(x + i * w + 0.6, y, w - 1.2, h); c.clip();
+    c.fillStyle = '#1a1918'; c.fillRect(x + i * w, y, w, h);
+    c.fillStyle = '#f2ecdf';
+    c.fillText(whole % 10, x + (i + 0.5) * w, y + 15.8 - roll * h);
+    c.fillText((whole + 1) % 10, x + (i + 0.5) * w, y + 15.8 + h - roll * h);
+    c.fillStyle = shades(c.createLinearGradient(0, y, 0, y + h), ['#000e', '#0003', '#0000', '#0000', '#0004', '#000e']); c.fillRect(x + i * w, y, w, h);
     c.restore();
   });
 }
 
 // show(seconds, progress, level, lit): the reels are placed by the time on the tape, so winding back turns them back.
-// width: how wide to draw it in pixels, when it isn't on the page.
+// width: how wide to draw it in pixels, when it isn't on the page. ready: settled once its pictures are here.
 export function machine(finish = 'cream', width = 0) {
-  const el = document.createElement('canvas'), still = document.createElement('canvas'), f = FINISHES[finish] || FINISHES.cream;
+  const el = document.createElement('canvas');
   el.className = 'reels';
   el.setAttribute('aria-hidden', 'true');
-  let needle = 0, last = 0;
+  let needle = 0, last = 0, parts = null, waiting = null;
   el.show = (seconds, progress, level = 0, lit = false) => {
-    if (!width && !el.clientWidth) return;
+    waiting = [seconds, progress, level, lit];
+    if (!parts || !width && !el.clientWidth) return;
     const scale = width ? width / W : el.clientWidth / W * Math.min(3, devicePixelRatio || 1), c = el.getContext('2d');
-    if (el.width !== Math.round(W * scale)) {
-      for (const canvas of [el, still]) { canvas.width = Math.round(W * scale); canvas.height = Math.round(H * scale); }
-      const s = still.getContext('2d'); s.scale(scale, scale); drawFace(s, f);
-    }
+    if (el.width !== Math.round(W * scale)) { el.width = Math.round(W * scale); el.height = Math.round(H * scale); }
     // A real needle is heavy: it takes about a third of a second to arrive.
     const now = performance.now(), gap = Math.min(100, now - last); last = now;
     needle += (across(20 * Math.log10(Math.max(1e-5, level)) + 14) - needle) * (1 - Math.exp(-gap / 90));
-    c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(still, 0, 0); c.setTransform(scale, 0, 0, scale, 0, 0);
+    c.setTransform(1, 0, 0, 1, 0, 0); c.imageSmoothingQuality = 'high'; c.drawImage(parts.face, 0, 0, el.width, el.height); c.setTransform(scale, 0, 0, scale, 0, 0);
     const p = Math.min(1, Math.max(0, progress)), size = amount => Math.sqrt(22 ** 2 + amount * (55 ** 2 - 22 ** 2)), packs = [size(1 - p), size(p)];
     // Tape runs from one reel, past the posts and heads, to the other.
-    const [l, r] = REELS;
-    c.strokeStyle = '#4a2b1b'; c.lineWidth = 2.2; c.beginPath();
-    c.moveTo(l.x - packs[0] * 0.3, l.y + packs[0] * 0.954); c.lineTo(128, 150.5); c.lineTo(232, 150.5); c.lineTo(r.x + packs[1] * 0.3, r.y + packs[1] * 0.954); c.stroke();
+    const [l, r] = REELS, tape = down => { c.beginPath(); c.moveTo(l.x - packs[0] * 0.3, l.y + packs[0] * 0.954 + down); c.lineTo(122.5, 148.4 + down); c.lineTo(127, 149.6 + down); c.lineTo(233, 149.6 + down); c.lineTo(237.5, 148.4 + down); c.lineTo(r.x + packs[1] * 0.3, r.y + packs[1] * 0.954 + down); c.stroke(); };
+    c.lineJoin = 'round';
+    for (const [ink, thick, down] of [['#0003', 2, 2.4], ['#24110a', 1.5, 0], ['#8a583a', 0.4, -0.4]]) { c.strokeStyle = ink; c.lineWidth = thick; tape(down); }
+    c.save(); c.beginPath(); for (const x of [126, 234]) { c.moveTo(x + 7.6, 143); c.arc(x, 143, 7.6, 0, TAU); } c.rect(140, 120, 80, 36); c.clip(); piece(c, parts.face, 110, 118, 140, 40); c.restore();
     // A fuller reel turns more slowly, as on the real thing.
-    REELS.forEach((reel, i) => drawReel(c, reel, packs[i], -seconds * 90 / packs[i] % TAU, f));
-    drawHeads(c, f);
-    drawMeter(c, needle, lit);
+    REELS.forEach((reel, i) => drawReel(c, reel, packs[i], -seconds * 90 / packs[i] % TAU, parts));
+    drawNeedle(c, needle, lit);
     drawCounter(c, seconds);
   };
   // True while the needle is still falling, so it can be let down gently.
   el.settling = () => needle > 0.01;
+  el.ready = partsOf(FINISHES[finish] ? finish : 'cream').then(found => { parts = found; if (waiting) el.show(...waiting); }, console.error);
   return el;
+}
+
+// A sound wave as its real outline, with a lighter heart and a soft glow behind it. peaks fill wide pixels from x, and middle is the line it grows from.
+// inks: [colour, from, to] stretches of it in pixels, for parts of the song marked in other colours.
+export function wave(c, peaks, { x = 0, wide, middle, tall, ink, inks = [], top = Math.max(0.05, ...peaks) }) {
+  if (!peaks.length || !(wide > 0)) return;
+  const trace = size => { const path = new Path2D(), at = i => x + (i + 0.5) / peaks.length * wide, high = i => Math.max(0.5, (peaks[i] / top) ** 0.75 * tall / 2 * size); path.moveTo(x, middle - high(0)); for (let i = 0; i < peaks.length; i++) path.lineTo(at(i), middle - high(i)); path.lineTo(x + wide, middle - high(peaks.length - 1)); path.lineTo(x + wide, middle + high(peaks.length - 1)); for (let i = peaks.length - 1; i >= 0; i--) path.lineTo(at(i), middle + high(i)); path.lineTo(x, middle + high(0)); path.closePath(); return path; };
+  const whole = trace(1), heart = trace(0.5), fill = colour => { c.fillStyle = colour; c.save(); c.globalAlpha *= 0.06; c.strokeStyle = colour; c.lineJoin = 'round'; for (const thick of [9, 6, 3.5, 1.5]) { c.lineWidth = thick; c.stroke(whole); } c.restore(); c.fill(whole); c.fillStyle = '#ffffff5c'; c.fill(heart); };
+  fill(ink);
+  for (const [colour, from, to] of inks) { c.save(); c.beginPath(); c.rect(from, middle - tall, to - from, tall * 2); c.clip(); fill(colour); c.restore(); }
 }
 
 // Little pictures for sharing: a record, a lyric sheet, or the sheet with the record sliding out from behind it.
