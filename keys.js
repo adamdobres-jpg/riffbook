@@ -279,7 +279,7 @@ export const KEY_SIZES = {
   huge: { label: 'Extra large', about: 'For the biggest fingers', wide: 93, least: 4 },
 };
 export function keybed({ h, instrument, shown, size, built }) {
-  const el = h('div.keybed', { role: 'group', 'aria-label': 'Keyboard' }), fingers = new Map();
+  const el = h('div.keybed', { role: 'group', 'aria-label': 'Keyboard' }), fingers = new Map(), landed = new Map();
   let first = 60, whites = 0, later = 0;
   const keyAt = (x, y) => { const key = document.elementFromPoint(x, y)?.closest?.('.ivory, .ebony'); return key && el.contains(key) ? key : null; };
   const press = (key, y) => { const box = key.getBoundingClientRect(); key.classList.add('down'); instrument.on(+key.dataset.midi, 0.45 + 0.55 * Math.min(1, Math.max(0, (y - box.top) / box.height * 1.15))); };
@@ -288,7 +288,7 @@ export function keybed({ h, instrument, shown, size, built }) {
     const key = keyAt(e.clientX, e.clientY);
     e.preventDefault();
     if (e.target.hasPointerCapture?.(e.pointerId)) e.target.releasePointerCapture(e.pointerId);
-    fingers.set(e.pointerId, key);
+    fingers.set(e.pointerId, key); landed.set(e.pointerId, key);
     if (key) press(key, e.clientY);
   });
   addEventListener('pointermove', move);
@@ -300,7 +300,7 @@ export function keybed({ h, instrument, shown, size, built }) {
     if (was) lift(was);
     if (key) press(key, e.clientY);
   }
-  const up = e => { const key = fingers.get(e.pointerId); if (fingers.delete(e.pointerId) && key) lift(key); };
+  const up = e => { landed.delete(e.pointerId); const key = fingers.get(e.pointerId); if (fingers.delete(e.pointerId) && key) lift(key); };
   addEventListener('pointerup', up); addEventListener('pointercancel', up);
   // A long press would otherwise bring up the phone's own menu.
   el.addEventListener('contextmenu', e => e.preventDefault());
@@ -308,6 +308,9 @@ export function keybed({ h, instrument, shown, size, built }) {
   const fit = () => { const { wide, least } = KEY_SIZES[size()]; return Math.max(least, Math.round((el.clientWidth || innerWidth) / wide)); };
   const names = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
   const build = () => {
+    // A key that a finger came down on and hasn't left, as when the phone is turned, is hidden and not taken away: a phone can lose track of a touch
+    // whose key has gone, and then it holds back the taps that come after it.
+    const held = new Set(landed.values());
     fingers.clear(); instrument.quiet();
     whites = fit();
     const wide = 100 / whites, keys = [];
@@ -317,7 +320,8 @@ export function keybed({ h, instrument, shown, size, built }) {
       keys.push(h(dark ? 'div.ebony' : 'div.ivory', { 'data-midi': midi, 'data-name': name, style: dark ? `left:${n * wide - wide * 0.31}%;width:${wide * 0.62}%` : `left:${n * wide}%;width:${wide}%` }, (midi % 12 === 0 || midi === first) && h('span', {}, name)));
       if (!dark) n++;
     }
-    el.replaceChildren(...keys);
+    for (const key of [...el.children]) if (held.has(key)) { key.style.display = 'none'; key.removeAttribute('data-midi'); } else key.remove();
+    el.append(...keys);
     // The row above goes up an octave, or carries on from here when this row is shorter than one.
     built?.(whites < 7 ? midi + BLACK.has(midi % 12) : first + 12);
     clearTimeout(later);

@@ -2725,6 +2725,25 @@ function partName(take, track, name) {
   for (let i = 2; others.has(free); i++) free = `${name} ${i}`;
   return free;
 }
+// While the keys are open, buttons answer as the finger leaves them. A phone can be slow to make a click of a tap just after it has
+// been turned, or while other fingers are down, and the keys themselves never wait for one.
+function quickTaps() {
+  const downs = new Map();
+  const start = e => { for (const t of e.changedTouches) { const button = t.target.closest?.('button'); if (button) downs.set(t.identifier, { button, x: t.clientX, y: t.clientY, at: performance.now() }); } };
+  const end = e => {
+    for (const t of e.changedTouches) {
+      const down = downs.get(t.identifier);
+      downs.delete(t.identifier);
+      if (!down || e.type === 'touchcancel' || !e.cancelable || !down.button.isConnected || down.button.disabled || performance.now() - down.at > 700 || Math.hypot(t.clientX - down.x, t.clientY - down.y) > 12) continue;
+      // The phone's own click is not wanted as well.
+      e.preventDefault();
+      down.button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, detail: 1, clientX: t.clientX, clientY: t.clientY }));
+    }
+  };
+  document.addEventListener('touchstart', start, { capture: true, passive: true });
+  for (const name of ['touchend', 'touchcancel']) document.addEventListener(name, end, { capture: true, passive: false });
+  return () => { document.removeEventListener('touchstart', start, true); for (const name of ['touchend', 'touchcancel']) document.removeEventListener(name, end, true); };
+}
 function openKeys() {
   if (keys || active) return;
   const context = openPlayer(), instrument = new Instrument(context), wait = h('p.fetching', { role: 'status', hidden: true });
@@ -2802,9 +2821,10 @@ function openKeys() {
     h('div.row.keytools', {}, down, up, sizes, tune, loud, tube, pulse, extra)), sign, drawn, h('div.upper', {}, upper.el), bed.el, wait);
   keys = { context, out: instrument.out, panel, instrument, get name() { return SOUNDS[instrument.kind].name; },
     refresh() { where.textContent = `Track ${state.track} ▾`; },
-    close() { panel.remove(); document.body.classList.remove('haskeys'); upright.removeEventListener('change', turned); tip?.remove(); bed.close(); upper.close(); context.close(); } };
+    close() { panel.remove(); unquick(); document.body.classList.remove('haskeys'); upright.removeEventListener('change', turned); tip?.remove(); bed.close(); upper.close(); context.close(); } };
   // A swipe along the keys plays them. One that starts on the wood beside them must not be taken for the phone's own swipe back.
   panel.addEventListener('touchstart', e => { if (!e.target.closest('button, .knob')) e.preventDefault(); }, { passive: false });
+  const unquick = quickTaps();
   document.body.append(panel);
   document.body.classList.add('haskeys');
   instrument.kind = SOUNDS[prefs.keys] && !locked(prefs.keys) ? prefs.keys : 'piano';
