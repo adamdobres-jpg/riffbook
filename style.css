@@ -224,7 +224,9 @@ input.fader[type=range]::-moz-range-thumb { width: 24px; height: 38px; border-ra
 .top { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 6px; height: var(--top); padding-top: env(safe-area-inset-top); background: var(--bg); margin: 0 -16px; padding-inline: 16px; }
 .undo { position: absolute; right: 8px; bottom: 4px; display: flex; }
 .undo button { width: 42px; height: 44px; min-height: 0; padding: 0; display: grid; place-items: center; color: var(--accent); } .undo [hidden] { display: none; } .undo button:disabled { color: var(--soft); opacity: .4; } .undo .icon svg { margin: 0; }
-.top:has(.undo) .songname { padding-inline: 74px; min-width: 0; }
+.named { flex: 1; min-width: 0; display: flex; justify-content: center; align-items: center; padding-inline: 74px; }
+.named .songname { flex: 0 1 auto; min-width: 0; padding: 0; }
+.renamer { flex: none; width: 40px; height: 44px; min-height: 0; padding: 0; display: grid; place-items: center; color: var(--accent); } .renamer .icon svg { width: 20px; height: 20px; margin: 0; }
 .songname { flex: 1; display: flex; justify-content: center; align-items: center; gap: 6px; font-size: 21px; text-align: center; }
 .songname span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .songname i { font: 14px sans-serif; color: var(--accent); }
