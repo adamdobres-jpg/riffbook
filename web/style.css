@@ -557,6 +557,7 @@ dialog:has(.perk) .actions .primary { background: none; box-shadow: none; border
 .followtools { margin: 4px 0 12px; } .followtools .option { background: var(--card); color: var(--accent); min-height: 42px; padding: 0 16px; font-weight: 600; }
 .sheet p { border-radius: 10px; transition: opacity .25s, background .25s; } .sheet b[role=button] { cursor: pointer; }
 .sheet.following p { opacity: .45; } .sheet p.now, .sheet.following p.now { opacity: 1; background: color-mix(in srgb, var(--accent) 15%, transparent); box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 15%, transparent); }
+.sheet .word { border-radius: 3px; transition: color .12s, background .12s; } .sheet .sung { color: var(--accent); } .sheet .singing { color: light-dark(#fff8ea, #2a1608); background: var(--accent); } .sheet .singing b { color: inherit; }
 .tapbar { position: fixed; inset: auto 0 var(--tabs); z-index: 5; padding: 12px 16px 6px; background: var(--bg); border-top: 1px solid var(--line); box-shadow: 0 -6px 20px #0003; }
 .tapline { width: 100%; min-height: 104px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; touch-action: manipulation; -webkit-user-select: none; user-select: none; } .tapline span { font-size: 14px; opacity: .9; } .tapline b { font: 600 21px/1.25 var(--serif); }
 .tapbar .row { justify-content: space-between; } .panel:has(.tapbar) { padding-bottom: 260px; }
